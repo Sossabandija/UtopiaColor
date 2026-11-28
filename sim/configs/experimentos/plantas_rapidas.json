@@ -1,0 +1,25 @@
+// Modo rápido de plantas. Base: ecosistema4.json (13/16).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/plantas_rapidas.json
+//
+// Variantes:
+//   cada10  world.plantUpdateEvery 10: cada planta establecida crece (y suelta semilla) una vez cada 10 ticks, con 10 ticks de
+//           crecimiento, en vez de en cada tick.
+// Pregunta: ¿cuánto más rápido corre, y da lo mismo en promedio (coexistencia, poblaciones, especialización)?
+//
+// Resultado (2026-11-28, 16 semillas × 100 días; base = ecosistema4, las corridas de experimentos/suelo.json "grande+suelo"):
+//   base    13/16   plantas 2.559 / 1.161 (verano / invierno), herbívoros 622 / 443, carnívoros 112-143; 88% sin especializar
+//   cada10  14/16   plantas 2.574 / 1.157, herbívoros 630 / 451, carnívoros 109-138; 86% sin especializar
+// Da lo mismo en promedio (poblaciones a menos de 3%, coexistencia dentro del azar), pero corre solo ~6-8% más rápido
+// (5.320 → 5.500-5.750 ticks/s con k entre 5 y 20): las plantas crecen en ~18 ns cada una por tick, ~10% del tick. El tiempo
+// está en los animales (~80%, ~350 ns por animal y tick entre decisiones y física). No adoptado.
+{
+  "base": "../ecosistema4.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "cada10": { "world": { "plantUpdateEvery": 10 } }
+  }
+}

@@ -1,0 +1,11 @@
+// mapa_grande.json + malla de suelo (world.fertility, 2026-11-28): 30% de la tierra fértil (2 plantas por casilla), 40%
+// cultivable (1) y 30% estéril (0), en manchas de unas 8 casillas. Es lo que cabe en verano y primavera; otoño e invierno no
+// pasan de lo que da el suelo (en invierno, solo los cerros fértiles guardan 2 plantas y los cultivables 1). La tierra
+// revuelta se suma encima, también en las estériles. En promedio cabe 1 planta por casilla en vez de 2: en el mapa grande,
+// el mismo total que en 36 × 36.
+// En experimentos/suelo.json ("grande+suelo") coexistieron 13 de 16 (base ecosistema3 12/16), las 3 perdidas en el primer
+// invierno; con más carnívoros (110-140) y un invierno más suave (mínimo de plantas ~530, base ~450).
+{
+  "extends": "mapa_grande.json",
+  "world": { "fertility": { "fertile": 0.3, "sterile": 0.3 } }
+}

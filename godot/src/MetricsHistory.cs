@@ -95,6 +95,9 @@ sealed class MetricsHistory
             if (sp.IsPlant && sp.Plant.Dispersal != null)
                 foreach (var k in Enum.GetValues<DispersalCounter>()) Add(DispersalKey(sp, k), m.Dispersal[s, (int)k] / days);
 
+            if (sp.IsPlant && sp.Plant.Dispersal != null)
+                for (int k = 0; k < 4; k++) Add(ModeKey(sp, k), m.DispersalModes[s, k] * 100);
+
             if (sim.HasRefuge(s)) Add($"{sp.Name}.inRefuge", m.InRefuge[s] * 100);
             if (sim.HasBurrows(s))
             {
@@ -106,7 +109,21 @@ sealed class MetricsHistory
             if (sp.Config.Burrows?.Collapse is { RuinDays: > 0 }) Add($"{sp.Name}.ruins", m.Ruins[s]);
             if (sp.Config.Territory is { Interference: > 0 }) Add($"{sp.Name}.huntsFailed", m.HuntsFailed[s] / days);
         }
+        if (m.PlantsBySoil is { } bySoil && m.SoilFill is { } fill)
+        {
+            foreach (var soil in Enum.GetValues<Soil>())
+            {
+                Add(SoilKey(soil, "plants"), bySoil[(int)soil]);
+                Add(SoilKey(soil, "fill"), fill[(int)soil] * 100);
+            }
+        }
     }
+
+    /// <summary>Con malla de suelo: "plants" (plantas establecidas en ese suelo) o "fill" (% de su lugar ocupado).</summary>
+    public static string SoilKey(Soil soil, string what) => $"soil.{what}.{soil}";
+
+    /// <summary>Clave del % de plantas en cada zona del gen de dispersión: 0 sin especialización (básica), 1 fruto, 2 viento, 3 abrojo.</summary>
+    public static string ModeKey(SpeciesDef sp, int mode) => $"{sp.Name}.mode{mode}";
 
     void Add(string key, double value)
     {

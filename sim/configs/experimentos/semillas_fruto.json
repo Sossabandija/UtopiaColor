@@ -1,0 +1,38 @@
+// ¿Qué pasa si un animal no frugívoro todavía puede liberar las semillas de un fruto? Base: arranque_comidos.json
+// (el ecosistema, 14/16). Hoy:
+//   - si come el fruto, cada semilla sobrevive con probabilidad igual a su dieta: un folívoro (dieta ~0) las destruye
+//     casi todas, y con dieta exactamente 0 ni siquiera come frutos;
+//   - si se come la planta entera, los frutos que colgaban se pierden (columna planta_fruits_lost_with_plant_per_day).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/semillas_fruto.json
+//
+// Variantes:
+//   resisten    minSeedSurvival 0,25: una semilla sobrevive con 0,25 + 0,75 × dieta (un folívoro deja pasar 1 de 4)
+//   con_planta  onPlantEaten "swallowed": si se come la planta entera, también se traga sus frutos y sus semillas pasan por
+//               su estómago (con la misma probabilidad de sobrevivir)
+//
+// Resultado (2026-11-24, 16 semillas × 100 días):
+//   base 14/16 · resisten 15/16 · con_planta 13/16 · las dos 14/16: sin efecto claro sobre la coexistencia.
+// Promedios por día mientras hay carnívoros:
+//   - En la base se comen ~3.500 frutos y se pierden ~220 con su planta (6%). Por estómagos pasan ~2.800 semillas
+//     y se destruyen ~2.700: la mitad.
+//   - resisten: se destruyen ~1.800 (un tercio menos) y salen ~15% más.
+//   - con_planta: ya no se pierden frutos, pero casi todas esas semillas se destruyen (quien se come la planta entera
+//     es más bien folívoro), así que no se nota.
+// El gen de dispersión casi no se mueve en ningún caso (días 90-100: fruto 0,26-0,31, viento ~0,30, abrojo 0,38-0,45),
+// y la dieta de los herbívoros llega a 0,57-0,75.
+{
+  "base": "../arranque_comidos.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "resisten": {
+      "species": [ { "name": "planta", "plant": { "dispersal": { "fruit": { "minSeedSurvival": 0.25 } } } } ]
+    },
+    "con_planta": {
+      "species": [ { "name": "planta", "plant": { "dispersal": { "fruit": { "onPlantEaten": "swallowed" } } } } ]
+    }
+  }
+}

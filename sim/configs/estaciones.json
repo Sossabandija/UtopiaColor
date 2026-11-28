@@ -1,0 +1,25 @@
+// plantas_tierra.json (el ecosistema hasta el 2026-11-28) + cuatro estaciones de 12 días que se repiten, partiendo en
+// verano (2026-11-28). Idea: que las plantas se renueven y se especialicen antes en dispersión.
+//   verano y primavera: 2 plantas por casilla (world.maxPlantsPerTile), como siempre.
+//   otoño: 2 por casilla en los cerros (suelo a altura 0,7 o más), 1 en el resto.
+//   invierno: 1 por casilla. Además se va perdiendo la tierra revuelta de los derrumbes (una revisión por día): al terminar
+//     el invierno la perdió ~2/3 de las casillas que la tenían, y todas las que tenían 3 plantas extra.
+// Cuando una estación admite menos plantas, las que sobran en cada casilla se marchitan al comenzar (al azar entre las de
+// la casilla; columna planta_deaths_withered). La tierra revuelta (+1 planta por derrumbe, hasta +3) se sigue sumando en
+// todas las estaciones.
+// En experimentos/estaciones.json coexistieron 13 de 16 (sin estaciones, 15 de 16): en invierno, donde los herbívoros
+// comen plantas enteras, las plantas pueden derrumbarse. La especialización no se acelera (67% sin especializar al día
+// 100, contra 61%).
+{
+  "extends": "plantas_tierra.json",
+  "seasons": {
+    "lengthDays": 12,
+    "hillMinHeight": 0.7,
+    "list": [
+      { "name": "verano" },
+      { "name": "otoño", "maxPlantsPerTile": 1, "hillMaxPlantsPerTile": 2 },
+      { "name": "invierno", "maxPlantsPerTile": 1, "tilledLoss": { "fraction": 0.667, "allAbove": 2 } },
+      { "name": "primavera" }
+    ]
+  }
+}

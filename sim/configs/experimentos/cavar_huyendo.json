@@ -13,7 +13,20 @@
 //            y llega a ~0,5 hacia el día 50). Vacía, pierde el color.
 //   casilla  en la casilla de una madriguera cabe una planta menos (1 en vez de 2).
 //
-// Resultado: (pendiente)
+// Resultado (2026-11-24, 16 semillas × 100 días; coexisten, y cuándo cayeron las perdidas):
+//   base                 12/16   las 4 en los días 1-2 (arranque)
+//   huida                 7/16   6 en los días 1-2 y 3 después (días 44-66; en una se extinguen las plantas)
+//   color                10/16   5 en los días 1-2 y una el día 76
+//   casilla               7/16   6 en los días 1-6 y 2 después (días 25 y 31)
+//   huida+color          10/16   las 6 en los días 1-2
+//   el resto             6-10/16
+// Ninguna supera a la base. Pocas madrigueras al inicio no arreglan el arranque: caen igual ~30% de las semillas en
+// los días 1-2 (otras semillas que en la base), así que el arranque no depende de cuánto se esconden los herbívoros.
+// Con cupo 4, al final hay ~95 madrigueras y el 30-45% de los herbívoros está dentro (en la base, ~90 y 15-25%):
+// los carnívoros pasan más hambre más tarde. Cavaron de emergencia unas pocas veces al día; casi todas se cavan durmiendo.
+// El color no cambia la coexistencia, pero sí la evolución: la dispersión de color de los herbívoros después del día 50
+// baja de ~0,45 a ~0,20 (los distintos quedan sin refugio). La planta de menos (casilla) baja la población de plantas
+// y empeora las cosas.
 {
   "base": "../madrigueras_cavadas.json",
   "days": 100,

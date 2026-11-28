@@ -235,6 +235,48 @@ public class PredatorPreyTests
         Assert.All(late.Creatures.Where(c => c.Species == 2), c => Assert.Equal(arrival, c.BirthTick));
     }
 
+    [Fact]
+    public void InitialFood_AnimalsStartFed_WithoutChangingTheRestOfTheStart()
+    {
+        var fed = new Simulation(OriginalWith("""{ "species": [ { "name": "carnivoro", "initialFood": 1 } ] }"""), seed: 5);
+        var original = new Simulation(Original(), seed: 5);
+
+        Assert.All(fed.Creatures.Where(c => c.Species == 2), c => Assert.Equal(1, c.Needs[Need.Food]));
+        Assert.Equal(original.Creatures.Where(c => c.Species == 1).Select(c => c.Needs[Need.Food]),
+            fed.Creatures.Where(c => c.Species == 1).Select(c => c.Needs[Need.Food]));
+        Assert.Equal(original.Creatures.Select(c => (c.X, c.Y, c.Needs[Need.Water])),
+            fed.Creatures.Select(c => (c.X, c.Y, c.Needs[Need.Water])));
+    }
+
+    [Fact]
+    public void BreedMinFood_HungryAnimalsDoNotBreed()
+    {
+        int Matings(string breedMinFood)
+        {
+            var sim = new Simulation(OriginalWith($$"""
+                { "species": [ { "name": "planta", "initialCount": 0 },
+                               { "name": "herbivoro", "initialCount": 60 {{breedMinFood}} },
+                               { "name": "carnivoro", "initialCount": 0 } ] }
+                """), seed: 3);
+            int matings = 0;
+            sim.EventRaised += e => { if (e.Type == SimEventType.Mated) matings++; };
+            for (int i = 0; i < 300 && matings <= 10; i++)
+            {
+                foreach (var c in sim.Creatures)
+                {
+                    c.Needs[Need.Food] = 0.65; // con algo de hambre, pero lejos de morir
+                    c.Needs[Need.Water] = 1;
+                    c.Needs[Need.Mate] = 0.6;
+                }
+                sim.Step();
+            }
+            return matings;
+        }
+
+        Assert.True(Matings("") > 10);
+        Assert.Equal(0, Matings(""", "breedMinFood": 0.7"""));
+    }
+
     // ------------------------------------------------------------------ cavar madrigueras
 
     /// <summary>Herbívoros solos (sin plantas ni carnívoros) que cavan; parten de noche, así que duermen.</summary>
@@ -419,6 +461,158 @@ public class PredatorPreyTests
         StepCalm(sim, () => burrow.Claims == 0, herbs[0], herbs[1], carn);
         Assert.Equal(0, burrow.Claims);
         Assert.Null(burrow.Color);
+    }
+
+    [Fact]
+    public void BurrowColorLockDays_ColorExpires_ThenTheNextClaimantSetsItsOwn()
+    {
+        // Color por 0,01 días (45 ticks): después queda abierta aunque el primero siga dentro, y el siguiente le pone el suyo.
+        var sim = new Simulation(OriginalWith("""
+            { "species": [ { "name": "planta", "initialCount": 0 },
+                           { "name": "herbivoro", "initialCount": 2,
+                             "burrows": { "count": 1, "capacity": 2, "searchTiles": 20, "maxColorDistance": 0.3, "colorLockDays": 0.01 } },
+                           { "name": "carnivoro", "initialCount": 1 } ] }
+            """), seed: 1);
+        var burrow = sim.Burrows.Single();
+        var herbs = sim.Creatures.Where(c => c.Def.Name == "herbivoro").ToArray();
+        var carn = sim.Creatures.Single(c => c.Def.Name == "carnivoro");
+        double t = sim.Map.TileSize;
+        (herbs[0].X, herbs[0].Y) = (burrow.X + 2 * t, burrow.Y);
+        (herbs[1].X, herbs[1].Y) = (burrow.X + 2 * t, burrow.Y + 0.3 * t);
+        (carn.X, carn.Y) = (burrow.X + 3 * t, burrow.Y);
+        herbs[0].Genes[0] = new Vec2(0.5, 0);
+        herbs[1].Genes[0] = new Vec2(-0.5, 0);
+
+        StepCalm(sim, () => herbs.All(h => h.TopNeed == Need.Safety) && burrow.Claims > 0, herbs[0], herbs[1], carn);
+        var (inside, outside) = herbs[0].Burrow == burrow ? (herbs[0], herbs[1]) : (herbs[1], herbs[0]);
+        Assert.Equal(inside.Genes[0], burrow.Color);
+        Assert.InRange(burrow.ColorUntilTick - sim.Tick, 1, 45);
+        Assert.False(sim.BurrowAdmits(burrow, outside));
+
+        // Se le acaba el color con alguien dentro, justo al cumplirse el plazo (si se cumple estando vacía, el próximo que
+        // entra le fija un color nuevo con otro plazo: por eso se mide contra el plazo vigente).
+        bool expired = false;
+        for (int i = 0; i < 400 && !expired; i++)
+        {
+            long until = burrow.ColorUntilTick;
+            StepCalmFor(sim, 1, () => false, herbs[0], herbs[1], carn);
+            if (burrow.Color == null && burrow.Claims > 0)
+            {
+                Assert.InRange(sim.Tick, until, until + 1);
+                expired = true;
+            }
+        }
+        Assert.True(expired);
+        // Abierta: también deja entrar al de color opuesto al de quien está dentro (a distancia 1).
+        var occupant = herbs.First(h => h.Burrow == burrow);
+        Assert.True(sim.BurrowAdmits(burrow, herbs.First(h => h != occupant)));
+
+        // Y entra: los dos colores opuestos comparten la madriguera (con color fijo no se podría).
+        StepCalmFor(sim, 400, () => burrow.Claims == 2, herbs[0], herbs[1], carn);
+        Assert.All(herbs, h => Assert.Same(burrow, h.Burrow));
+        // Sin color mientras nadie nuevo entre; si alguien la reclama de nuevo, es su color.
+        Assert.True(burrow.Color == null || herbs.Any(h => h.Genes[0] == burrow.Color));
+    }
+
+    [Fact]
+    public void BurrowColorLockDays_ColorStaysWhileEmpty_UntilItExpires()
+    {
+        // La posesión dura su plazo aunque la madriguera se vacíe (antes pestañeaba: perdía el color cada vez que el último
+        // salía y lo recuperaba al volver).
+        var sim = new Simulation(OriginalWith("""
+            { "species": [ { "name": "planta", "initialCount": 0 },
+                           { "name": "herbivoro", "initialCount": 2,
+                             "burrows": { "count": 1, "capacity": 2, "searchTiles": 20, "maxColorDistance": 0.3, "colorLockDays": 0.1 } },
+                           { "name": "carnivoro", "initialCount": 1 } ] }
+            """), seed: 1);
+        var burrow = sim.Burrows.Single();
+        var herbs = sim.Creatures.Where(c => c.Def.Name == "herbivoro").ToArray();
+        var carn = sim.Creatures.Single(c => c.Def.Name == "carnivoro");
+        double t = sim.Map.TileSize;
+        (herbs[0].X, herbs[0].Y) = (burrow.X + 2 * t, burrow.Y);
+        (herbs[1].X, herbs[1].Y) = (burrow.X + 2 * t, burrow.Y + 0.3 * t);
+        (carn.X, carn.Y) = (burrow.X + 3 * t, burrow.Y);
+        herbs[0].Genes[0] = new Vec2(0.5, 0);
+        herbs[1].Genes[0] = new Vec2(-0.5, 0);
+
+        StepCalm(sim, () => herbs.All(h => h.TopNeed == Need.Safety) && burrow.Claims > 0, herbs[0], herbs[1], carn);
+        var owner = herbs.Single(h => h.Burrow == burrow);
+        var other = herbs.Single(h => h != owner);
+        var color = burrow.Color;
+        long until = burrow.ColorUntilTick;
+
+        // Pasa el peligro: salen y queda vacía, pero conserva el color y el plazo.
+        (carn.X, carn.Y) = (burrow.X + sim.Map.Width / 2, burrow.Y + sim.Map.Width / 2);
+        StepCalmFor(sim, 300, () => burrow.Claims == 0, herbs[0], herbs[1], carn);
+        Assert.Equal(0, burrow.Claims);
+        Assert.True(sim.Tick < until);
+        Assert.Equal(color, burrow.Color);
+        Assert.Equal(until, burrow.ColorUntilTick);
+        Assert.False(sim.BurrowAdmits(burrow, other));
+
+        // Al cumplirse el plazo se le acaba.
+        StepCalmFor(sim, 500, () => burrow.Color == null, herbs[0], herbs[1], carn);
+        Assert.Null(burrow.Color);
+        Assert.InRange(sim.Tick, until, until + 1);
+        Assert.True(sim.BurrowAdmits(burrow, other));
+    }
+
+    [Fact]
+    public void PredationHalfWidth_WidensOnlyThatSpeciesWindow()
+    {
+        string Patch(string extra) => $$"""
+            { "species": [ { "name": "planta", "initialCount": 1 }, { "name": "herbivoro", "initialCount": 1 },
+                           { "name": "carnivoro", "initialCount": 1 {{extra}} } ] }
+            """;
+        foreach (var (extra, expected) in new[] { ("", false), (""", "predationHalfWidth": 0.4""", true) })
+        {
+            var sim = new Simulation(OriginalWith(Patch(extra)), seed: 1);
+            var plant = sim.Creatures.Single(c => c.IsPlant);
+            var herb = sim.Creatures.Single(c => c.Def.Name == "herbivoro");
+            var carn = sim.Creatures.Single(c => c.Def.Name == "carnivoro");
+            herb.Genes[0] = carn.Genes[0] = plant.Genes[0] = Vec2.Zero;
+            herb.Needs[Need.Food] = 0.85; // fuera de 0,5 ± 0,21, dentro de 0,5 ± 0,4
+            plant.PlantSize = 0.85;
+            Assert.Equal(expected, sim.CanEat(carn, herb));
+            Assert.False(sim.CanEat(herb, plant)); // los herbívoros siguen con predation.halfWidth
+        }
+    }
+
+    [Fact]
+    public void OldPrey_WiderWindowOnlyForOldPrey()
+    {
+        // Veda: con presas de 1 día o más la ventana es 0,4; las más jóvenes, solo con la normal (0,21).
+        var sim = new Simulation(OriginalWith("""
+            { "species": [ { "name": "planta", "initialCount": 0 }, { "name": "herbivoro", "initialCount": 1 },
+                           { "name": "carnivoro", "initialCount": 1, "oldPrey": { "halfWidth": 0.4, "minAgeDays": 1 } } ] }
+            """), seed: 1);
+        var herb = sim.Creatures.Single(c => c.Def.Name == "herbivoro");
+        var carn = sim.Creatures.Single(c => c.Def.Name == "carnivoro");
+        herb.Genes[0] = carn.Genes[0] = Vec2.Zero;
+        long day = sim.Config.World.TicksPerDay;
+
+        herb.Needs[Need.Food] = 0.85; // fuera de 0,5 ± 0,21, dentro de 0,5 ± 0,4
+        herb.BirthTick = sim.Tick - day / 2;
+        Assert.Equal(0.5, sim.AgeDays(herb), 6);
+        Assert.False(sim.CanEat(carn, herb)); // joven: en veda
+        herb.BirthTick = sim.Tick - 2 * day;
+        Assert.True(sim.CanEat(carn, herb)); // vieja: rango amplio
+
+        herb.Needs[Need.Food] = 0.6; // dentro de la ventana normal: se caza a cualquier edad
+        herb.BirthTick = sim.Tick;
+        Assert.True(sim.CanEat(carn, herb));
+    }
+
+    [Theory]
+    [InlineData("""{ "name": "planta", "oldPrey": {} }""")]
+    [InlineData("""{ "name": "carnivoro", "oldPrey": { "minAgeDays": -1 } }""")]
+    [InlineData("""{ "name": "planta", "predationHalfWidth": 0.3 }""")]
+    [InlineData("""{ "name": "carnivoro", "predationHalfWidth": 0 }""")]
+    [InlineData("""{ "name": "herbivoro", "burrows": { "colorLockDays": 1 } }""")]
+    [InlineData("""{ "name": "herbivoro", "burrows": { "maxColorDistance": 0.3, "colorLockDays": 0 } }""")]
+    public void PredationHalfWidth_And_ColorLockDays_Validation(string species)
+    {
+        Assert.Throws<ConfigException>(() => OriginalWith($$"""{ "species": [ {{species}} ] }"""));
     }
 
     [Fact]

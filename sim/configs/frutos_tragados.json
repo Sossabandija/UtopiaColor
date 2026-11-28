@@ -1,0 +1,7 @@
+// arranque_comidos.json (el ecosistema) + si un animal se come entera una planta con frutos, se los traga y sus semillas
+// pasan por su estómago (2026-11-24). Sin esto, esos frutos se pierden.
+// Base de experimentos/fruto_planta_comida.json, que la compara con frutos que caen ahí y con semillas duras.
+{
+  "extends": "arranque_comidos.json",
+  "species": [ { "name": "planta", "plant": { "dispersal": { "fruit": { "onPlantEaten": "swallowed" } } } } ]
+}

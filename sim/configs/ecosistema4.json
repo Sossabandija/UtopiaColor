@@ -1,0 +1,12 @@
+// Ecosistema 4 (2026-11-28): ecosistema3.json en un mapa más grande con malla de suelo. Capas sobre ecosistema3:
+//   - mapa_grande.json: 51 × 51 casillas en vez de 36 × 36 (el doble de área), con el doble de población inicial y de
+//     madrigueras.
+//   - suelo.json: cada casilla es fértil (2 plantas), cultivable (1) o estéril (0); 30%, 40% y 30% de la tierra. Es lo que
+//     cabe en verano y primavera; otoño e invierno no pasan de lo que da el suelo.
+// Con el suelo, el mapa grande tiene la misma capacidad de plantas que ecosistema3: el doble de área con la mitad por casilla.
+//
+// Coexistieron los 100 días 13 de 16 semillas (experimentos/suelo.json, "grande+suelo"); ecosistema3, 12 de 16; el mapa
+// grande sin suelo, 1 de 16. Las 3 perdidas caen en el primer invierno. Corre a la misma velocidad que ecosistema3.
+{
+  "extends": "suelo.json"
+}

@@ -9,30 +9,55 @@ internal sealed class SpatialGrid
 {
     readonly int n;
     readonly double cellSize;
-    readonly List<Creature>[][] cells; // [especie][celda]
+    // Todos los seres ordenados por (especie, celda) en un solo arreglo, en el mismo orden relativo que la lista de seres:
+    // la celda k (= especie · celdas + celda) va de start[k] a start[k + 1]. Armarlo así (contar, acumular y repartir) es
+    // más barato que vaciar y llenar una lista por celda en cada tick.
+    readonly int[] start;
+    readonly int[] next;
+    Creature[] sorted = [];
+    int used; // cuántos de sorted se usaron en el último Rebuild
+    int[] bucketOf = [];
 
     public SpatialGrid(double worldWidth, int cellsPerSide, int speciesCount)
     {
         n = cellsPerSide;
         cellSize = worldWidth / n;
-        cells = new List<Creature>[speciesCount][];
-        for (int s = 0; s < speciesCount; s++)
-        {
-            cells[s] = new List<Creature>[n * n];
-            for (int i = 0; i < n * n; i++) cells[s][i] = [];
-        }
+        start = new int[speciesCount * n * n + 1];
+        next = new int[speciesCount * n * n];
     }
 
     public void Rebuild(List<Creature> creatures)
     {
-        foreach (var perSpecies in cells)
-            foreach (var cell in perSpecies)
-                cell.Clear();
-        foreach (var c in creatures)
-            if (!c.Dead) cells[c.Species][CellCoord(c.X) * n + CellCoord(c.Y)].Add(c);
+        int count = creatures.Count, cellCount = n * n;
+        if (bucketOf.Length < count) bucketOf = new int[count * 2];
+        Array.Clear(start);
+        for (int i = 0; i < count; i++)
+        {
+            var c = creatures[i];
+            if (c.Dead)
+            {
+                bucketOf[i] = -1;
+                continue;
+            }
+            int b = c.Species * cellCount + CellCoord(c.X) * n + CellCoord(c.Y);
+            bucketOf[i] = b;
+            start[b + 1]++;
+        }
+        for (int b = 1; b < start.Length; b++) start[b] += start[b - 1];
+        int total = start[^1];
+        if (sorted.Length < total) sorted = new Creature[total * 2];
+        Array.Copy(start, next, next.Length);
+        for (int i = 0; i < count; i++)
+            if (bucketOf[i] >= 0) sorted[next[bucketOf[i]]++] = creatures[i];
+        if (used > total) Array.Clear(sorted, total, used - total); // no retener a los que ya no están
+        used = total;
     }
 
-    public List<Creature> Cell(int species, int index) => cells[species][index];
+    public ReadOnlySpan<Creature> Cell(int species, int index)
+    {
+        int b = species * n * n + index;
+        return new ReadOnlySpan<Creature>(sorted, start[b], start[b + 1] - start[b]);
+    }
 
     public double CellSize => cellSize;
 

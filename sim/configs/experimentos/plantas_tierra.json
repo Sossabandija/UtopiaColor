@@ -1,0 +1,25 @@
+// Plantas que no crecen en el agua. Base: madrigueras_color.json (el ecosistema hasta el 2026-11-25, 14/16).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/plantas_tierra.json
+//
+// Variantes:
+//   sin_agua   una semilla que cae bajo el nivel del agua muere ahogada y las plantas iniciales parten solo en tierra
+//              (plant.drownInWater). Es la capa plantas_tierra.json.
+//
+// Resultado (2026-11-26, 16 semillas × 100 días):
+//   base       14/16   carnívoros en el arranque (día 2) y el día 90
+//   sin_agua   15/16   carnívoros el día 83
+// Se ahogan ~3.500 semillas por día y hay ~4% menos plantas (desde el día 20, en promedio 2.886 contra 3.006); herbívoros
+// (~540) y carnívoros (~87) quedan igual. No perjudica: las plantas del agua crecían muy lento y aportaban poco.
+{
+  "base": "../madrigueras_color.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "sin_agua": {
+      "species": [ { "name": "planta", "plant": { "drownInWater": true } } ]
+    }
+  }
+}

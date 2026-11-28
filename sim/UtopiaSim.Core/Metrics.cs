@@ -73,6 +73,21 @@ public sealed class MetricsSample
     /// <summary>Tierra revuelta: casillas con lugar extra para plantas, y cuántas plantas extra caben en total.</summary>
     public required int TilledTiles { get; init; }
     public required int TilledExtraPlants { get; init; }
+    /// <summary>
+    /// Plantas con dispersión: fracción de las establecidas en cada zona del gen (<see cref="Simulation.DispersalZone"/>), por
+    /// [especie, zona]: 0 sin especialización (con specializeAt, semilla básica), 1 fruto, 2 viento, 3 abrojo
+    /// (NaN si la especie no dispersa o no hay plantas).
+    /// </summary>
+    public required double[,] DispersalModes { get; init; }
+    /// <summary>Estación (índice en seasons.list), o -1 sin estaciones.</summary>
+    public int Season { get; init; } = -1;
+    /// <summary>Con world.fertility: plantas establecidas (de todas las especies) en cada suelo, por <see cref="Soil"/>.</summary>
+    public int[]? PlantsBySoil { get; init; }
+    /// <summary>
+    /// Con world.fertility: qué parte del lugar para plantas de cada suelo está ocupada (plantas / suma de
+    /// Simulation.PlantCapacity en sus casillas; NaN si no cabe ninguna), por <see cref="Soil"/>.
+    /// </summary>
+    public double[]? SoilFill { get; init; }
 }
 
 /// <summary>
@@ -206,6 +221,41 @@ public sealed class SimMetrics : IDisposable
                 tilledExtra += extra;
             }
         }
+        int[]? plantsBySoil = null;
+        double[]? soilFill = null;
+        if (sim.Config.World.Fertility != null)
+        {
+            plantsBySoil = new int[3];
+            var room = new int[3];
+            foreach (var c in sim.Creatures)
+            {
+                if (!c.IsPlant || !c.Landed || c.Dead) continue;
+                var (tx, ty) = sim.Map.TileOf(c.X, c.Y);
+                plantsBySoil[(int)sim.SoilOf(tx, ty)!.Value]++;
+            }
+            for (int tx = 0; tx < sim.Map.Size; tx++)
+                for (int ty = 0; ty < sim.Map.Size; ty++)
+                    room[(int)sim.SoilOf(tx, ty)!.Value] += sim.PlantCapacity(tx, ty);
+            soilFill = Enumerable.Range(0, 3).Select(k => room[k] > 0 ? (double)plantsBySoil[k] / room[k] : double.NaN).ToArray();
+        }
+        var modes = new double[species, 4];
+        var plantsWithModes = new int[species];
+        for (int s = 0; s < species; s++)
+            for (int k = 0; k < 4; k++)
+                modes[s, k] = double.NaN;
+        foreach (var c in sim.Creatures)
+        {
+            if (!c.IsPlant || !c.Landed || c.Def.Plant.Dispersal == null) continue;
+            int s = c.Species;
+            if (plantsWithModes[s]++ == 0)
+                for (int k = 0; k < 4; k++)
+                    modes[s, k] = 0;
+            modes[s, sim.DispersalZone(c) + 1]++;
+        }
+        for (int s = 0; s < species; s++)
+            if (plantsWithModes[s] > 0)
+                for (int k = 0; k < 4; k++)
+                    modes[s, k] /= plantsWithModes[s];
         var burrowCount = Enumerable.Range(0, species)
             .Select(s => sim.HasBurrows(s) ? sim.Burrows.Count(b => b.Species == s) : double.NaN).ToArray();
 
@@ -268,6 +318,10 @@ public sealed class SimMetrics : IDisposable
             Ruins = ruins,
             TilledTiles = tilledTiles,
             TilledExtraPlants = tilledExtra,
+            DispersalModes = modes,
+            Season = sim.SeasonIndex,
+            PlantsBySoil = plantsBySoil,
+            SoilFill = soilFill,
         };
         Array.Clear(birthsInterval);
         Array.Clear(deathsInterval);
@@ -281,7 +335,7 @@ public sealed class SimMetrics : IDisposable
         if (eaters == 0) return new FoodStats(0, 0, 0, 0, double.NaN);
 
         int stride = Math.Max(1, (eaters + MaxEatersSampled - 1) / MaxEatersSampled);
-        double halfWidth = sim.Config.Predation.HalfWidth;
+        double halfWidth = sim.Species[species].Config.PredationHalfWidth ?? sim.Config.Predation.HalfWidth;
         var match = sim.MatchGene;
         long visible = 0, rightStage = 0, edible = 0;
         double colorSum = 0;

@@ -58,6 +58,8 @@ public partial class WorldView : Node2D
     public Creature? Selected { get; private set; }
     public bool Follow { get; set; }
     public bool NightTint { get; set; } = true;
+    /// <summary>Con world.fertility: teñir el terreno según el suelo de cada casilla (cambiarlo requiere RebuildTerrain).</summary>
+    public bool ShowSoil { get; set; } = true;
 
     public event Action<Creature?>? SelectionChanged;
 
@@ -211,7 +213,8 @@ public partial class WorldView : Node2D
         }
 
         // Madrigueras: hoyo oscuro que se llena con el color de su especie según el cupo reclamado. Con madrigueras de un
-        // solo color (maxColorDistance), se llena con el color de quienes la ocupan, bien visible desde el primero.
+        // solo color (maxColorDistance), se pinta con el color que deja entrar (el que le fijó el primero), bien visible
+        // desde el primero; vacía no tiene color y queda como hoyo (entra cualquiera).
         if (burrowLayer != null)
         {
             burrowLayer.Begin(sim.Burrows.Count);
@@ -220,7 +223,7 @@ public partial class WorldView : Node2D
             {
                 float used = (float)b.Claims / b.Capacity;
                 var fill = b.Color is { } bc && colorGene != null && sim.Species[b.Species].BurrowColorGeneIndex == colorGene.Index
-                    ? Palette.BurrowHole.Lerp(Palette.FromDisk(bc), 0.4f + 0.6f * used)
+                    ? Palette.BurrowHole.Lerp(Palette.FromDisk(bc), 0.7f + 0.3f * used)
                     : Palette.BurrowHole.Lerp(Palette.ForSpecies(b.Species), used);
                 burrowLayer.Add(new Vector2((float)b.X, (float)b.Y), 0, r, fill);
             }
@@ -332,6 +335,11 @@ public partial class WorldView : Node2D
         return best;
     }
 
+    public void RebuildTerrain()
+    {
+        if (sim != null) BuildTerrain();
+    }
+
     void BuildTerrain()
     {
         var map = sim!.Map;
@@ -376,6 +384,17 @@ public partial class WorldView : Node2D
             float prog = (float)Math.Clamp(1 + (ground - water) / 100, 0, 1);
             c = WaterColor.Lerp(c.Darkened(0.25f), prog);
         }
+        else if (ShowSoil && sim.Config.World.Fertility != null)
+        {
+            // Malla de suelo: fértil más verde y oscuro, estéril pálido como roca; cultivable queda igual.
+            var (tx, ty) = map.TileOf(x, y);
+            c = sim.SoilOf(tx, ty) switch
+            {
+                Soil.Fertile => c.Lerp(SoilFertileTint, 0.40f),
+                Soil.Sterile => c.Lerp(SoilSterileTint, 0.55f),
+                _ => c,
+            };
+        }
         return Mute(c);
     }
 
@@ -390,6 +409,9 @@ public partial class WorldView : Node2D
         var m = gray.Lerp(c, TerrainSaturation);
         return new Color(m.R * TerrainBrightness, m.G * TerrainBrightness, m.B * TerrainBrightness);
     }
+
+    static readonly Color SoilFertileTint = new(0.16f, 0.40f, 0.10f);
+    static readonly Color SoilSterileTint = new(0.82f, 0.78f, 0.70f);
 
     static Color Rgb(int r, int g, int b) => new(r / 255f, g / 255f, b / 255f);
 

@@ -1,0 +1,13 @@
+// Ya no está en el ecosistema (2026-11-25): ver madrigueras_color.json. Queda como base de experimentos/veda.json.
+// madrigueras_epigenetica.json + carnívoros con rango amplio solo para presas viejas: veda de las jóvenes (2026-11-25).
+// Los carnívoros cazan con la ventana de siempre (predation.halfWidth 0,21) y, a los herbívoros de 1 día o más, con una
+// de 0,3 (oldPrey): de un mismo color, los de peso 0,2-0,8 en vez de 0,29-0,71; y como la distancia de color angosta
+// la ventana en proporción, también de colores más lejanos (a 0,3 de color, ±0,16 en vez de ±0,11).
+// Un día es cuando un herbívoro empieza a poder criar; la mitad de los herbívoros que se comen hoy tiene menos de eso.
+// Los herbívoros siguen con 0,21 para las plantas. Coexistencia: experimentos/veda.json.
+{
+  "extends": "madrigueras_epigenetica.json",
+  "species": [
+    { "name": "carnivoro", "oldPrey": { "halfWidth": 0.3, "minAgeDays": 1 } }
+  ]
+}

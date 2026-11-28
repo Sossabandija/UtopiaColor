@@ -1,0 +1,18 @@
+// estaciones.json (ecosistema2) + en invierno las plantas solo viven en los cerros (2026-11-28).
+//   invierno: 0 plantas por casilla en las tierras bajas y 2 en los cerros (suelo a altura 0,7 o más; ~6-20% de la
+//     tierra según el mapa). Al empezar el invierno se marchitan todas las de las tierras bajas, salvo las que caben por
+//     tierra revuelta (+1 a +3, que se va perdiendo durante el invierno como en estaciones.json).
+// Idea: que en primavera las tierras bajas se vuelvan a poblar desde los cerros, y así ganen las semillas que viajan lejos
+// (viento, frutos que se lleva un animal, abrojos), en vez de que la vecina vuelva a llenar el lugar.
+// En experimentos/invierno_cerros.json coexistieron solo 2 de 16 (ecosistema2: 13 de 16): sin comida en invierno los
+// herbívoros caen en dos días y los carnívoros mueren antes de la primavera. En las 2 que sobreviven, las plantas se
+// especializan apenas algo más rápido (91-92% sin especializar al día 100, contra 96%). Con marchitar_gradual.json,
+// 10 de 16 (con color_frutos.json, ecosistema3.json, 12 de 16).
+{
+  "extends": "estaciones.json",
+  "seasons": {
+    "list": [
+      { "name": "invierno", "maxPlantsPerTile": 0, "hillMaxPlantsPerTile": 2 }
+    ]
+  }
+}

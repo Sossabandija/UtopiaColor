@@ -1,0 +1,37 @@
+// El ecosistema con madrigueras a 6 casillas (color por 3 días) y veda de los herbívoros jóvenes (rango amplio 0,3 solo
+// con los de 1 día o más). Base: ventana_carnivoros.json.
+// En experimentos/refugio_ventana.json (parcial), con madrigueras a 6 casillas y color por 1 día, coexistían 3 y se
+// perdían 10: sin refugio los carnívoros se comen a los herbívoros y después se mueren de hambre. Con 3 casillas, 4 y 2.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/veda.json
+//
+// Variantes:
+//   madrigueras_3  las madrigueras vuelven a estar a 3 casillas o más.
+//   cupo_4         siguen a 6 casillas, pero caben 4 herbívoros en cada una en vez de 2: devuelve lugares de refugio
+//                  sin acercarlas.
+//   una_planta     cabe 1 planta por casilla en vez de 2 (world.maxPlantsPerTile).
+//
+// Resultado parcial (2026-11-25; se detuvo al ~60% porque se volvió a los valores de antes; coexisten / perdidas):
+//   base (madrigueras a 6)   3 / 9      madrigueras_3              5 / 2     madrigueras_3+una_planta          9 / 3
+//   cupo_4                   3 / 6      madrigueras_3+cupo_4       2 / 11    madrigueras_3+cupo_4+una_planta   5 / 6
+//   una_planta               5 / 9      cupo_4+una_planta          4 / 8
+// La veda no arregla las madrigueras a 6 casillas, y 4 lugares por madriguera tampoco (con 3 casillas incluso empeora:
+// se esconden demasiados y los carnívoros pasan hambre). Lo mejor: 3 casillas y una planta por casilla.
+{
+  "base": "../ventana_carnivoros.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "madrigueras_3": {
+      "species": [ { "name": "herbivoro", "burrows": { "minSpacingTiles": 3 } } ]
+    },
+    "cupo_4": {
+      "species": [ { "name": "herbivoro", "burrows": { "capacity": 4 } } ]
+    },
+    "una_planta": {
+      "world": { "maxPlantsPerTile": 1 }
+    }
+  }
+}

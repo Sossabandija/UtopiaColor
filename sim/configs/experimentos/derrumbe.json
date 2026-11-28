@@ -1,0 +1,38 @@
+// Idea 2: las madrigueras se caen con el tiempo, dejan una ruina y tierra revuelta. Base: madrigueras_cavadas.json
+// (12/16; la idea 1, en experimentos/cavar_huyendo.json, no la superó). En la base solo se derrumban las que nadie usa
+// en 3 días (~90 en el mapa, casi siempre las mismas).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/derrumbe.json
+//
+// Variantes:
+//   derrumbe  vida media de 30 días (la mitad se cae antes de un mes, también las ocupadas: los de adentro salen);
+//             cada derrumbe deja una ruina que impide cavar cerca durante 15 días.
+//   tierra    cada derrumbe (por tiempo o por abandono) deja tierra revuelta: en su casilla cabe una planta más,
+//             hasta 3 más (de 2 a 5), para siempre.
+//
+// Resultado (2026-11-24, 16 semillas × 100 días; coexisten, y cuándo cayeron las perdidas):
+//   base             12/16   las 4 en los días 1-2 (arranque)
+//   derrumbe         10/16   5 en los días 1-2 y una el día 92
+//   tierra           11/16   4 en los días 1-2 y una el día 56
+//   derrumbe+tierra  10/16   5 en los días 1-2 y una el día 23
+// Sin efecto claro: pasado el arranque coexisten 10-12 de 11-12 en todas. El arranque sigue decidiendo (las semillas
+// que caen cambian porque cualquier cambio altera la corrida). Promedios después del día 50, en las que coexisten:
+//   - En la base casi nunca se abandona una madriguera (0 derrumbes por día), así que "tierra" sola no hace nada.
+//   - Con "derrumbe" se caen ~1,4 por día, hay ~21 ruinas y las madrigueras bajan de ~90 a ~60:
+//     dentro hay 12-13% de los herbívoros en vez de 19%.
+//   - Con las dos, ~96 casillas tienen tierra revuelta (lugar para ~100 plantas más) y hay ~8% más plantas.
+{
+  "base": "../madrigueras_cavadas.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "derrumbe": {
+      "species": [ { "name": "herbivoro", "burrows": { "collapse": { "halfLifeDays": 30, "ruinDays": 15 } } } ]
+    },
+    "tierra": {
+      "species": [ { "name": "herbivoro", "burrows": { "collapse": { "tilledSlots": 1, "maxTilledSlots": 3 } } } ]
+    }
+  }
+}

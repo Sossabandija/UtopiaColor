@@ -58,6 +58,52 @@ static class Runner
 {
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
+    /// <summary>
+    /// Hace los trabajos 0..count−1 con hasta <paramref name="parallel"/> hilos, en orden, y cada hilo toma uno a la vez.
+    /// (Parallel.For reparte tramos de varios trabajos por hilo: al final quedaban corridas esperando su turno detrás de
+    /// otra larga mientras había núcleos libres.)
+    /// </summary>
+    public static void RunJobs(int count, int parallel, Action<int> work)
+    {
+        int next = -1;
+        Exception? error = null;
+        var threads = new Thread[Math.Max(1, Math.Min(parallel, count))];
+        for (int t = 0; t < threads.Length; t++)
+        {
+            threads[t] = new Thread(() =>
+            {
+                int k;
+                while (Volatile.Read(ref error) == null && (k = Interlocked.Increment(ref next)) < count)
+                {
+                    try
+                    {
+                        work(k);
+                    }
+                    catch (Exception e)
+                    {
+                        Interlocked.CompareExchange(ref error, e, null);
+                    }
+                }
+            }) { IsBackground = true, Name = $"corrida {t}" };
+            threads[t].Start();
+        }
+        foreach (var t in threads) t.Join();
+        if (error != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(error).Throw();
+    }
+
+    /// <summary>
+    /// Cuánto cuesta, a grandes rasgos, un día de esta configuración: casillas × plantas que caben en promedio (los seres
+    /// crecen con eso). Sirve para partir por las corridas más pesadas.
+    /// </summary>
+    public static double EstimatedCost(SimConfig config)
+    {
+        var w = config.World;
+        double perTile = w.Fertility is { } f
+            ? f.Fertile * f.FertilePlants + (1 - f.Fertile - f.Sterile) * f.CultivablePlants + f.Sterile * f.SterilePlants
+            : w.MaxPlantsPerTile;
+        return (double)w.Size * w.Size * Math.Max(perTile, 0.1);
+    }
+
     public static RunResult Run(SimConfig config, ulong seed, string dir, RunSettings o, Action<string>? progress)
     {
         Directory.CreateDirectory(dir);

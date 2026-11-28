@@ -55,7 +55,7 @@ var consoleLock = new object();
 var total = Stopwatch.StartNew();
 bool single = runs == 1;
 
-Parallel.For(0, runs, new ParallelOptions { MaxDegreeOfParallelism = opts.Parallel }, i =>
+Runner.RunJobs(runs, opts.Parallel, i =>
 {
     ulong seed = firstSeed + (ulong)i;
     string dir = single ? outDir : Path.Combine(outDir, $"seed-{seed}");

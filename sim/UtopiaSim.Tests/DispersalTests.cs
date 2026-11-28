@@ -76,7 +76,7 @@ public class DispersalTests
     }
 
     /// <summary>Plantas en la esquina del fruto y 26 herbívoros con dieta fija (0 folívoro, 1 frugívoro), sin carnívoros.</summary>
-    static SimConfig WithFruit(double diet, double fruitCalories = 0.5)
+    static SimConfig WithFruit(double diet, double fruitCalories = 0.5, string fruitExtra = "")
     {
         string x = (2 * diet - 1).ToString(CultureInfo.InvariantCulture);
         string cal = fruitCalories.ToString(CultureInfo.InvariantCulture);
@@ -85,7 +85,7 @@ public class DispersalTests
               "species": [
                 { "name": "planta", "initialGenes": { "dispersion": {{Fruit}} },
                   "plant": { "dispersal": { "gene": "dispersion",
-                    "fruit": { "maxSeeds": 4, "calories": {{cal}}, "maxColorDistance": 2, "transitDays": 0.05, "maxOnPlant": 3 } } } },
+                    "fruit": { "maxSeeds": 4, "calories": {{cal}}, "maxColorDistance": 2, "transitDays": 0.05, "maxOnPlant": 3 {{fruitExtra}} } } } },
                 { "name": "herbivoro", "dietGene": "dieta", "initialGenes": { "dieta": [{{x}}] }, "initialJitter": { "maxStep": 0 } },
                 { "name": "carnivoro", "initialCount": 0 } ] }
             """;
@@ -123,6 +123,172 @@ public class DispersalTests
         for (int i = 0; i < sim.Config.World.TicksPerDay / 2; i++) sim.Step();
         Assert.Equal(0, Count(sim, DispersalCounter.FruitsEaten));
         Assert.True(sim.Stats.Deaths[0, (int)DeathCause.Eaten] > 0);
+    }
+
+    [Fact]
+    public void PlantEatenWhole_ItsFruitsAreLost()
+    {
+        var sim = new Simulation(WithFruit(diet: 0), seed: 2);
+        for (int i = 0; i < sim.Config.World.TicksPerDay; i++) sim.Step();
+        Assert.True(Count(sim, DispersalCounter.FruitsLostWithPlant) > 0);
+        Assert.Equal(0, Count(sim, DispersalCounter.SeedsGut));
+        Assert.All(sim.Creatures.Where(c => !c.IsPlant), c => Assert.Equal(0, c.SeedsInGut));
+    }
+
+    [Fact]
+    public void SwallowedWithPlant_EvenAFolivoreCarriesSeeds_WithMinSeedSurvival()
+    {
+        var sim = new Simulation(WithFruit(diet: 0, fruitExtra: """, "onPlantEaten": "swallowed", "minSeedSurvival": 0.5"""), seed: 2);
+        for (int i = 0; i < 2 * sim.Config.World.TicksPerDay; i++) sim.Step();
+        Assert.Equal(0, Count(sim, DispersalCounter.FruitsLostWithPlant));
+        Assert.True(Count(sim, DispersalCounter.FruitsEaten) > 0); // se los tragó con la planta
+        long digested = Count(sim, DispersalCounter.SeedsDigested);
+        long passed = sim.Creatures.Where(c => !c.IsPlant).Sum(c => (long)c.SeedsInGut) + Count(sim, DispersalCounter.SeedsGut);
+        Assert.True(digested + passed > 50, $"muy pocas semillas tragadas: {digested + passed}");
+        Assert.InRange((double)digested / (digested + passed), 0.35, 0.65); // dieta 0: sobrevive minSeedSurvival
+    }
+
+    /// <summary>
+    /// Una planta en la esquina del fruto (tamaño 0,5, comestible) con 3 frutos y, al lado, un herbívoro folívoro con hambre.
+    /// Avanza hasta que se la come entera.
+    /// </summary>
+    static (Simulation Sim, Creature Plant, Creature Herb) FolivoreEatsAFruitingPlant(string fruitExtra)
+    {
+        var config = WithFruit(diet: 0, fruitExtra: fruitExtra);
+        config.Species[0].InitialCount = 1;
+        config.Species[1].InitialCount = 1;
+        var sim = new Simulation(config, seed: 2);
+        var plant = sim.Creatures.Single(c => c.IsPlant);
+        var herb = sim.Creatures.Single(c => !c.IsPlant);
+        plant.Genes[plant.Def.DispersalGeneIndex] = new Vec2(0, 1); // justo en la esquina del fruto
+        plant.PlantSize = 0.5;
+        plant.Fruits = 3;
+        herb.Genes[sim.MatchGene!.Index] = plant.Genes[sim.MatchGene.Index];
+        (herb.X, herb.Y) = (plant.X + 0.3 * sim.Map.TileSize, plant.Y);
+        for (int i = 0; i < 600 && !plant.Dead; i++)
+        {
+            Array.Fill(herb.Needs, 1.0);
+            herb.Needs[Need.Food] = 0.3;
+            sim.Step();
+        }
+        Assert.True(plant.Dead, "no se la comió");
+        return (sim, plant, herb);
+    }
+
+    [Theory]
+    [InlineData(0.0, true, true, true)]   // sin defensa: se come entera en cualquier parte del gen
+    [InlineData(1.0, true, true, false)]  // con defensa 1: la ventana se angosta en la especialización
+    public void SpecializedDefense_SpecializedPlantsAreHarderToEatWhole(double defense, bool center, bool s04, bool s055)
+    {
+        var config = WithFruit(diet: 0.5);
+        config.Species[0].Plant!.Dispersal!.SpecializedDefense = defense;
+        config.Species[0].InitialCount = 1;
+        config.Species[1].InitialCount = 1;
+        var sim = new Simulation(config, seed: 2);
+        var plant = sim.Creatures.Single(c => c.IsPlant);
+        var herb = sim.Creatures.Single(c => !c.IsPlant);
+        herb.Genes[sim.MatchGene!.Index] = plant.Genes[sim.MatchGene.Index]; // mismo color: ventana completa
+        double halfWidth = sim.Config.Predation.HalfWidth;
+        plant.PlantSize = sim.PreferredStage(herb) + 0.5 * halfWidth; // a media ventana del centro
+        plant.Fruits = 1;
+        var v = ((PolygonSpace)sim.Genes[plant.Def.DispersalGeneIndex].Space).Vertices;
+
+        bool EdibleAt(Vec2 dispersal, double expectedSpecialization)
+        {
+            plant.Genes[plant.Def.DispersalGeneIndex] = dispersal;
+            Assert.Equal(expectedSpecialization, sim.Specialization(plant), 6);
+            Assert.True(sim.CanEatFruit(herb, plant)); // el fruto se come igual
+            return sim.CanEat(herb, plant);
+        }
+        Assert.Equal(center, EdibleAt((v[0] + v[1] + v[2]) * (1.0 / 3), 0));
+        Assert.Equal(s04, EdibleAt(v[0] * 0.6 + v[1] * 0.2 + v[2] * 0.2, 0.4)); // ventana × 0,6: alcanza
+        Assert.Equal(s055, EdibleAt(v[2] * 0.7 + v[0] * 0.15 + v[1] * 0.15, 0.55)); // ventana × 0,45: no alcanza
+    }
+
+    [Theory]
+    [InlineData(0.0, 0.0, true, true)]   // apagado: la especializada se come igual que la del centro
+    [InlineData(1.0, 0.0, false, true)]  // solo entera: su rango de color se angosta, el de sus frutos no
+    [InlineData(0.0, 1.0, true, false)]  // solo frutos
+    [InlineData(1.0, 1.0, false, false)]
+    public void SpecializedColorNarrowing_SpecializedPlantsNeedACloserColor(double whole, double fruit, bool wholeOk, bool fruitOk)
+    {
+        var config = WithFruit(diet: 0.5);
+        var d = config.Species[0].Plant!.Dispersal!;
+        d.SpecializedColorNarrowing = whole;
+        d.SpecializedFruitColorNarrowing = fruit;
+        d.Fruit!.MaxColorDistance = 0.5;
+        config.Species[0].InitialCount = 1;
+        config.Species[1].InitialCount = 1;
+        var sim = new Simulation(config, seed: 2);
+        var plant = sim.Creatures.Single(c => c.IsPlant);
+        var herb = sim.Creatures.Single(c => !c.IsPlant);
+        int color = sim.MatchGene!.Index;
+        plant.Genes[color] = new Vec2(0, 0);
+        herb.Genes[color] = new Vec2(0.4, 0); // a 0,4 de color: ventana × (1 − 0,4 × 0,5)^4 ≈ 0,41
+        Assert.Equal(0.4, sim.MatchGene.Space.Distance(plant.Genes[color], herb.Genes[color]), 9);
+        plant.PlantSize = sim.PreferredStage(herb) + 0.3 * sim.Config.Predation.HalfWidth;
+        plant.Fruits = 1;
+        var v = ((PolygonSpace)sim.Genes[plant.Def.DispersalGeneIndex].Space).Vertices;
+
+        // Sin especializar, se come entera y su fruto también.
+        plant.Genes[plant.Def.DispersalGeneIndex] = (v[0] + v[1] + v[2]) * (1.0 / 3);
+        Assert.True(sim.CanEat(herb, plant));
+        Assert.True(sim.CanEatFruit(herb, plant));
+
+        // Especialización 0,55: con narrowing 1 la distancia cuenta como 0,62 (ventana × 0,23 < 0,3; fruto: 0,62 > 0,5).
+        plant.Genes[plant.Def.DispersalGeneIndex] = v[0] * 0.7 + v[1] * 0.15 + v[2] * 0.15;
+        Assert.Equal(wholeOk, sim.CanEat(herb, plant));
+        Assert.Equal(fruitOk, sim.CanEatFruit(herb, plant));
+    }
+
+    [Fact]
+    public void SpecializedDefense_MustBeBetweenZeroAndOne()
+    {
+        var config = WithFruit(diet: 0.5);
+        config.Species[0].Plant!.Dispersal!.SpecializedDefense = 1.5;
+        Assert.Throws<ConfigException>(() => config.Validate());
+    }
+
+    [Fact]
+    public void OnPlantEaten_Lost_Fall_Swallowed()
+    {
+        var (lost, _, _) = FolivoreEatsAFruitingPlant("");
+        Assert.Equal(3, Count(lost, DispersalCounter.FruitsLostWithPlant));
+
+        // Fall: cada fruto queda como una semilla normal donde estaba la planta.
+        var (fall, plant, _) = FolivoreEatsAFruitingPlant(""", "onPlantEaten": "fall" """);
+        Assert.Equal(0, Count(fall, DispersalCounter.FruitsLostWithPlant));
+        var seeds = fall.Creatures.Where(c => c.IsPlant && c.ParentA == plant.Id).ToList();
+        Assert.Equal(3, seeds.Count);
+        Assert.All(seeds, c => Assert.Equal(SeedOrigin.Parent, c.Origin));
+
+        // Swallowed: un folívoro (dieta 0) destruye todas las semillas...
+        var (soft, _, softHerb) = FolivoreEatsAFruitingPlant(""", "onPlantEaten": "swallowed" """);
+        Assert.Equal(3, Count(soft, DispersalCounter.FruitsEaten));
+        Assert.Equal(12, Count(soft, DispersalCounter.SeedsDigested)); // 3 frutos × 4 semillas
+        Assert.Equal(0, softHerb.SeedsInGut);
+        // ...salvo que sean duras: una planta 100% fruto con seedToughness 1 las pasa todas.
+        var (hard, _, hardHerb) = FolivoreEatsAFruitingPlant(""", "onPlantEaten": "swallowed", "seedToughness": 1""");
+        Assert.Equal(0, Count(hard, DispersalCounter.SeedsDigested));
+        Assert.Equal(12, hardHerb.SeedsInGut + Count(hard, DispersalCounter.SeedsGut));
+    }
+
+    [Fact]
+    public void SeedSurvival_ToughnessGrowsWithFruitSpecialization_PlusTheDiet()
+    {
+        var sim = new Simulation(WithFruit(diet: 0, fruitExtra: """, "seedToughness": 0.6"""), seed: 2);
+        var plant = sim.Creatures.First(c => c.IsPlant);
+        var herb = sim.Creatures.First(c => !c.IsPlant);
+        int g = plant.Def.DispersalGeneIndex, diet = herb.Def.DietGeneIndex;
+
+        plant.Genes[g] = new Vec2(0, 1); // esquina del fruto: intensidad 1
+        Assert.Equal(0.6, sim.SeedToughness(plant), 9);
+        Assert.Equal(0.6, sim.SeedSurvival(herb, plant), 9);       // folívoro: solo la dureza
+        herb.Genes[diet] = new Vec2(0, 0);                          // dieta 0,5
+        Assert.Equal(0.8, sim.SeedSurvival(herb, plant), 9);       // 0,6 + 0,4 × 0,5
+
+        plant.Genes[g] = Vec2.Zero; // centro: peso del fruto 1/3, intensidad (1/3)² = 1/9
+        Assert.Equal(0.6 / 9, sim.SeedToughness(plant), 9);
     }
 
     [Fact]
@@ -197,5 +363,48 @@ public class DispersalTests
             """;
         var e = Assert.Throws<ConfigException>(() => SimConfig.Parse(json));
         Assert.Contains("3 lados", e.Message);
+    }
+
+    // ------------------------------------------------------------------ zona básica (specializeAt)
+
+    [Fact]
+    public void SpecializeAt_CenterIsBasic_CornersSpecializeMoreTowardTheCorner()
+    {
+        var sim = new Simulation(WithDispersal(Center, """ "specializeAt": 0.5, "wind": {}, "fruit": {}, "burr": {} """), seed: 1);
+        var plant = sim.Creatures.First(c => c.IsPlant);
+        int g = plant.Def.DispersalGeneIndex;
+        var v = ((PolygonSpace)sim.Genes[g].Space).Vertices;
+        (int Mode, double Strength) At(Vec2 p)
+        {
+            plant.Genes[g] = p;
+            return sim.DispersalMode(plant);
+        }
+
+        Assert.Equal(-1, At(Vec2.Zero).Mode);
+        Assert.Equal(-1, At((v[0] + v[1]) * 0.5).Mode); // punto medio de un lado: las dos esquinas pesan 0,5
+        var corner = At(v[1]);
+        Assert.Equal(1, corner.Mode);
+        Assert.Equal(1, corner.Strength, 6);
+        // Peso 0,75 en el fruto: a medio camino entre el borde de la zona básica (0,5) y la esquina.
+        var half = At(v[0] * 0.75 + (v[1] + v[2]) * 0.125);
+        Assert.Equal(0, half.Mode);
+        Assert.Equal(0.5, half.Strength, 6);
+    }
+
+    [Fact]
+    public void SpecializeAt_BasicPlantsDropNormalSeeds_SpecializedOnesAlwaysUseTheirCorner()
+    {
+        // En el centro siempre semilla normal (sin specializeAt, un tercio sería por viento).
+        var basic = new Simulation(WithDispersal(Center, """ "specializeAt": 0.5, "wind": { "maxRangeFactor": 2 } """), seed: 5);
+        for (int i = 0; i < 1500; i++) basic.Step();
+        Assert.True(basic.Stats.Births[0] > 0);
+        Assert.Equal(0, basic.Stats.Dispersal[0, (int)DispersalCounter.SeedsWind]);
+        Assert.Equal(basic.Stats.Births[0], basic.Stats.Dispersal[0, (int)DispersalCounter.SeedsParent]);
+
+        // Con peso 0,8 en el viento: siempre viento (sin specializeAt, 20% serían normales).
+        var windy = new Simulation(WithDispersal("[-0.6062, -0.35]", """ "specializeAt": 0.5, "wind": { "maxRangeFactor": 2 } """), seed: 5);
+        for (int i = 0; i < 1500; i++) windy.Step();
+        Assert.True(windy.Stats.Births[0] > 0);
+        Assert.Equal(windy.Stats.Births[0], windy.Stats.Dispersal[0, (int)DispersalCounter.SeedsWind]);
     }
 }

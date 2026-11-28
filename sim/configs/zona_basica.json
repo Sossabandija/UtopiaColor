@@ -1,0 +1,9 @@
+// arranque_comidos.json (el ecosistema) + zona básica de dispersión (2026-11-24). Es la idea 3.
+// Si ninguna esquina del gen de dispersión pesa más de 0,5, la planta suelta semillas básicas que caen cerca de la madre.
+// Fuera de esa zona usa siempre el modo de su esquina, con más intensidad cerca de la esquina.
+// En experimentos/dispersion_basica.json coexistieron 3 de 16 semillas, contra 14 de 16 sin zona: sin frutos al
+// comienzo, los herbívoros se quedan sin su comida principal. Base de experimentos/salir_de_la_zona.json.
+{
+  "extends": "arranque_comidos.json",
+  "species": [ { "name": "planta", "plant": { "dispersal": { "specializeAt": 0.5 } } } ]
+}

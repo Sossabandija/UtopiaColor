@@ -11,6 +11,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>12</LangVersion>
     <RootNamespace>UtopiaSim</RootNamespace>
+    <!-- Los comentarios /// de la configuración son la ayuda de cada campo en el panel de ajustes del visor. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

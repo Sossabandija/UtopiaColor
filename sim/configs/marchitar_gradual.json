@@ -1,0 +1,10 @@
+// invierno_cerros.json + las plantas que sobran se marchitan de a poco (2026-11-28).
+// En vez de marchitarse todas al comenzar la estación, cada planta que ya no cabe en su casilla se marchita con una vida
+// media de 4 días (se revisa cada hora): en invierno, a los 4 días queda la mitad de las de las tierras bajas, a los 8 un
+// cuarto y al llegar la primavera (12 días) ~1/8. Las semillas nuevas igual no prenden donde ya no caben.
+// En experimentos/marchitar_gradual.json coexistieron 10 de 16 (marchitando de una vez, 2 de 16). Las pérdidas son en el
+// primer invierno, en las semillas donde los herbívoros comen plantas enteras. No acelera la especialización.
+{
+  "extends": "invierno_cerros.json",
+  "seasons": { "witherHalfLifeDays": 4 }
+}

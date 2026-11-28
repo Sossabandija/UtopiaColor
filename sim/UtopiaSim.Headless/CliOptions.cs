@@ -12,6 +12,8 @@ sealed class CliOptions
     public int? Runs { get; private set; }
     /// <summary>Archivo de experimento: compara combinaciones de mecanismos (ver Compare.cs).</summary>
     public string? ComparePath { get; private set; }
+    /// <summary>Con --compare: solo estas variantes (por nombre, como "base" o "grande+suelo"). Null = todas.</summary>
+    public List<string>? Variants { get; private set; }
     public string? OutDir { get; private set; }
     public int SampleEvery { get; private set; } = 150;
     public int MetricsEvery { get; private set; } = 450;
@@ -43,6 +45,7 @@ sealed class CliOptions
                 case "--genes": o.WriteGenes = true; break;
                 case "--no-stop": o.StopWhenExtinct = false; break;
                 case "--compare": o.ComparePath = Value(); break;
+                case "--variants": o.Variants = Value().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList(); break;
                 case "-p" or "--parallel": o.Parallel = (int)ParseDouble(a, Value(), min: 1); break;
                 case "-h" or "--help": o.ShowHelp = true; break;
                 default: throw new ArgumentException($"Opción desconocida: {a}");
@@ -85,6 +88,7 @@ sealed class CliOptions
               --compare <exp>     Comparar mecanismos: corre todas sus combinaciones (ver configs/experimentos)
                                   y muestra en cuántas corridas sobreviven todas las especies.
                                   -d, -r, -s, -p y -o reemplazan lo que diga el experimento.
+              --variants <a,b>    Con --compare, solo esas variantes (por ejemplo base,grande+suelo)
           -p, --parallel <n>      Corridas en paralelo (por defecto, núcleos del PC)
           -h, --help              Esta ayuda
 

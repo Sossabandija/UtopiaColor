@@ -1,15 +1,26 @@
-// El ecosistema con todo lo que ha funcionado hasta ahora (2026-11-24). Cada archivo agrega una capa:
+// El ecosistema con todo lo que ha funcionado o que debe estar (2026-11-25). Cada archivo agrega una capa:
 //   - etapa.json: gen de etapa preferida (temprano / tardío).
 //   - etapa_refugio.json: las plantas adultas quedan fuera del alcance de un herbívoro de etapa 0.5;
 //     carnívoros con saciedad y pareja a distancia.
 //   - dispersion.json: semillas por fruto, viento o abrojo (gen triangular) y dieta de los herbívoros.
 //   - agua_madrigueras.json: los herbívoros se refugian en el agua y en 30 madrigueras de 2 lugares.
 //   - madrigueras_cavadas.json: además cavan madrigueras donde duermen (hasta ~90).
+//   - madrigueras_derrumbe.json: las madrigueras se caen con el tiempo (vida media de 30 días), aunque estén ocupadas;
+//     dejan ruinas y tierra revuelta.
+//   - arranque_comidos.json: todos los animales parten comidos y cada herbívoro llena más al ser comido.
+//   - colores_blanco.json: las tres especies parten en el blanco (centro del disco, ±0,1), no en un mismo color.
+//   - madrigueras_color.json: madrigueras de un solo color por 3 días (posesión del primero que entra) y epigenética del
+//     último bocado en herbívoros y carnívoros (dura una generación: no se hereda).
+//   - plantas_tierra.json: las plantas no crecen en el agua (la semilla que cae ahí muere ahogada).
 //
-// En experimentos/cavar.json, 12 de 16 semillas coexistieron los 100 días (2, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15, 16);
-// las otras 4 perdieron a los carnívoros en los días 1-2. Antes: 8 de 16 con 30 madrigueras fijas
-// (experimentos/madrigueras.json) y 3 de 16 solo con el agua (experimentos/depredadores.json).
-// Para ver una en el visor: elige "ecosistema" y la semilla 2 o la 8.
+// Coexistieron los 100 días 15 de 16 semillas (experimentos/plantas_tierra.json, "sin_agua"): cayeron los carnívoros el
+// día 83 en la semilla 7. Hasta madrigueras_color, 14 de 16 (experimentos/una_generacion.json, "base"). Sin la epigenética, 16 de 16 (experimentos/madrigueras_color.json, "sin_epigenetica"); con la
+// epigenética heredable, 11 de 16; hasta colores_blanco, 12 de 16 (experimentos/partir_del_blanco.json, "blanco"). Con las madrigueras a 6 o 9 casillas coexistían
+// solo 2-3 de cada 13 que terminaron (experimentos/ajustes.json, refugio_ventana.json y veda.json, parciales). Antes: 14 de 16 partiendo
+// todas en tono 0,70 (experimentos/hambre.json), 10 de 16 con derrumbes, 12 de 16 sin ellos (experimentos/derrumbe.json),
+// 8 de 16 con 30 madrigueras fijas (experimentos/madrigueras.json) y 3 de 16 solo con el agua (experimentos/depredadores.json).
+// Para ver una en el visor: elige "ecosistema" y la semilla 2.
+// Queda guardado así (2026-11-28): el que sigue, con estaciones, es ecosistema2.json.
 {
-  "extends": "madrigueras_cavadas.json"
+  "extends": "plantas_tierra.json"
 }

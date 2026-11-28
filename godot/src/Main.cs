@@ -10,7 +10,9 @@ namespace UtopiaViewer;
 ///
 /// Opciones de línea de comandos (después de "--"), útiles para pruebas y capturas:
 ///   --config &lt;archivo.json&gt;   --seed &lt;n&gt;   --advance-days &lt;d&gt;   --select &lt;especie&gt;
-///   --gene &lt;nombre&gt;   --speed &lt;0-5&gt;   --zoom &lt;z&gt; (y sigue al seleccionado)   --chart &lt;n&gt;
+///   --gene &lt;nombre&gt; (o "madrigueras")   --speed &lt;0-5&gt;   --zoom &lt;z&gt; (y sigue al seleccionado)   --chart &lt;n&gt;
+///   --settings (abre los ajustes)   --settings-filter &lt;texto&gt;   --set &lt;campo&gt;=&lt;valor&gt; (en los ajustes, por ejemplo
+///   world.maxPlantsPerTile=3 o species[planta].plant.seedAtSize=1.2; se puede repetir)   --save-as &lt;nombre&gt; (guarda los ajustes)
 ///   --screenshot &lt;ruta.png&gt; (guarda una captura y cierra)
 /// </summary>
 public partial class Main : Node
@@ -25,7 +27,7 @@ public partial class Main : Node
 
     const string HelpText =
         "Arrastrar: mover · Rueda: zoom · Clic: ver un ser · F: seguirlo · Esc: soltarlo\n" +
-        "Espacio: pausa · Flechas arriba/abajo: velocidad · R: encuadrar · N: noche · C: otro gráfico · G: otro gen";
+        "Espacio: pausa · Flechas arriba/abajo: velocidad · R: encuadrar · N: noche · C: otro gráfico · G: otro gen · S: suelo · E: ajustes";
 
     Simulation? sim;
     readonly PopulationHistory history = new();
@@ -42,6 +44,10 @@ public partial class Main : Node
     SpinBox seedBox = null!;
     Label statusLabel = null!;
     Label errorLabel = null!;
+    Label noticeLabel = null!;
+    RichTextLabel soilLegend = null!;
+    ConfigEditor editor = null!;
+    Button settingsButton = null!;
     Label geneInfo = null!;
     Button followButton = null!;
     readonly List<Button> speedButtons = [];
@@ -55,6 +61,10 @@ public partial class Main : Node
     double measuredTps;
     string configDir = "";
     readonly List<string> configFiles = [];
+    bool firstConfigList = true;
+    /// <summary>La configuración elegida tal como está en su archivo, y con la que corre la simulación (en JSON).</summary>
+    string? presetJson;
+    string? runningJson;
 
     string? argConfig;
     ulong? argSeed;
@@ -64,6 +74,10 @@ public partial class Main : Node
     string? argScreenshot;
     float argZoom;
     int argChart = -1;
+    bool argSettings;
+    string? argSettingsFilter;
+    readonly List<string> argSets = [];
+    string? argSaveAs;
     int screenshotCountdown = -1;
 
     public override void _Ready()
@@ -77,7 +91,15 @@ public partial class Main : Node
 
         BuildUi();
         LoadConfigList();
-        StartSimulation();
+        OnPresetSelected();
+        if (argSettings) ShowSettings(true);
+        foreach (var set in argSets)
+        {
+            int eq = set.IndexOf('=');
+            if (eq < 0 || !editor.SetField(set[..eq], set[(eq + 1)..])) GD.PushWarning($"--set: no encontré el campo de '{set}'");
+        }
+        if (argSettingsFilter != null) editor.SetFilter(argSettingsFilter);
+        if (argSaveAs != null) editor.SaveAs(argSaveAs);
 
         if (sim != null && argAdvanceDays > 0)
         {
@@ -94,6 +116,7 @@ public partial class Main : Node
         if (sim != null && argGene != null)
         {
             int g = sim.Genes.ToList().FindIndex(x => x.Name == argGene);
+            if (g < 0 && argGene == "madrigueras" && GeneView.ColorBurrowSpecies(sim) != null) g = sim.Genes.Count;
             if (g >= 0)
             {
                 genePicker.Select(g);
@@ -135,8 +158,12 @@ public partial class Main : Node
     public override void _UnhandledInput(InputEvent e)
     {
         if (e is not InputEventKey { Pressed: true, Echo: false } key) return;
+        if (GetViewport().GuiGetFocusOwner() is LineEdit) return; // escribiendo en los ajustes
         switch (key.Keycode)
         {
+            case Key.E:
+                ShowSettings(!editor.Visible);
+                break;
             case Key.Space:
                 SetSpeed(speedIndex == 0 ? lastRunningSpeed : 0);
                 break;
@@ -158,6 +185,11 @@ public partial class Main : Node
             case Key.N:
                 world.NightTint = !world.NightTint;
                 break;
+            case Key.S:
+                world.ShowSoil = !world.ShowSoil;
+                world.RebuildTerrain();
+                UpdateSoilLegend();
+                break;
             case Key.C when chartPicker.ItemCount > 0:
                 chartPicker.Select((chartPicker.Selected + 1) % chartPicker.ItemCount);
                 RefreshChart();
@@ -175,7 +207,27 @@ public partial class Main : Node
 
     // ------------------------------------------------------------------ simulación
 
-    void StartSimulation()
+    string CurrentConfigPath => configFiles[Math.Max(0, configPicker.Selected)];
+
+    /// <summary>Lee la configuración elegida; si no se puede, muestra el error y devuelve null.</summary>
+    SimConfig? LoadPreset(string path)
+    {
+        try
+        {
+            var cfg = SimConfig.Load(path);
+            presetJson = cfg.ToJson();
+            return cfg;
+        }
+        catch (ConfigException e)
+        {
+            presetJson = null;
+            ShowError(e.Message);
+            return null;
+        }
+    }
+
+    /// <summary>Se eligió otra configuración: los ajustes vuelven a sus valores y parte de cero.</summary>
+    void OnPresetSelected()
     {
         ShowError(null);
         if (configFiles.Count == 0)
@@ -183,16 +235,48 @@ public partial class Main : Node
             ShowError($"No encontré archivos .json en {configDir}");
             return;
         }
-        string path = configFiles[Math.Max(0, configPicker.Selected)];
+        var cfg = LoadPreset(CurrentConfigPath);
+        editor.SetPreset(CurrentConfigPath, cfg);
+        if (cfg != null) StartSimulation(cfg);
+    }
+
+    /// <summary>
+    /// Reiniciar: vuelve a leer el archivo (por si se editó a mano) y parte de cero. Si hay ajustes cambiados, parte
+    /// con ellos (Descartar cambios, en los ajustes, vuelve al archivo).
+    /// </summary>
+    void Restart()
+    {
+        ShowError(null);
+        if (configFiles.Count == 0) return;
+        var cfg = LoadPreset(CurrentConfigPath);
+        if (!editor.HasChanges)
+        {
+            editor.SetPreset(CurrentConfigPath, cfg);
+            if (cfg != null) StartSimulation(cfg);
+            return;
+        }
+        editor.SetBaseline(CurrentConfigPath, cfg);
+        var edited = editor.DraftForRun(out var error);
+        if (edited == null) ShowError($"Los ajustes tienen problemas (ver Ajustes): {error}");
+        else StartSimulation(edited);
+    }
+
+    void StartSimulation(SimConfig config)
+    {
+        string json = config.ToJson();
         try
         {
-            sim = new Simulation(SimConfig.Load(path), (ulong)seedBox.Value);
+            sim = new Simulation(config, (ulong)seedBox.Value);
         }
         catch (ConfigException e)
         {
             ShowError(e.Message);
             return;
         }
+        runningJson = json;
+        editor.SetRunning(json);
+        UpdateNotice();
+        UpdateSoilLegend();
 
         history.Reset(sim);
         metricsHistory.Reset(sim);
@@ -202,6 +286,7 @@ public partial class Main : Node
         geneView.SetSimulation(sim);
         genePicker.Clear();
         foreach (var g in sim.Genes) genePicker.AddItem($"{g.Name} ({ShapeName(g)})");
+        if (GeneView.ColorBurrowSpecies(sim) != null) genePicker.AddItem(BurrowViewName); // después de los genes
         if (sim.Genes.Count > 0)
         {
             genePicker.Select(0);
@@ -276,7 +361,14 @@ public partial class Main : Node
         column.AddThemeConstantOverride("separation", 6);
         scroll.AddChild(column);
 
-        column.AddChild(MakeLabel("UtopiaColor", 22, Colors.White));
+        var titleRow = new HBoxContainer();
+        column.AddChild(titleRow);
+        var title = MakeLabel("UtopiaColor", 22, Colors.White);
+        title.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        titleRow.AddChild(title);
+        settingsButton = new Button { Text = "Ajustes (E)", ToggleMode = true, FocusMode = Control.FocusModeEnum.None, TooltipText = "Ver y cambiar los valores de la configuración, y guardar nuevas" };
+        settingsButton.Toggled += ShowSettings;
+        titleRow.AddChild(settingsButton);
 
         var configRow = new HBoxContainer();
         column.AddChild(configRow);
@@ -289,18 +381,22 @@ public partial class Main : Node
             FitToLongestItem = false,
             ClipText = true,
         };
-        configPicker.ItemSelected += _ => StartSimulation();
+        configPicker.ItemSelected += _ => OnPresetSelected();
         configRow.AddChild(configPicker);
         configRow.AddChild(MakeLabel("semilla", 14, Palette.TextDim));
         seedBox = new SpinBox { MinValue = 0, MaxValue = 999_999_999, Step = 1, Rounded = true, Value = 1, CustomMinimumSize = new Vector2(100, 0) };
         configRow.AddChild(seedBox);
-        var restart = new Button { Text = "Reiniciar", FocusMode = Control.FocusModeEnum.None, TooltipText = "Vuelve a leer el JSON y parte de cero" };
-        restart.Pressed += StartSimulation;
+        var restart = new Button { Text = "Reiniciar", FocusMode = Control.FocusModeEnum.None, TooltipText = "Vuelve a leer el JSON y parte de cero (con los ajustes, si los cambiaste)" };
+        restart.Pressed += Restart;
         configRow.AddChild(restart);
 
         errorLabel = MakeLabel("", 13, Palette.Danger);
         errorLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         column.AddChild(errorLabel);
+        noticeLabel = MakeLabel("", 13, new Color(1.00f, 0.80f, 0.30f));
+        noticeLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        noticeLabel.Visible = false;
+        column.AddChild(noticeLabel);
 
         var speedRow = new HBoxContainer();
         column.AddChild(speedRow);
@@ -321,7 +417,11 @@ public partial class Main : Node
             speedButtons.Add(b);
         }
         statusLabel = MakeLabel("", 13, Palette.TextDim);
+        statusLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart; // con estaciones es más larga: baja de línea en vez de ensanchar el panel
         column.AddChild(statusLabel);
+        soilLegend = new RichTextLabel { BbcodeEnabled = true, FitContent = true, ScrollActive = false, Visible = false, MouseFilter = Control.MouseFilterEnum.Ignore };
+        soilLegend.AddThemeFontSizeOverride("normal_font_size", 13);
+        column.AddChild(soilLegend);
 
         var chartHeader = new HBoxContainer();
         column.AddChild(chartHeader);
@@ -391,7 +491,61 @@ public partial class Main : Node
         close.Pressed += () => world.Select(null);
         buttons.AddChild(close);
 
+        // Ajustes: al lado del panel derecho, sobre el mundo.
+        editor = new ConfigEditor { ConfigDir = configDir, Visible = false };
+        layer.AddChild(editor);
+        editor.SetAnchorsPreset(Control.LayoutPreset.RightWide);
+        editor.OffsetLeft = -PanelWidth - ConfigEditor.Width;
+        editor.OffsetRight = -PanelWidth;
+        editor.OffsetTop = 0;
+        editor.OffsetBottom = 0;
+        editor.ApplyRequested += StartSimulation;
+        editor.CloseRequested += () => ShowSettings(false);
+        editor.DraftChanged += UpdateNotice;
+        editor.Saved += path =>
+        {
+            LoadConfigList(path);
+            editor.SetPreset(CurrentConfigPath, LoadPreset(CurrentConfigPath));
+            if (runningJson != null) editor.SetRunning(runningJson);
+            UpdateNotice();
+        };
+        editor.Deleted += (_, basePath) =>
+        {
+            LoadConfigList(basePath != null && File.Exists(basePath) ? basePath : Path.Combine(configDir, "original.json"));
+            editor.SetBaseline(CurrentConfigPath, LoadPreset(CurrentConfigPath));
+            UpdateNotice();
+        };
+
         SetSpeed(speedIndex);
+    }
+
+    void ShowSettings(bool on)
+    {
+        editor.Visible = on;
+        settingsButton.SetPressedNoSignal(on);
+    }
+
+    /// <summary>Con malla de suelo: qué color es cada suelo y cuántas plantas da.</summary>
+    void UpdateSoilLegend()
+    {
+        var f = sim?.Config.World.Fertility;
+        soilLegend.Visible = f != null;
+        if (f == null) return;
+        string dim = Palette.TextDim.ToHtml(false);
+        string Item(Soil s, int plants) => $"[color=#{Palette.Soil[(int)s].ToHtml(false)}]■[/color] {Palette.SoilName(s)} {plants}";
+        soilLegend.Text = $"[color=#{dim}]Suelo (plantas por casilla): [/color]" +
+                          $"{Item(Soil.Fertile, f.FertilePlants)}  {Item(Soil.Cultivable, f.CultivablePlants)}  {Item(Soil.Sterile, f.SterilePlants)}" +
+                          $"[color=#{dim}]  ·  S: {(world.ShowSoil ? "ocultar" : "mostrar")}[/color]";
+    }
+
+    /// <summary>Avisa si la simulación corre con valores distintos a los del archivo elegido.</summary>
+    void UpdateNotice()
+    {
+        bool differs = runningJson != null && presetJson != null && runningJson != presetJson;
+        noticeLabel.Text = !differs ? ""
+            : editor.HasChanges ? "Corre con ajustes cambiados, sin guardar (ver Ajustes)."
+            : "Corre con otros valores: Reiniciar usa los de este archivo.";
+        noticeLabel.Visible = differs;
     }
 
     void UpdateUi()
@@ -399,8 +553,10 @@ public partial class Main : Node
         if (sim == null) return;
         double day = sim.Day;
         double hours = day % 1 * 24;
+        // Con estaciones: cuál es y qué día de ella (de 1 a lengthDays).
+        string season = sim.Season is { } se ? $"  ·  {se.Name} {(int)sim.SeasonDay + 1}/{Math.Ceiling(sim.Config.Seasons!.LengthDays):0}" : "";
         statusLabel.Text =
-            $"Día {(int)day + 1}, {(int)hours:00}:{(int)(hours % 1 * 60):00}  ·  {SpeedLabels[speedIndex]}  ·  " +
+            $"Día {(int)day + 1}, {(int)hours:00}:{(int)(hours % 1 * 60):00}{season}  ·  {SpeedLabels[speedIndex]}  ·  " +
             $"{measuredTps / 1000:0.0}k ticks/s  ·  {Engine.GetFramesPerSecond():0} fps  ·  {sim.Creatures.Count} seres";
         RefreshChart();
         geneView.Selected = world.Selected;
@@ -419,6 +575,8 @@ public partial class Main : Node
         [DeathCause.Eaten] = ("comidos", new Color(1f, 0.3f, 0.3f)),
         [DeathCause.Crowded] = ("sin espacio", new Color(0.55f, 0.55f, 0.6f)),
         [DeathCause.Seedling] = ("como brote", new Color(0.55f, 0.85f, 0.35f)),
+        [DeathCause.Drowned] = ("ahogadas", new Color(0.3f, 0.45f, 0.9f)),
+        [DeathCause.Withered] = ("marchitas (estación)", new Color(0.75f, 0.5f, 0.2f)),
     };
 
     /// <summary>Arma la lista de gráficos disponibles para esta simulación (depende de sus especies y genes).</summary>
@@ -470,11 +628,23 @@ public partial class Main : Node
                 var plant = s.Species.FirstOrDefault(sp => sp.IsPlant && stageEaters.Any(e => s.PreySpeciesOf(e.Index).Contains(sp.Index)));
                 if (plant != null)
                 {
-                    double reach = plant.Plant.SeedAtSize - plant.Plant.SizeLossOnSeed - s.Config.Predation.HalfWidth;
+                    var eater = stageEaters.First(e => s.PreySpeciesOf(e.Index).Contains(plant.Index));
+                    double reach = plant.Plant.SeedAtSize - plant.Plant.SizeLossOnSeed - (eater.Config.PredationHalfWidth ?? s.Config.Predation.HalfWidth);
                     curves.Add(Curve("alcanza adultas", new Color(0.6f, 0.6f, 0.6f), metricsHistory.Days.Select(_ => reach).ToList()));
                 }
                 chart.SetData(metricsHistory.Days, curves, max: 1, logAllowed: false);
             }));
+        }
+
+        if (s.Config.World.Fertility != null)
+        {
+            // Malla de suelo: cuántas plantas hay en cada suelo y qué parte de su lugar está ocupada.
+            var soils = new[] { Soil.Fertile, Soil.Cultivable, Soil.Sterile };
+            chartDefs.Add(("Plantas por suelo", () => chart.SetData(metricsHistory.Days,
+                soils.Select(k => Curve(Palette.SoilName(k), Palette.Soil[(int)k], metricsHistory.Get(MetricsHistory.SoilKey(k, "plants")))).ToList())));
+            chartDefs.Add(("Suelo ocupado (%)", () => chart.SetData(metricsHistory.Days,
+                soils.Select(k => Curve(Palette.SoilName(k), Palette.Soil[(int)k], metricsHistory.Get(MetricsHistory.SoilKey(k, "fill")))).ToList(),
+                max: 100, logAllowed: false)));
         }
 
         var withRefuge = s.Species.Where(sp => s.HasRefuge(sp.Index)).ToList();
@@ -539,6 +709,21 @@ public partial class Main : Node
             }
         }
 
+        // Con dispersión: qué parte de las plantas está sin especialización (con zona básica, suelta semilla básica) y qué
+        // parte se especializó en cada esquina (las mismas zonas que marca el panel de genes).
+        foreach (var sp in s.Species.Where(sp => sp.IsPlant && sp.Plant.Dispersal != null))
+        {
+            var target = sp;
+            var names = s.Genes[sp.DispersalGeneIndex].Config.VertexNames;
+            string unspecialized = sp.Plant.Dispersal!.SpecializeAt != null ? "semilla básica" : "sin especialización";
+            chartDefs.Add(($"Plantas por modo (%): {sp.Name}", () => chart.SetData(metricsHistory.Days,
+                Enumerable.Range(0, 4).Select(k => Curve(
+                    k == 0 ? unspecialized : names?[k - 1] ?? $"esquina {k}",
+                    k == 0 ? Palette.TextDim : Palette.Dispersal[k - 1],
+                    metricsHistory.Get(MetricsHistory.ModeKey(target, k)))).ToList(),
+                max: 100, logAllowed: false)));
+        }
+
         foreach (var sp in s.Species.Where(sp => sp.IsPlant && sp.Plant.Dispersal != null))
         {
             var target = sp;
@@ -555,6 +740,7 @@ public partial class Main : Node
                 Add("salieron de un estómago", Palette.Dispersal[0], DispersalCounter.SeedsGut);
                 Add("cayeron de un abrojo", Palette.Dispersal[2], DispersalCounter.SeedsBurr);
                 Add("destruidas en estómagos", Palette.Danger, DispersalCounter.SeedsDigested);
+                Add("frutos perdidos (se comieron la planta)", Palette.Dispersal[0].Darkened(0.5f), DispersalCounter.FruitsLostWithPlant);
                 chart.SetData(metricsHistory.Days, curves);
             }));
         }
@@ -616,9 +802,22 @@ public partial class Main : Node
         geneView.QueueRedraw();
     }
 
+    const string BurrowViewName = "madrigueras (rueda)";
+
     void OnGeneSelected(int index)
     {
-        if (sim == null || index < 0 || index >= sim.Genes.Count) return;
+        if (sim == null) return;
+        if (index == sim.Genes.Count && GeneView.ColorBurrowSpecies(sim) is { } bsp)
+        {
+            var bc = bsp.Config.Burrows!;
+            geneView.ShowBurrows();
+            geneInfo.Text = $"Madrigueras de {bsp.Name} de un solo color: el primero que entra le fija su color y solo entran " +
+                            $"los que estén a {bc.MaxColorDistance:0.##} o menos de él" +
+                            (bc.ColorLockDays is double d ? $", por {d:0.##} día(s)." : ", hasta que queda vacía.") +
+                            $" Cada círculo es una (el punto, más grande mientras más ocupada). En tenue, cada {bsp.Name}.";
+            return;
+        }
+        if (index < 0 || index >= sim.Genes.Count) return;
         geneView.SetGene(index);
         var g = sim.Genes[index];
         var mutating = sim.Species.Where(sp => sp.Mutation[g.Index] != null).Select(sp => sp.Name).ToList();
@@ -683,34 +882,47 @@ public partial class Main : Node
         return Path.GetFullPath(candidates[0]);
     }
 
-    void LoadConfigList()
+    /// <summary>
+    /// Las configuraciones de sim/configs y, después, las guardadas desde los ajustes (sim/configs/guardadas).
+    /// Deja elegida <paramref name="wanted"/> (o, la primera vez, la de --config; si no, original).
+    /// </summary>
+    void LoadConfigList(string? wanted = null)
     {
         configFiles.Clear();
         configPicker.Clear();
         if (Directory.Exists(configDir)) configFiles.AddRange(Directory.GetFiles(configDir, "*.json").OrderBy(f => f));
+        string saved = Path.Combine(configDir, ConfigEditor.SavedFolder);
+        if (Directory.Exists(saved)) configFiles.AddRange(Directory.GetFiles(saved, "*.json").OrderBy(f => f));
 
-        string? wanted = null;
-        if (argConfig != null)
+        if (wanted == null && firstConfigList && argConfig != null)
+            wanted = File.Exists(argConfig) ? argConfig : Path.Combine(configDir, argConfig);
+        if (wanted != null)
         {
-            wanted = File.Exists(argConfig) ? Path.GetFullPath(argConfig) : Path.GetFullPath(Path.Combine(configDir, argConfig));
+            wanted = Path.GetFullPath(wanted);
             if (!configFiles.Contains(wanted) && File.Exists(wanted)) configFiles.Add(wanted);
         }
-        foreach (var f in configFiles) configPicker.AddItem(Path.GetFileNameWithoutExtension(f));
+        foreach (var f in configFiles)
+        {
+            string rel = Path.GetRelativePath(configDir, f).Replace('\\', '/');
+            configPicker.AddItem(rel.EndsWith(".json") ? rel[..^5] : rel);
+        }
 
         int index = wanted != null ? configFiles.IndexOf(wanted) : -1;
         if (index < 0) index = configFiles.FindIndex(f => Path.GetFileNameWithoutExtension(f) == "original");
         if (configFiles.Count > 0) configPicker.Select(Math.Max(0, index));
-        seedBox.Value = argSeed ?? 1;
+        if (firstConfigList) seedBox.Value = argSeed ?? 1;
+        firstConfigList = false;
     }
 
     void ParseArgs()
     {
         var args = OS.GetCmdlineUserArgs();
-        for (int i = 0; i + 1 < args.Length; i++)
+        for (int i = 0; i < args.Length; i++)
         {
-            string value = args[i + 1];
+            string value = i + 1 < args.Length ? args[i + 1] : "";
             switch (args[i])
             {
+                case "--settings": argSettings = true; break;
                 case "--config": argConfig = value; i++; break;
                 case "--seed": argSeed = ulong.Parse(value, CultureInfo.InvariantCulture); i++; break;
                 case "--advance-days": argAdvanceDays = double.Parse(value, CultureInfo.InvariantCulture); i++; break;
@@ -720,6 +932,9 @@ public partial class Main : Node
                 case "--screenshot": argScreenshot = value; i++; break;
                 case "--zoom": argZoom = float.Parse(value, CultureInfo.InvariantCulture); i++; break;
                 case "--chart": argChart = int.Parse(value, CultureInfo.InvariantCulture); i++; break;
+                case "--settings-filter": argSettingsFilter = value; argSettings = true; i++; break;
+                case "--set": argSets.Add(value); argSettings = true; i++; break;
+                case "--save-as": argSaveAs = value; i++; break;
             }
         }
     }

@@ -1,0 +1,43 @@
+// Estaciones. Base: ecosistema.json (15/16 en experimentos/plantas_tierra.json).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/estaciones.json
+//
+// Variantes:
+//   estaciones  verano, otoño, invierno y primavera de 12 días, partiendo en verano. Otoño: 1 planta por casilla salvo
+//               en los cerros (2). Invierno: 1 en todas y se pierde la tierra revuelta de ~2/3 de las casillas (y de todas
+//               las de +3). Las que sobran se marchitan al empezar la estación. Es la capa estaciones.json.
+// Además de cuántas coexisten: si las plantas se especializan antes (columnas planta_mode_*: fuera del círculo central
+// del gen de dispersión).
+//
+// Resultado (2026-11-28, 16 semillas × 100 días):
+//   base        15/16   carnívoros el día 83 (semilla 7)
+//   estaciones  13/16   carnívoros los días 15 (otoño), 73 y 80 (invierno)
+// Promedios desde el día 20, por estación: plantas 2.825 / 1.523 / 1.374 / 2.785 (verano / otoño / invierno / primavera),
+// herbívoros 537 / 419 / 368 / 479, carnívoros 90 / 68 / 72 / 87 (base: 2.889, 541 y 87). Cada otoño se marchitan ~1.000
+// plantas. En las semillas 12 y 16 los herbívoros se siguen comiendo plantas enteras en invierno (300-800 por día) y, con
+// 1 planta por casilla, no alcanzan a reponerse: caen las plantas (1.213 → 78 en 7 días), los herbívoros y los carnívoros.
+// No acelera la especialización: al día 100 siguen sin especializar 61% (base) y 67% (estaciones). Lo que la decide es si
+// los herbívoros comen plantas enteras: en 8 de 16 semillas se comen ~1.000-1.500 por día y ahí las plantas se especializan
+// (casi todas, sobre todo en abrojo); en las otras 8 comen casi solo frutos (1-120 plantas por día) y siguen 97-99% sin
+// especializar. Las que se marchitan son al azar y su lugar lo vuelve a llenar la vecina, así que no selecciona dispersión.
+{
+  "base": "../ecosistema.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "estaciones": {
+      "seasons": {
+        "lengthDays": 12,
+        "hillMinHeight": 0.7,
+        "list": [
+          { "name": "verano" },
+          { "name": "otoño", "maxPlantsPerTile": 1, "hillMaxPlantsPerTile": 2 },
+          { "name": "invierno", "maxPlantsPerTile": 1, "tilledLoss": { "fraction": 0.667, "allAbove": 2 } },
+          { "name": "primavera" }
+        ]
+      }
+    }
+  }
+}

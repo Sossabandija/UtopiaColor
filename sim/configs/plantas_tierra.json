@@ -1,0 +1,12 @@
+// madrigueras_color.json + las plantas no crecen en el agua (2026-11-26).
+// Una semilla que cae bajo el nivel del agua no prende: muere ahogada (columna planta_deaths_drowned). Las plantas
+// iniciales se reparten solo en tierra (las que caían al agua se vuelven a sortear, aparte, así que los animales parten
+// igual). Antes crecían en el agua, lentas por la altura (plant.minHeightFactor).
+// En experimentos/plantas_tierra.json coexistieron 15 de 16 (sin esto, 14 de 16): se ahogan ~3.500 semillas por día y hay
+// ~4% menos plantas; herbívoros y carnívoros quedan igual.
+{
+  "extends": "madrigueras_color.json",
+  "species": [
+    { "name": "planta", "plant": { "drownInWater": true } }
+  ]
+}

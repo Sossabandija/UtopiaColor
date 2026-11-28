@@ -1,0 +1,25 @@
+// colores_blanco.json + madrigueras de un solo color por 3 días + epigenética (2026-11-25). Todos los demás valores como
+// antes (madrigueras a 3 casillas, vida media 30 días, ruinas de 15, mutación y rango de los carnívoros de siempre).
+// - Madrigueras de un solo color: el primero que entra le fija su color por 3 días (su posesión, aunque la madriguera se
+//   vacíe entretanto) y solo entran herbívoros a 0,3 o menos de él. Pasado el plazo queda abierta (nadie sale) y el
+//   próximo que entra le fija el suyo.
+// - Epigenética de una generación: la cría de herbívoros y carnívoros nace con el color corrido un 5% hacia el de lo
+//   último que comió su madre, pero a sus propias crías les pasa el color sin correr. Heredable (como se probó primero)
+//   empujaba siempre hacia el color de la comida y dejaba la variación de color en ~0,15 (sin ella llega a ~0,45).
+// Antes se probaron madrigueras a 9 y a 6 casillas, mutación ×1,25 y carnívoros de rango amplio (madrigueras_epigenetica.json,
+// ventana_carnivoros.json): con menos madrigueras los carnívoros se comen a los herbívoros y se mueren de hambre.
+// Coexistencia: 14/16 (experimentos/una_generacion.json); sin la epigenética, 16/16 (experimentos/madrigueras_color.json).
+{
+  "extends": "colores_blanco.json",
+  "species": [
+    {
+      "name": "herbivoro",
+      "burrows": { "maxColorDistance": 0.3, "colorLockDays": 3 },
+      "epigenetics": { "gene": "color", "strength": 0.05 }
+    },
+    {
+      "name": "carnivoro",
+      "epigenetics": { "gene": "color", "strength": 0.05 }
+    }
+  ]
+}

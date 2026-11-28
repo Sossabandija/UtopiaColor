@@ -1,0 +1,29 @@
+// Plantas especializadas, más difíciles de comer enteras, con invierno duro. Base: marchitar_gradual.json (10/16; era
+// ecosistema3.json).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/defensa_plantas_invierno.json
+//
+// Variantes:
+//   defensa  plant.dispersal.specializedDefense 1, como en defensa_plantas.json.
+// Pregunta: en ecosistema3 caen las semillas donde los herbívoros comen plantas enteras (en invierno se comen las pocas
+// que quedan); ¿las salva que las especializadas se defiendan?
+//
+// Resultado (2026-11-28, 16 semillas × 100 días):
+//   base     10/16   todas en el primer invierno; al día 100, 91% de las plantas sin especializar
+//   defensa   9/16   3 en el arranque (días 1-2, las mismas que en defensa_plantas.json) y 4 en el primer invierno
+//                    (días 30-34); 68% sin especializar
+// Aquí sí acelera la especialización: en las semillas 3, 4 y 9 quedan 24-42% sin especializar al día 100, y cada una en
+// otro modo (semilla 4: 69% abrojo; semilla 9: 59% fruto; semilla 3: viento y abrojo). Se salvan las semillas 9 y 16
+// (perdidas en la base) y caen la 11 y la 13. No adoptado por ahora.
+{
+  "base": "../marchitar_gradual.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "defensa": {
+      "species": [ { "name": "planta", "plant": { "dispersal": { "specializedDefense": 1 } } } ]
+    }
+  }
+}

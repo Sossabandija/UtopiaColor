@@ -1,0 +1,14 @@
+// Ecosistema 3 (2026-11-28): ecosistema2.json (estaciones) con un invierno más duro. Capas sobre ecosistema.json:
+//   - estaciones.json: verano, otoño, invierno y primavera de 12 días, partiendo en verano. Otoño: 1 planta por casilla
+//     salvo en los cerros (2). Se pierde la tierra revuelta de ~2/3 de las casillas en invierno (de todas las de +3).
+//   - invierno_cerros.json: en invierno, 0 plantas por casilla en las tierras bajas y 2 en los cerros.
+//   - marchitar_gradual.json: las plantas que sobran se marchitan de a poco (vida media de 4 días), no todas al comenzar
+//     la estación.
+//   - color_frutos.json: los frutos de las plantas especializadas solo los comen herbívoros de color más cercano.
+//
+// Coexistieron los 100 días 12 de 16 semillas (experimentos/color_especializadas.json, "frutos"); sin color_frutos.json,
+// 10 de 16 (experimentos/marchitar_gradual.json, "gradual"); marchitando de una vez, 2 de 16
+// (experimentos/invierno_cerros.json); ecosistema2, 13 de 16. Las 4 perdidas caen en el primer invierno.
+{
+  "extends": "color_frutos.json"
+}

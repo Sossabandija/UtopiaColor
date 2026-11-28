@@ -1,0 +1,13 @@
+// madrigueras_derrumbe.json + todos los animales parten comidos y cada herbívoro llena más (2026-11-24).
+// - initialFood 1: carnívoros y herbívoros parten llenos (antes, al azar entre 1/3 y 2/3). Los herbívoros llenos quedan
+//   un rato fuera de la ventana del carnívoro, pero el carnívoro lleno aguanta hasta que les vuelve el hambre.
+// - caloriesRate del herbívoro 1,45 → 2: un herbívoro de peso 0,5 llena 1 en vez de 0,73.
+// En experimentos/hambre.json ("las tres") coexistieron 14 de 16 semillas (sin estos cambios, 10 de 16).
+// Las 2 perdidas cayeron en el arranque (días 1,8 y 2,1). Base de experimentos/dispersion_basica.json.
+{
+  "extends": "madrigueras_derrumbe.json",
+  "species": [
+    { "name": "herbivoro", "initialFood": 1, "caloriesRate": 2 },
+    { "name": "carnivoro", "initialFood": 1 }
+  ]
+}

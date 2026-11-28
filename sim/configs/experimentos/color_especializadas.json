@@ -1,0 +1,39 @@
+// Plantas especializadas con un rango de color más estrecho. Base: marchitar_gradual.json (10/16; era ecosistema3.json).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/color_especializadas.json
+//
+// La distancia de color entre el herbívoro y la planta cuenta 1 + 1 × especialización veces (0 en el centro del gen de
+// dispersión, 1 en una esquina): una planta en una esquina necesita un herbívoro de la mitad de distancia de color. Como un
+// herbívoro va a la comida comestible más cercana, cambia tanto lo que elige como lo que puede comer (las calorías no
+// dependen del color).
+// Variantes:
+//   planta  para comerla entera (plant.dispersal.specializedColorNarrowing 1)
+//   frutos  para comer sus frutos (plant.dispersal.specializedFruitColorNarrowing 1; fruit.maxColorDistance es 0,6). Es la
+//           capa color_frutos.json (ecosistema3.json desde entonces).
+// Comparar con defensa_plantas_invierno.json (la especialización angostaba la ventana de tamaño, no la de color).
+//
+// Resultado (2026-11-28, 16 semillas × 100 días; entre paréntesis, % de plantas sin especializar al día 100 en las que
+// sobreviven):
+//   base            10/16  (91%)   todas en el primer invierno
+//   planta           8/16  (73%)   4 en el arranque (días 1-2) y 4 en el primer invierno; en la semilla 7, 1% sin especializar
+//   frutos          12/16  (86%)   4 en el primer invierno (días 33-34)
+//   planta+frutos   10/16  (80%)   3 en el arranque y 3 en el invierno
+// Angostar el color de las plantas enteras acelera la especialización (sobre todo hacia abrojo) pero, como la defensa,
+// hace fallar el arranque de los carnívoros en algunas semillas. Angostar el de los frutos da la mejor coexistencia con
+// invierno duro hasta ahora (12/16, aunque 2 semillas de diferencia pueden ser azar) y especializa algo más (86%).
+// Adoptado "frutos" en ecosistema3.json (capa color_frutos.json).
+{
+  "base": "../marchitar_gradual.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "planta": {
+      "species": [ { "name": "planta", "plant": { "dispersal": { "specializedColorNarrowing": 1 } } } ]
+    },
+    "frutos": {
+      "species": [ { "name": "planta", "plant": { "dispersal": { "specializedFruitColorNarrowing": 1 } } } ]
+    }
+  }
+}

@@ -1,0 +1,28 @@
+// El ecosistema con la epigenética de una generación (la cría nace corrida hacia lo que comió su madre, pero no lo
+// hereda a las suyas). Base: madrigueras_color.json.
+// En experimentos/madrigueras_color.json, con la epigenética heredable coexistían 11/16 y la variación de color quedaba
+// en ~0,15; sin epigenética, 16/16 y 0,36 (herbívoros) / 0,25 (carnívoros). Las variantes sin epigenética de ese
+// experimento valen igual aquí (son la misma configuración).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/una_generacion.json
+//
+// Variantes:
+//   una_planta   cabe 1 planta por casilla en vez de 2 (world.maxPlantsPerTile).
+//
+// Resultado (2026-11-25, 16 semillas × 100 días; coexisten, y quién cae):
+//   base (epigenética de una generación)   14/16   carnívoros: uno en el arranque (día 2) y otro el día 90
+//   una_planta                             13/16   carnívoros: uno el día 1, otro el 6 y otro el 85
+// Variación de color al día 100: herbívoros 0,28 y carnívoros 0,22 (sin epigenética 0,36 y 0,25; heredable 0,15 y 0,14).
+// Los carnívoros recuperan casi toda su variación; los herbívoros, la mayor parte. Una planta por casilla no ayuda.
+{
+  "base": "../madrigueras_color.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "una_planta": {
+      "world": { "maxPlantsPerTile": 1 }
+    }
+  }
+}

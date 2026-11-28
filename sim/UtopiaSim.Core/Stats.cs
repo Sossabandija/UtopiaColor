@@ -65,6 +65,8 @@ public enum DispersalCounter
     BurrsAttached,
     /// <summary>Abrojos que nadie se llevó y cayeron bajo la madre.</summary>
     BurrsFallen,
+    /// <summary>Frutos que colgaban de una planta que se comieron entera y se perdieron (fruit.onPlantEaten = lost).</summary>
+    FruitsLostWithPlant,
 }
 
 public enum SimEventType { Born, Died, Ate, Drank, Mated, AteFruit }

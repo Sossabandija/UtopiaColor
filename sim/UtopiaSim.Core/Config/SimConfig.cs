@@ -34,6 +34,8 @@ public sealed class SimConfig
     public PredationConfig Predation { get; set; } = new();
     public List<GeneConfig> Genes { get; set; } = [];
     public List<SpeciesConfig> Species { get; set; } = [];
+    /// <summary>Estaciones del año (cuántas plantas caben por casilla, tierra revuelta que se pierde). Null = sin estaciones.</summary>
+    public SeasonsConfig? Seasons { get; set; }
 
     static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -64,7 +66,7 @@ public sealed class SimConfig
 
     static JsonObject LoadJson(string path, int depth)
     {
-        if (depth > 10) throw new ConfigException($"'{path}': demasiados \"extends\" encadenados (¿un archivo se extiende a sí mismo?).");
+        if (depth > 30) throw new ConfigException($"'{path}': demasiados \"extends\" encadenados (¿un archivo se extiende a sí mismo?).");
         string text;
         try
         {
@@ -121,6 +123,16 @@ public sealed class SimConfig
 
     public string ToJson() => JsonSerializer.Serialize(this, JsonOptions);
 
+    /// <summary>La configuración completa como objeto JSON: todos los campos, también los que tienen su valor por defecto.</summary>
+    public JsonObject ToJsonObject() => JsonSerializer.SerializeToNode(this, JsonOptions)!.AsObject();
+
+    /// <summary>Copia independiente de un valor de la configuración (la configuración entera, un bloque, una lista), sin validarla.</summary>
+    public static object? CloneValue(object? value, Type type) =>
+        value == null ? null : JsonSerializer.Deserialize(JsonSerializer.Serialize(value, type, JsonOptions), type, JsonOptions);
+
+    /// <summary>Copia independiente de la configuración, sin validarla.</summary>
+    public SimConfig Clone() => (SimConfig)CloneValue(this, typeof(SimConfig))!;
+
     /// <summary>Revisa que la configuración tenga sentido. Junta todos los problemas en un solo mensaje.</summary>
     public void Validate(string source = "configuración")
     {
@@ -134,7 +146,12 @@ public sealed class SimConfig
         Check(World.TileSize > 0, "world.tileSize debe ser positivo.");
         Check(World.TicksPerDay > 0, "world.ticksPerDay debe ser positivo.");
         Check(World.NoiseOctaves >= 1, "world.noiseOctaves debe ser al menos 1.");
+        Check(World.PlantUpdateEvery >= 1, "world.plantUpdateEvery debe ser al menos 1.");
         Check(Movement.TickBucketCount >= 1, "movement.tickBucketCount debe ser al menos 1.");
+        if (World.Fertility is { } fe)
+            Check(fe.Fertile >= 0 && fe.Sterile >= 0 && fe.Fertile + fe.Sterile <= 1 && fe.FertilePlants >= 0 && fe.CultivablePlants >= 0 &&
+                  fe.SterilePlants >= 0 && fe.NoiseFrequency > 0 && fe.NoiseOctaves >= 1,
+                "world.fertility: fertile y sterile ≥ 0 y que sumen a lo más 1; las plantas por casilla ≥ 0; noiseFrequency > 0 y noiseOctaves ≥ 1.");
         Check(Needs.Caps.Length == Need.Count, $"needs.caps debe tener {Need.Count} valores ({string.Join(", ", Need.Names)}).");
 
         var geneNames = new HashSet<string>();
@@ -163,6 +180,16 @@ public sealed class SimConfig
             Check(speciesNames.Add(s.Name), $"Especie repetida: '{s.Name}'.");
             Check(s.InitialCount >= 0, $"{who}: initialCount no puede ser negativo.");
             Check(s.ArrivalDay >= 0, $"{who}: arrivalDay no puede ser negativo.");
+            Check(s.InitialFood is null or > 0 and <= 1, $"{who}: initialFood debe estar entre 0 (sin incluir) y 1.");
+            Check(s.InitialFood == null || s.Kind == SpeciesKind.Animal, $"{who}: initialFood es solo para animales.");
+            Check(s.BreedMinFood is >= 0 and <= 1, $"{who}: breedMinFood debe estar entre 0 y 1.");
+            Check(s.PredationHalfWidth is null or > 0, $"{who}: predationHalfWidth debe ser positivo.");
+            Check(s.PredationHalfWidth == null || s.Kind == SpeciesKind.Animal, $"{who}: predationHalfWidth es solo para animales.");
+            if (s.OldPrey is { } op)
+            {
+                Check(s.Kind == SpeciesKind.Animal, $"{who}: oldPrey es solo para animales.");
+                Check(op.HalfWidth > 0 && op.MinAgeDays >= 0, $"{who}: oldPrey.halfWidth debe ser positivo y minAgeDays ≥ 0.");
+            }
             Check(s.CaloriesRate >= 0, $"{who}: caloriesRate no puede ser negativo.");
             if (s.Kind == SpeciesKind.Plant)
             {
@@ -180,16 +207,22 @@ public sealed class SimConfig
                 {
                     Check(IsTriangleGene(dp.Gene), $"{who}: plant.dispersal.gene '{dp.Gene}' debe ser un gen polygon de 3 lados (fruto, viento, abrojo).");
                     Check(dp.Exponent > 0, $"{who}: plant.dispersal.exponent debe ser positivo.");
+                    Check(dp.SpecializeAt is null or > 1.0 / 3 and < 1, $"{who}: plant.dispersal.specializeAt debe estar entre 1/3 y 1.");
+                    Check(dp.SpecializedDefense is >= 0 and <= 1, $"{who}: plant.dispersal.specializedDefense debe estar entre 0 y 1.");
+                    Check(dp.SpecializedColorNarrowing >= 0 && dp.SpecializedFruitColorNarrowing >= 0,
+                        $"{who}: plant.dispersal.specializedColorNarrowing y specializedFruitColorNarrowing no pueden ser negativos.");
                     if (dp.Wind != null) Check(dp.Wind.MaxRangeFactor >= 1, $"{who}: plant.dispersal.wind.maxRangeFactor debe ser al menos 1.");
                     if (dp.Fruit is { } f)
-                        Check(f.MaxSeeds >= 1 && f.Calories >= 0 && f.MaxColorDistance >= 0 && f.TransitDays >= 0 && f.MaxOnPlant >= 1,
-                            $"{who}: plant.dispersal.fruit: maxSeeds y maxOnPlant ≥ 1, el resto ≥ 0.");
+                        Check(f.MaxSeeds >= 1 && f.Calories >= 0 && f.MaxColorDistance >= 0 && f.TransitDays >= 0 && f.MaxOnPlant >= 1 &&
+                              f.MinSeedSurvival is >= 0 and <= 1 && f.SeedToughness is >= 0 and <= 1,
+                            $"{who}: plant.dispersal.fruit: maxSeeds y maxOnPlant ≥ 1, minSeedSurvival y seedToughness entre 0 y 1, el resto ≥ 0.");
                     if (dp.Burr is { } b)
                         Check(b.MaxSeeds >= 1 && b.DropEveryDays > 0 && b.MaxOnPlant >= 1,
                             $"{who}: plant.dispersal.burr: maxSeeds y maxOnPlant ≥ 1, dropEveryDays > 0.");
                 }
-                Check(s.DigestDays == 0 && s.MateRangeTiles == null && s.DietGene == null && s.Territory == null && s.Burrows == null && s.Cover == null,
-                    $"{who}: digestDays, mateRangeTiles, dietGene, territory, burrows y cover son solo para animales.");
+                Check(s.DigestDays == 0 && s.MateRangeTiles == null && s.DietGene == null && s.Territory == null && s.Burrows == null && s.Cover == null &&
+                      s.Epigenetics == null,
+                    $"{who}: digestDays, mateRangeTiles, dietGene, territory, burrows, cover y epigenetics son solo para animales.");
             }
             else
             {
@@ -217,6 +250,8 @@ public sealed class SimConfig
                         Check(mcd >= 0, $"{who}: burrows.maxColorDistance no puede ser negativo.");
                         Check(geneNames.Contains(b.ColorGene), $"{who}: burrows.colorGene: no existe el gen '{b.ColorGene}'.");
                     }
+                    Check(b.ColorLockDays is null or > 0, $"{who}: burrows.colorLockDays debe ser positivo.");
+                    Check(b.ColorLockDays == null || b.MaxColorDistance != null, $"{who}: burrows.colorLockDays necesita maxColorDistance.");
                     Check(b.SearchTiles > 0 && b.EnterTiles > 0 && b.MinSpacingTiles >= 0,
                         $"{who}: burrows.searchTiles y enterTiles deben ser positivos; minSpacingTiles, ≥ 0.");
                     Check(b.MinHeight >= 0 && b.MaxHeight <= 1 && b.MinHeight < b.MaxHeight,
@@ -238,6 +273,11 @@ public sealed class SimConfig
                 Check(geneNames.Contains(gene), $"{who}: mutation menciona el gen '{gene}', que no existe.");
                 Check(m.MaxStep >= 0, $"{who}: mutation.{gene}.maxStep no puede ser negativo.");
             }
+            foreach (var (gene, m) in s.InitialJitterByGene)
+            {
+                Check(geneNames.Contains(gene), $"{who}: initialJitterByGene menciona el gen '{gene}', que no existe.");
+                Check(m.MaxStep >= 0, $"{who}: initialJitterByGene.{gene}.maxStep no puede ser negativo.");
+            }
             if (!string.IsNullOrEmpty(s.PreferredStageGene))
                 Check(IsLineGene(s.PreferredStageGene), $"{who}: preferredStageGene '{s.PreferredStageGene}' debe ser un gen polygon de 2 lados (una línea).");
             if (!string.IsNullOrEmpty(s.DietGene))
@@ -246,6 +286,11 @@ public sealed class SimConfig
                 Check(s.DietGene != s.PreferredStageGene, $"{who}: dietGene y preferredStageGene deben ser genes distintos.");
             }
             Check(s.DietExponent > 0, $"{who}: dietExponent debe ser positivo.");
+            if (s.Epigenetics is { } ep)
+            {
+                Check(geneNames.Contains(ep.Gene), $"{who}: epigenetics.gene '{ep.Gene}' no existe.");
+                Check(ep.Strength is >= 0 and <= 1, $"{who}: epigenetics.strength debe estar entre 0 y 1.");
+            }
             if (s.Diploid is { } dp2)
                 Check(dp2.DominanceStep >= 0 && dp2.PollenTiles > 0 && dp2.MinDonorSize >= 0 && dp2.MinDonorSize <= 1,
                     $"{who}: diploid.dominanceStep ≥ 0, pollenTiles > 0 y minDonorSize entre 0 y 1.");
@@ -254,9 +299,70 @@ public sealed class SimConfig
                     $"{who}: refuge necesita 0 ≤ minHeight < maxHeight ≤ 1.");
         }
 
+        if (Seasons is { } ss)
+        {
+            Check(ss.LengthDays > 0, "seasons.lengthDays debe ser positivo.");
+            Check(ss.HillMinHeight is >= 0 and <= 1, "seasons.hillMinHeight debe estar entre 0 y 1.");
+            Check(ss.WitherHalfLifeDays is null or > 0, "seasons.witherHalfLifeDays debe ser positivo.");
+            Check(ss.List.Count > 0, "seasons.list debe tener al menos una estación.");
+            var seasonNames = new HashSet<string>();
+            foreach (var se in ss.List)
+            {
+                string who = $"Estación '{se.Name}'";
+                Check(!string.IsNullOrWhiteSpace(se.Name), "Hay una estación sin nombre.");
+                Check(seasonNames.Add(se.Name), $"Estación repetida: '{se.Name}'.");
+                Check(se.MaxPlantsPerTile is null or >= 0 && se.HillMaxPlantsPerTile is null or >= 0,
+                    $"{who}: maxPlantsPerTile y hillMaxPlantsPerTile no pueden ser negativos.");
+                if (se.TilledLoss is { } tl)
+                    Check(tl.Fraction is >= 0 and <= 1 && tl.AllAbove is null or >= 0,
+                        $"{who}: tilledLoss.fraction debe estar entre 0 y 1 y allAbove no puede ser negativo.");
+            }
+        }
+
         if (errors.Count > 0)
             throw new ConfigException($"Problemas en {source}:\n  - " + string.Join("\n  - ", errors));
     }
+}
+
+/// <summary>
+/// Estaciones: se suceden en el orden de la lista (se parte en la primera), cada una dura lengthDays días, y vuelven a
+/// empezar. Cada estación puede cambiar cuántas plantas caben por casilla, en los cerros y en el resto. Cuando una estación
+/// admite menos plantas que la anterior, las que sobran en cada casilla se marchitan al comenzar (al azar entre las de la
+/// casilla; causa "withered"), o de a poco con witherHalfLifeDays. La tierra revuelta de los derrumbes se suma como
+/// siempre, y una estación con tilledLoss la va perdiendo.
+/// </summary>
+public sealed class SeasonsConfig
+{
+    public double LengthDays { get; set; } = 12;
+    /// <summary>Altura del suelo (0 = lo más bajo del mapa, 1 = lo más alto) desde la que una casilla es cerro.</summary>
+    public double HillMinHeight { get; set; } = 0.7;
+    /// <summary>
+    /// Marchitar de a poco: las plantas que sobran en una casilla (en cualquier estación) se marchitan con esta vida media,
+    /// en días, en vez de todas al comenzar la estación. Se revisa cada hora (1/24 de día). Null = todas de una vez.
+    /// </summary>
+    public double? WitherHalfLifeDays { get; set; }
+    public List<SeasonConfig> List { get; set; } = [];
+}
+
+public sealed class SeasonConfig
+{
+    public string Name { get; set; } = "";
+    /// <summary>Plantas que caben por casilla en esta estación. Null = world.maxPlantsPerTile.</summary>
+    public int? MaxPlantsPerTile { get; set; }
+    /// <summary>Plantas que caben por casilla en los cerros (seasons.hillMinHeight). Null = las mismas que en el resto.</summary>
+    public int? HillMaxPlantsPerTile { get; set; }
+    /// <summary>La tierra revuelta se va perdiendo durante esta estación. Null = se mantiene.</summary>
+    public TilledLossConfig? TilledLoss { get; set; }
+}
+
+/// <summary>
+/// Pérdida de tierra revuelta durante una estación, de a poco (una revisión por día): al terminar la estación, la perdió
+/// (entera) una fracción fraction de las casillas que la tenían, y todas las que tenían más de allAbove plantas extra.
+/// </summary>
+public sealed class TilledLossConfig
+{
+    public double Fraction { get; set; } = 2.0 / 3;
+    public int? AllAbove { get; set; }
 }
 
 public sealed class WorldConfig
@@ -276,8 +382,43 @@ public sealed class WorldConfig
     public double NoiseFrequency { get; set; } = 0.15;
     public int NoiseOctaves { get; set; } = 4;
     public double NoiseFalloff { get; set; } = 0.5;
-    /// <summary>Si al aterrizar una semilla hay más plantas que esto en su casilla (contándola), muere.</summary>
+    /// <summary>Si al aterrizar una semilla hay más plantas que esto en su casilla (contándola), muere. Con fertility, lo fija el suelo.</summary>
     public int MaxPlantsPerTile { get; set; } = 2;
+    /// <summary>
+    /// Malla de suelo fértil, cultivable y estéril: cuántas plantas caben en cada casilla (en vez de maxPlantsPerTile).
+    /// Null = todas las casillas iguales, como el original.
+    /// </summary>
+    public FertilityConfig? Fertility { get; set; }
+    /// <summary>
+    /// Modo rápido de plantas: cada planta ya establecida se actualiza (crece, suelta semilla, riesgo de brote) una vez cada
+    /// tantos ticks, con ese múltiplo de crecimiento, en vez de en cada tick. Cada planta tiene su turno (según su número),
+    /// para que no crezcan todas en el mismo tick. Las semillas en vuelo se mueven en cada tick. 1 = en cada tick, como el
+    /// original. Cambia las corridas (otro uso de los números al azar), no lo que pasa en promedio.
+    /// </summary>
+    public int PlantUpdateEvery { get; set; } = 1;
+}
+
+/// <summary>
+/// Malla de suelo. Cada casilla es fértil, cultivable o estéril, y en ella caben fertilePlants, cultivablePlants o
+/// sterilePlants plantas (en vez de world.maxPlantsPerTile). Las clases salen de un ruido periódico propio, con manchas de
+/// unas 1/noiseFrequency casillas, cortado para que, entre las casillas de tierra, la fracción fertile sea fértil, sterile
+/// estéril y el resto cultivable (no depende de la altura). Con estaciones, lo que da el suelo es lo que cabe en las que no
+/// fijan maxPlantsPerTile (verano y primavera); una estación que lo fija no puede pasar de lo que da el suelo: caben
+/// min(estación, suelo), también en los cerros. La tierra revuelta de los derrumbes se suma encima (también en las
+/// estériles) y las madrigueras restan su plantSlots, como siempre. La población inicial de plantas parte solo donde cabe alguna.
+/// </summary>
+public sealed class FertilityConfig
+{
+    /// <summary>Fracción de las casillas de tierra que son fértiles.</summary>
+    public double Fertile { get; set; } = 0.3;
+    /// <summary>Fracción de las casillas de tierra que son estériles. El resto son cultivables.</summary>
+    public double Sterile { get; set; } = 0.3;
+    public int FertilePlants { get; set; } = 2;
+    public int CultivablePlants { get; set; } = 1;
+    public int SterilePlants { get; set; }
+    /// <summary>Frecuencia del ruido del suelo, en ciclos por casilla: con 0,12, manchas de unas 8 casillas.</summary>
+    public double NoiseFrequency { get; set; } = 0.12;
+    public int NoiseOctaves { get; set; } = 3;
 }
 
 public sealed class MovementConfig
@@ -368,6 +509,28 @@ public sealed class SpeciesConfig
     /// como el original. Sirve para que un depredador llegue cuando ya hay presas.
     /// </summary>
     public double ArrivalDay { get; set; }
+    /// <summary>
+    /// Animales: comida con que parte la población inicial (0-1; 1 = recién comidos). Null = al azar entre 1/3 y 2/3,
+    /// como el original. El peso es la comida, así que una presa llena queda fuera de la ventana de los cazadores
+    /// hasta que le vuelve el hambre.
+    /// </summary>
+    public double? InitialFood { get; set; }
+    /// <summary>
+    /// Animales: solo crían con al menos esta comida (0-1). Con menos, no buscan pareja y no aceptan a quien los busca.
+    /// 0 = siempre, como el original (tener una cría le quita a cada padre 1/3 de su comida).
+    /// </summary>
+    public double BreedMinFood { get; set; }
+    /// <summary>
+    /// Animales: ancho propio de su ventana de presas (reemplaza a predation.halfWidth para esta especie). Más ancho = come
+    /// presas de más pesos y, como la distancia de color angosta la ventana en proporción, también de colores más lejanos.
+    /// Null = predation.halfWidth.
+    /// </summary>
+    public double? PredationHalfWidth { get; set; }
+    /// <summary>
+    /// Animales: veda de las presas jóvenes. Con presas de minAgeDays o más (viejas), la ventana se ensancha a halfWidth;
+    /// las más jóvenes solo se cazan con la ventana normal. Null = sin veda.
+    /// </summary>
+    public OldPreyConfig? OldPrey { get; set; }
     /// <summary>Nombres de las especies que puede comer.</summary>
     public List<string> Eats { get; set; } = [];
     public double Speed { get; set; }
@@ -380,6 +543,8 @@ public sealed class SpeciesConfig
     public Dictionary<string, double[]> InitialGenes { get; set; } = [];
     /// <summary>Variación al azar de los genes iniciales.</summary>
     public MutationConfig InitialJitter { get; set; } = new() { MaxStep = 0.1, Exponent = 1 };
+    /// <summary>Variación inicial distinta para algunos genes (por nombre); los demás usan initialJitter.</summary>
+    public Dictionary<string, MutationConfig> InitialJitterByGene { get; set; } = [];
     /// <summary>Mutación por gen al nacer. Un gen que no aparece aquí no muta en esta especie.</summary>
     public Dictionary<string, MutationConfig> Mutation { get; set; } = [];
     /// <summary>
@@ -413,6 +578,10 @@ public sealed class SpeciesConfig
     /// En plantas además las vuelve sexuales (polen de una vecina). Null = un solo valor por gen, como el original.
     /// </summary>
     public DiploidConfig? Diploid { get; set; }
+    /// <summary>
+    /// Animales: epigenética de lo último que comieron. Null = sin efecto, como el original.
+    /// </summary>
+    public EpigeneticsConfig? Epigenetics { get; set; }
     /// <summary>Territorialidad: cazar con rivales de su especie cerca sale peor. Null = apagada, como el original.</summary>
     public TerritoryConfig? Territory { get; set; }
     public PlantConfig? Plant { get; set; }
@@ -422,6 +591,11 @@ public sealed class PlantConfig
 {
     /// <summary>Altura del terreno (0 = lo más bajo, 1 = lo más alto) donde mejor crece.</summary>
     public double IdealHeight { get; set; } = 0.55;
+    /// <summary>
+    /// No crece en el agua: una semilla que cae bajo el nivel del agua no prende (muere ahogada) y la población inicial se
+    /// reparte solo en tierra. false = como el original (crece en el agua, lento por la altura).
+    /// </summary>
+    public bool DrownInWater { get; set; }
     public double HeightTolerance { get; set; } = 0.3;
     public double HeightExponent { get; set; } = 1.6;
     public double MinHeightFactor { get; set; } = 0.05;
@@ -447,11 +621,32 @@ public sealed class PlantConfig
 /// Cada vez que la planta se reproduce sortea el modo con los pesos de su gen como probabilidades.
 /// La intensidad de cada modo crece con peso^exponent: con exponent > 1 las mezclas rinden poco y conviene especializarse.
 /// Un modo sin su bloque (wind, fruit o burr en null) produce una semilla normal.
+/// Con specializeAt, en vez de sortear: si el peso de la esquina dominante es menor que specializeAt, la planta suelta
+/// semillas básicas (caen cerca de la madre, como sin dispersión); si no, usa siempre el modo de esa esquina, con una
+/// intensidad que va de 0 en el borde de esa zona a 1 en la esquina (elevada a exponent). Con 0,5 la zona básica es el
+/// triángulo central que une los puntos medios de los lados.
 /// </summary>
 public sealed class DispersalConfig
 {
     public string Gene { get; set; } = "";
     public double Exponent { get; set; } = 2;
+    /// <summary>Peso de la esquina dominante desde el que la planta se especializa (entre 1/3 y 1). Null = sortea el modo.</summary>
+    public double? SpecializeAt { get; set; }
+    /// <summary>
+    /// Las plantas especializadas son más difíciles de comer enteras: la ventana de presas de quien se la quiere comer se
+    /// multiplica por 1 − specializedDefense × especialización (0 en el centro del gen, 1 en una esquina; ver
+    /// Simulation.Specialization). Con 1, una planta en una esquina no se puede comer entera. Los frutos se comen igual.
+    /// 0 = apagado.
+    /// </summary>
+    public double SpecializedDefense { get; set; }
+    /// <summary>
+    /// La especialización angosta el rango de color con que se la puede comer entera: la distancia de color (matchGene) entre
+    /// quien se la come y la planta cuenta 1 + specializedColorNarrowing × especialización veces. Como un herbívoro va a la
+    /// comida comestible más cercana, cambia tanto lo que puede comer como lo que elige. 0 = apagado.
+    /// </summary>
+    public double SpecializedColorNarrowing { get; set; }
+    /// <summary>Lo mismo para sus frutos: la distancia de color se compara con fruit.maxColorDistance así agrandada. 0 = apagado.</summary>
+    public double SpecializedFruitColorNarrowing { get; set; }
     public WindConfig? Wind { get; set; }
     public FruitConfig? Fruit { get; set; }
     public BurrConfig? Burr { get; set; }
@@ -482,7 +677,27 @@ public sealed class FruitConfig
     public double TransitDays { get; set; } = 0.1;
     /// <summary>Frutos que puede colgar a la vez; con uno más, el más viejo cae.</summary>
     public int MaxOnPlant { get; set; } = 3;
+    /// <summary>
+    /// Supervivencia base de una semilla en un estómago, la misma para todas las plantas. Ver <see cref="SeedToughness"/>.
+    /// </summary>
+    public double MinSeedSurvival { get; set; }
+    /// <summary>
+    /// Dureza de la semilla según cuánto se especializó la planta en fruto: la supervivencia base suma
+    /// seedToughness × intensidad del fruto (0 sin peso en la esquina del fruto, 1 en la esquina). Una semilla sobrevive
+    /// con base + (1 − base) × dieta del animal, con base = minSeedSurvival + seedToughness × intensidad (hasta 1).
+    /// Con las dos en 0, como siempre: sobrevive con probabilidad igual a la dieta (un folívoro puro las destruye todas).
+    /// </summary>
+    public double SeedToughness { get; set; }
+    /// <summary>Qué pasa con los frutos que colgaban si un animal se come la planta entera.</summary>
+    public FruitsOnEatenPlant OnPlantEaten { get; set; } = FruitsOnEatenPlant.Lost;
 }
+
+/// <summary>
+/// Frutos de una planta que un animal se come entera:
+/// Lost = se pierden (como siempre); Fall = caen ahí y cada uno queda como una semilla normal (la planta murió y dejó lugar);
+/// Swallowed = el animal se los traga con la planta y sus semillas pasan por su estómago como si hubiera comido los frutos.
+/// </summary>
+public enum FruitsOnEatenPlant { Lost, Fall, Swallowed }
 
 /// <summary>
 /// Epizoocoria: la planta adulta tiene un abrojo con varias semillas que se pega al primer animal que la toca
@@ -543,6 +758,12 @@ public sealed class BurrowConfig
     /// </summary>
     public double? MaxColorDistance { get; set; }
     public string ColorGene { get; set; } = "color";
+    /// <summary>
+    /// Con maxColorDistance: cuántos días dura el color que fija el primero (su posesión), aunque la madriguera quede vacía
+    /// entretanto. Al cumplirse, queda abierta aunque haya alguien dentro (nadie sale), y el próximo que la reclama le fija
+    /// su color por otro tanto. Null = dura hasta que queda vacía.
+    /// </summary>
+    public double? ColorLockDays { get; set; }
     /// <summary>Derrumbes por el tiempo, ruinas y tierra revuelta. Null = solo se derrumban por abandono (dig.abandonDays).</summary>
     public CollapseConfig? Collapse { get; set; }
 }
@@ -613,6 +834,32 @@ public sealed class CoverConfig
 /// Plantas: el padre es la planta de su especie más cercana a la madre (a menos de pollenTiles y de tamaño ≥ minDonorSize),
 /// elegida al formarse cada semilla. Sin vecina, se autopoliniza (selfing) o, con selfing = false, la semilla no se forma.
 /// </summary>
+public sealed class OldPreyConfig
+{
+    /// <summary>Ancho de la ventana de presas para las viejas (en vez de predationHalfWidth o predation.halfWidth).</summary>
+    public double HalfWidth { get; set; } = 0.3;
+    /// <summary>Edad (días desde que nació) desde la que una presa cuenta como vieja.</summary>
+    public double MinAgeDays { get; set; } = 1;
+}
+
+public sealed class EpigeneticsConfig
+{
+    /// <summary>Gen que se corre; lo último que comió se mide en ese mismo gen (normalmente el color).</summary>
+    public string Gene { get; set; } = "color";
+    /// <summary>
+    /// Fracción (0-1) del camino que se corre la cría, al nacer y después de la mutación, hacia el valor del gen en lo
+    /// último que comió su madre; si hereda de los dos padres (blend o diploide), hacia el promedio de lo que comieron.
+    /// </summary>
+    public double Strength { get; set; } = 0.1;
+    /// <summary>
+    /// false (por defecto): el corrimiento dura una generación: la cría lo muestra, pero a sus propias crías les pasa el
+    /// gen sin correr. true: sin genética diploide el corrimiento se hereda y se acumula generación tras generación (una
+    /// fuerza que siempre empuja hacia el color de la comida: con strength 0,05 deja la variación de color en ~0,15).
+    /// Con diploide nunca se hereda (se corre lo que se expresa, no los alelos).
+    /// </summary>
+    public bool Heritable { get; set; }
+}
+
 public sealed class DiploidConfig
 {
     public double DominanceStep { get; set; } = 0.05;

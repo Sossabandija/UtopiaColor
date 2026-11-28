@@ -1,0 +1,56 @@
+// Ajustes pedidos (2026-11-25). Base: colores_blanco.json (el ecosistema, 12/16).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/ajustes.json
+//
+// Variantes:
+//   madrigueras  más separadas, se caen más rápido, se reponen antes y son de un solo color: minSpacingTiles 3 → 9
+//                (caben 11, 22 lugares; con 3 llegaban a ~60), vida media 30 → 10 días, ruinas de 15 → 5 días, y el
+//                primero que entra le fija su color: solo entran herbívoros a 0,3 o menos de él (maxColorDistance,
+//                como "color" en cavar_huyendo.json). Vacía, pierde el color. En el visor se ve ese color.
+//   mutacion     mutación un 25% más amplia en todos los genes (maxStep × 1,25; los exponentes no cambian).
+//   epigenetica  herbívoros y carnívoros: la cría nace con el color corrido un 5% hacia el color de lo último que comió
+//                su madre (epigenetics.strength 0,05). Sin diploide, se hereda. Leve: a un herbívoro a 0,5 de color de
+//                su comida lo corre 0,025 por generación, menos que el salto medio de mutación (~0,037).
+//   una_planta   cabe 1 planta por casilla en vez de 2 (world.maxPlantsPerTile); la tierra revuelta sigue sumando 1 por
+//                derrumbe, hasta 3.
+//
+// Resultado parcial (2026-11-25; se detuvo al ~60% porque cambiaron las madrigueras a 6 casillas y color por 1 día; las
+// corridas que terminan antes son sobre todo las perdidas, así que los porcentajes salen bajos):
+//   con madrigueras a 9   33 coexisten, 66 perdidas      sin   44 coexisten, 27 perdidas
+//   con una_planta        55 coexisten, 48 perdidas      sin   22 coexisten, 45 perdidas
+//   con mutacion          43 / 48                        sin   34 / 45   (sin efecto claro)
+//   con epigenetica       30 / 51                        sin   47 / 42   (parece empeorar un poco)
+// Con madrigueras a 9 casi todas las perdidas son carnívoros entre los días 5 y 25, no en el arranque: sin refugio los
+// carnívoros se comen a casi todos los herbívoros y después se mueren de hambre (semilla 11: herbívoros 565 → 7 entre los
+// días 4 y 9, carnívoros 99 → 5). Una planta por casilla parece ayudar, sobre todo con pocas madrigueras.
+// Sigue en experimentos/refugio_ventana.json.
+{
+  "base": "../colores_blanco.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "madrigueras": {
+      "species": [
+        { "name": "herbivoro", "burrows": { "minSpacingTiles": 9, "maxColorDistance": 0.3, "collapse": { "halfLifeDays": 10, "ruinDays": 5 } } }
+      ]
+    },
+    "mutacion": {
+      "species": [
+        { "name": "planta", "mutation": { "color": { "maxStep": 0.36069 }, "dispersion": { "maxStep": 0.1875 } } },
+        { "name": "herbivoro", "mutation": { "color": { "maxStep": 0.16599 }, "etapa": { "maxStep": 0.0625 }, "dieta": { "maxStep": 0.1875 } } },
+        { "name": "carnivoro", "mutation": { "color": { "maxStep": 0.16599 }, "etapa": { "maxStep": 0.1875 } } }
+      ]
+    },
+    "epigenetica": {
+      "species": [
+        { "name": "herbivoro", "epigenetics": { "gene": "color", "strength": 0.05, "heritable": true } },
+        { "name": "carnivoro", "epigenetics": { "gene": "color", "strength": 0.05, "heritable": true } }
+      ]
+    },
+    "una_planta": {
+      "world": { "maxPlantsPerTile": 1 }
+    }
+  }
+}

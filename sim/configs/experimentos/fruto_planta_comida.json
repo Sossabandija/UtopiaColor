@@ -1,0 +1,34 @@
+// Si un animal se come entera una planta con frutos, ¿qué es lo más lógico? Base: frutos_tragados.json (el ecosistema,
+// con los frutos tragados junto con la planta). En el ecosistema sin esto, los frutos se pierden (14/16).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/fruto_planta_comida.json
+//
+// Variantes:
+//   caen    los frutos no se los traga: caen ahí y cada uno queda como una semilla normal (onPlantEaten: fall).
+//           La planta murió, así que su lugar queda libre para la semilla.
+//   dureza  las semillas resisten el estómago según cuánto se especializó la planta en fruto (seedToughness 0,6):
+//           sobreviven con base + (1 − base) × dieta, con base = 0,6 × intensidad del fruto (en el centro del triángulo
+//           ~0,07; en la esquina del fruto 0,6). Vale para todo fruto comido, no solo los tragados con la planta.
+//
+// Resultado (2026-11-25, 16 semillas × 100 días):
+//   tragados (base) 13/16 · caen 13/16 · dureza 12/16 · caen+dureza 11/16: sin efecto claro (las perdidas son casi todas
+//   del arranque de los carnívoros, semillas 5, 6, 11 y 16).
+// Los frutos de plantas comidas enteras pesan poco: ~220 por día, contra ~3.500 comidos y ~4.400 que caen bajo la madre
+// sin que nadie los coma. La dureza baja las semillas destruidas en estómagos del 51% al 42%, pero no empuja el gen
+// hacia el fruto (días 90-100: fruto 0,27-0,33, cerca del centro): solo premia a las plantas que ya están cerca de esa
+// esquina, y casi no hay.
+{
+  "base": "../frutos_tragados.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "caen": {
+      "species": [ { "name": "planta", "plant": { "dispersal": { "fruit": { "onPlantEaten": "fall" } } } } ]
+    },
+    "dureza": {
+      "species": [ { "name": "planta", "plant": { "dispersal": { "fruit": { "seedToughness": 0.6 } } } } ]
+    }
+  }
+}

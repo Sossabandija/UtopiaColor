@@ -1,0 +1,35 @@
+// Invierno solo en los cerros. Base: ecosistema2.json (estaciones; 13/16 en experimentos/estaciones.json).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/invierno_cerros.json
+//
+// Variantes:
+//   cerros  en invierno, 0 plantas por casilla en las tierras bajas y 2 en los cerros (altura 0,7 o más), en vez de 1 en
+//           todas. Es la capa invierno_cerros.json (ecosistema3.json le agrega marchitar_gradual.json y
+//           color_frutos.json).
+// Además de cuántas coexisten: si las plantas se especializan antes (planta_mode_*, planta_dispersion_spread).
+//
+// Resultado (2026-11-28, 16 semillas × 100 días):
+//   base    13/16   carnívoros los días 15, 73 y 80
+//   cerros   2/16   carnívoros en el primer invierno (días 27-33) en 13 semillas, el día 15 (otoño) y el 75
+// Al empezar el invierno se marchitan ~1.000 plantas de las tierras bajas (de ~1.450 quedan ~380, en los cerros y en la
+// tierra revuelta). Los herbívoros pasan de ~300 a ~40-100 en dos días, de hambre y comidos, y los carnívoros quedan sin
+// presas y caen antes de la primavera. En algunas semillas los herbívoros se comen además las plantas de los cerros (de 382
+// a 20). En las 2 que sobreviven (8 y 10), la primavera vuelve a poblar las tierras bajas en menos de 11 días (380 → 2.500)
+// y al día 100 siguen sin especializar 91-92% de las plantas, contra 96% en las mismas semillas sin esto: algo más rápido,
+// pero poco, porque las semillas normales también alcanzan a recolonizar.
+{
+  "base": "../ecosistema2.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "cerros": {
+      "seasons": {
+        "list": [
+          { "name": "invierno", "maxPlantsPerTile": 0, "hillMaxPlantsPerTile": 2 }
+        ]
+      }
+    }
+  }
+}

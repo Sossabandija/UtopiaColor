@@ -14,6 +14,16 @@ static class MetricsCsv
         string.Concat(pascal.Select((ch, i) => char.IsUpper(ch) ? (i > 0 ? "_" : "") + char.ToLowerInvariant(ch) : ch.ToString()));
 
     static IEnumerable<SpeciesDef> Dispersing(Simulation sim) => sim.Species.Where(sp => sp.IsPlant && sp.Plant.Dispersal != null);
+
+    /// <summary>
+    /// Columnas de zona del gen de dispersión: sin especialización (con specializeAt, "basica"; sin ella, "sin_especializar")
+    /// y luego cada esquina del gen (fruto, viento, abrojo).
+    /// </summary>
+    static IEnumerable<string> ModeNames(Simulation sim, SpeciesDef sp)
+    {
+        var g = sim.Genes[sp.DispersalGeneIndex];
+        return CornerNames(g, (PolygonSpace)g.Space).Prepend(sp.Plant.Dispersal!.SpecializeAt != null ? "basica" : "sin_especializar");
+    }
     static IEnumerable<SpeciesDef> Diggers(Simulation sim) => sim.Species.Where(sp => sp.Config.Burrows?.Dig != null);
     static IEnumerable<SpeciesDef> FleeDiggers(Simulation sim) => sim.Species.Where(sp => sp.Config.Burrows?.Dig?.FleeDigDays != null);
     static IEnumerable<SpeciesDef> Collapsing(Simulation sim) => sim.Species.Where(sp => sp.Config.Burrows?.Collapse != null);
@@ -41,9 +51,14 @@ static class MetricsCsv
     ///   {especie con madrigueras}_in_burrow (fracción dentro de una madriguera), _burrow_use (fracción del cupo reclamada)
     ///   {especie que cava}_burrows (madrigueras en el mapa), _burrows_dug_per_day, _burrows_collapsed_per_day
     ///   {especie que cava al huir}_burrows_dug_fleeing_per_day (de las cavadas, las de emergencia)
+    ///   {planta con dispersión}_mode_basica (con specializeAt) o _mode_sin_especializar, y _mode_{esquina}: fracción de las
+    ///   plantas establecidas en cada zona del gen (Simulation.DispersalZone)
     ///   {especie con collapse}_burrows_aged_per_day (derrumbadas por el tiempo), _ruins (ruinas que impiden cavar cerca)
     ///   con tierra revuelta: tilled_tiles (casillas con lugar extra para plantas), tilled_extra_plants (plantas extra que caben)
     ///   {especie con cobertura}_in_cover (fracción escondida en una planta grande)
+    ///   con estaciones: season (índice en seasons.list, desde 0)
+    ///   con world.fertility: plants_fertile, plants_cultivable, plants_sterile (plantas establecidas en cada suelo) y
+    ///   fill_fertile, fill_cultivable, fill_sterile (qué parte del lugar para plantas de ese suelo está ocupada)
     ///   {especie diploide}_{gen}_hidden_spread (distancia del alelo oculto al centro de lo expresado), _allele_gap (entre sus dos alelos)
     ///   {planta diploide}_selfed_per_day (semillas autopolinizadas), _unpollinated_per_day (sin polen, sin semilla)
     /// </summary>
@@ -71,6 +86,8 @@ static class MetricsCsv
         }
         foreach (var sp in Dispersing(sim))
             cols.AddRange(Counters.Select(k => $"{sp.Name}_{Snake(k.ToString())}_per_day"));
+        foreach (var sp in Dispersing(sim))
+            cols.AddRange(ModeNames(sim, sp).Select(m => $"{sp.Name}_mode_{m}"));
         foreach (var sp in sim.Species.Where(sp => sp.Config.Territory != null)) cols.Add($"{sp.Name}_hunts_failed_per_day");
         foreach (var sp in DiploidPlants(sim)) cols.AddRange([$"{sp.Name}_selfed_per_day", $"{sp.Name}_unpollinated_per_day"]);
         foreach (var sp in sim.Species.Where(sp => sim.HasRefuge(sp.Index))) cols.Add($"{sp.Name}_in_refuge");
@@ -80,6 +97,9 @@ static class MetricsCsv
         foreach (var sp in Collapsing(sim)) cols.AddRange([$"{sp.Name}_burrows_aged_per_day", $"{sp.Name}_ruins"]);
         if (Tills(sim)) cols.AddRange(["tilled_tiles", "tilled_extra_plants"]);
         foreach (var sp in sim.Species.Where(sp => sim.HasCover(sp.Index))) cols.Add($"{sp.Name}_in_cover");
+        if (sim.Config.Seasons != null) cols.Add("season");
+        if (sim.Config.World.Fertility != null)
+            cols.AddRange(["plants_fertile", "plants_cultivable", "plants_sterile", "fill_fertile", "fill_cultivable", "fill_sterile"]);
         return string.Join(',', cols);
     }
 
@@ -128,6 +148,9 @@ static class MetricsCsv
         }
         foreach (var sp in Dispersing(sim))
             cells.AddRange(Counters.Select(k => F(m.Dispersal[sp.Index, (int)k] / days)));
+        foreach (var sp in Dispersing(sim))
+            for (int k = 0; k < 4; k++)
+                cells.Add(double.IsNaN(m.DispersalModes[sp.Index, k]) ? "" : F(m.DispersalModes[sp.Index, k]));
         foreach (var sp in sim.Species.Where(sp => sp.Config.Territory != null)) cells.Add(F(m.HuntsFailed[sp.Index] / days));
         foreach (var sp in DiploidPlants(sim))
         {
@@ -160,6 +183,13 @@ static class MetricsCsv
         }
         foreach (var sp in sim.Species.Where(sp => sim.HasCover(sp.Index)))
             cells.Add(double.IsNaN(m.InCover[sp.Index]) ? "" : F(m.InCover[sp.Index]));
+        if (sim.Config.Seasons != null) cells.Add(m.Season.ToString(Inv));
+        if (m.PlantsBySoil is { } bySoil && m.SoilFill is { } fill)
+        {
+            foreach (var soil in new[] { Soil.Fertile, Soil.Cultivable, Soil.Sterile }) cells.Add(bySoil[(int)soil].ToString(Inv));
+            foreach (var soil in new[] { Soil.Fertile, Soil.Cultivable, Soil.Sterile })
+                cells.Add(double.IsNaN(fill[(int)soil]) ? "" : F(fill[(int)soil]));
+        }
         return string.Join(',', cells);
     }
 

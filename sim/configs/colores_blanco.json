@@ -1,0 +1,19 @@
+// arranque_comidos.json + las tres especies parten en el blanco (2026-11-25).
+// Antes partían todas en el mismo color (tono 0,70, saturación 0,5). Ahora parten en el centro del disco con la
+// variación inicial de siempre (±0,1): de todos los tonos, apenas saturados, y la evolución elige hacia dónde ir.
+// En experimentos/partir_del_blanco.json ("blanco") coexistieron 12 de 16 semillas (en tono 0,70, 14/16): 1 perdida
+// en el arranque (día 2,1) y 3 después (días 14, 62 y 96). Repartirlos más (hasta 0,5 del blanco) daba 9/16: lejos de
+// color de sus presas, los carnívoros se morían de hambre los primeros días.
+// Colores (runs con --genes, 2026-11-25): cada semilla rompe la simetría hacia un tono distinto. Si los herbívoros se
+// vuelven frugívoros antes del día ~25 (dieta ≥ 0,4), casi no se comen plantas enteras y las plantas se quedan en el
+// blanco (semillas 2, 3, 11, 15 y 16). Si siguen folívoros, las plantas huyen de color: se saturan (~0,9) hacia un tono
+// al azar entre los días 10 y 25 (1, 4, 5, 6, 10, 12, 14). Los herbívoros se alejan del blanco igual (saturación
+// 0,5-0,6: el borde de la tolerancia del fruto, 0,6) y a menudo se parten en dos grupos de tonos casi opuestos.
+{
+  "extends": "arranque_comidos.json",
+  "species": [
+    { "name": "planta", "initialGenes": { "color": [0, 0] } },
+    { "name": "herbivoro", "initialGenes": { "color": [0, 0] } },
+    { "name": "carnivoro", "initialGenes": { "color": [0, 0] } }
+  ]
+}

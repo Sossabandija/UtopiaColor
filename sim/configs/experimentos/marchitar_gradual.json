@@ -1,0 +1,30 @@
+// Marchitar de a poco. Base: invierno_cerros.json (invierno solo en los cerros, marchitando de una vez; era ecosistema3.json,
+// 2/16 en experimentos/invierno_cerros.json).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/marchitar_gradual.json
+//
+// Variantes:
+//   gradual  las plantas que sobran en una casilla se marchitan con vida media de 4 días (seasons.witherHalfLifeDays) en
+//            vez de todas al comenzar la estación. Es la capa marchitar_gradual.json (ecosistema3.json la extiende).
+// Además de cuántas coexisten: si las plantas se especializan (planta_mode_*).
+//
+// Resultado (2026-11-28, 16 semillas × 100 días):
+//   base      2/16   carnívoros en el primer invierno (días 27-33) en 13 semillas
+//   gradual  10/16   todas en el primer invierno (días 29-37): carnívoros en 5, y en la semilla 2 se acabaron las plantas
+// Promedios desde el día 20, por estación (verano / otoño / invierno / primavera): plantas 2.959 / 2.033 / 907 / 2.768,
+// herbívoros 698 / 477 / 291 / 531, carnívoros 93 / 82 / 60 / 89. Caen sobre todo las semillas donde los herbívoros comen
+// plantas enteras (2, 7, 12, 15 y 16): en invierno se comen las pocas que quedan. En las 10 que sobreviven los herbívoros
+// comen casi solo frutos (12-54 plantas por día) y al día 100 siguen sin especializar 91% (70-95%), contra 85% en esas
+// mismas semillas en ecosistema.json y 84% en ecosistema2.json: no acelera la especialización.
+{
+  "base": "../invierno_cerros.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "gradual": {
+      "seasons": { "witherHalfLifeDays": 4 }
+    }
+  }
+}

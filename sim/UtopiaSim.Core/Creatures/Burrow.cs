@@ -25,8 +25,13 @@ public sealed class Burrow
     public bool Dug { get; internal init; }
     /// <summary>Último tick en que alguien la tenía reclamada (para derrumbar las abandonadas).</summary>
     public long LastUsedTick { get; internal set; }
-    /// <summary>Con burrows.maxColorDistance: el color (gen colorGene) del primero que la reclamó. Null = vacía o sin color.</summary>
+    /// <summary>
+    /// Con burrows.maxColorDistance: el color (gen colorGene) del primero que la reclamó. Null = sin color (vacía; con
+    /// colorLockDays, cuando se cumple el plazo).
+    /// </summary>
     public Vec2? Color { get; internal set; }
+    /// <summary>Con burrows.colorLockDays: tick en que se le acaba el color (long.MaxValue = sin plazo).</summary>
+    public long ColorUntilTick { get; internal set; } = long.MaxValue;
     /// <summary>Con collapse.halfLifeDays: tick en que se derrumba por el tiempo (long.MaxValue = nunca).</summary>
     public long CollapseTick { get; internal set; } = long.MaxValue;
 }

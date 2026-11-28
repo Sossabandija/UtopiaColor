@@ -1,0 +1,31 @@
+// Plantas especializadas, más difíciles de comer enteras. Base: ecosistema.json (sin estaciones, 15/16).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/defensa_plantas.json
+//
+// Variantes:
+//   defensa  plant.dispersal.specializedDefense 1: la ventana de quien se quiere comer una planta entera se multiplica por
+//            1 − especialización (0 en el centro del gen de dispersión, 1 en una esquina): una planta en una esquina no se
+//            puede comer entera. Los frutos se comen igual.
+// Pregunta: ¿se especializan antes las plantas? En la base, solo donde los herbívoros comen plantas enteras (8 de 16
+// semillas), y ahí casi todas. Ver también defensa_plantas_invierno.json (sobre marchitar_gradual, el invierno duro).
+//
+// Resultado (2026-11-28, 16 semillas × 100 días):
+//   base     15/16   carnívoros el día 83; al día 100, 61% de las plantas sin especializar
+//   defensa   7/16   carnívoros: en el arranque (días 1-2) en 3 semillas, y los días 14-86; 96% sin especializar
+// La defensa funciona demasiado bien donde las plantas se especializan: en las semillas 11, 12 y 15 terminan 96-100% en
+// abrojo, no se las puede comer enteras y no dan frutos (frutos comidos: de ~5.000 a ~30 por día); la comida de los
+// herbívoros cae de ~80 a ~10 a la vista, caen ellos y después los carnívoros (días 61-86). En las demás baja desde el
+// comienzo cuánto se comen plantas enteras (semillas 4 y 16: de ~1.000-1.400 a ~80-175 por día) y, sin esa renovación,
+// ya no se especializan (96% sin especializar, contra 0% en la base). No adoptado.
+{
+  "base": "../ecosistema.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "defensa": {
+      "species": [ { "name": "planta", "plant": { "dispersal": { "specializedDefense": 1 } } } ]
+    }
+  }
+}

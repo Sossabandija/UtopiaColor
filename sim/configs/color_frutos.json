@@ -1,0 +1,10 @@
+// marchitar_gradual.json + los frutos de las plantas especializadas piden un color más cercano (2026-11-28).
+// Al comer frutos, la distancia de color entre el herbívoro y la planta cuenta 1 + 1 × especialización veces (0 en el
+// centro del gen de dispersión, 1 en una esquina): los frutos de una planta en una esquina solo los come un herbívoro a
+// la mitad de distancia de color (fruit.maxColorDistance es 0,6). Comer la planta entera no cambia.
+// En experimentos/color_especializadas.json ("frutos") coexistieron 12 de 16 (base 10/16), las 4 perdidas en el primer
+// invierno (días 33-34); al día 100, 86% de las plantas sin especializar (base 91%).
+{
+  "extends": "marchitar_gradual.json",
+  "species": [ { "name": "planta", "plant": { "dispersal": { "specializedFruitColorNarrowing": 1 } } } ]
+}

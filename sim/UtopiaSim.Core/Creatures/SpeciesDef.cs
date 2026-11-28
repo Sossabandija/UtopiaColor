@@ -23,6 +23,7 @@ public sealed class SpeciesDef
             if (config.DietGene == g.Name) DietGeneIndex = g.Index;
             if (Plant.Dispersal?.Gene == g.Name) DispersalGeneIndex = g.Index;
             if (config.Burrows is { MaxColorDistance: not null } b && b.ColorGene == g.Name) BurrowColorGeneIndex = g.Index;
+            if (config.Epigenetics is { } ep && ep.Gene == g.Name) EpigeneticGeneIndex = g.Index;
         }
         Mutation = mutation;
         InitialGenes = initial;
@@ -50,4 +51,7 @@ public sealed class SpeciesDef
 
     /// <summary>Madrigueras de un solo color: índice del gen que decide quién entra, o -1 si entra cualquiera.</summary>
     public int BurrowColorGeneIndex { get; } = -1;
+
+    /// <summary>Epigenética: índice del gen que se corre hacia lo último que comió la madre, o -1 si no hay.</summary>
+    public int EpigeneticGeneIndex { get; } = -1;
 }

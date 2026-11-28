@@ -1,0 +1,43 @@
+// Colores iniciales. Base: arranque_comidos.json (el ecosistema, 14/16), donde las tres especies parten en el mismo
+// color (tono 0,70, saturación 0,5) con una variación de 0,1: aparecen todas de un color.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/partir_del_blanco.json
+//
+// Variantes:
+//   blanco      las tres especies parten en el centro del disco (blanco), con la misma variación de 0,1.
+//   repartidos  el color inicial se reparte parejo en un círculo de radio 0,5 alrededor del punto de partida (exponente
+//               0,5: uniforme por área, no amontonado en el centro). Hay de todos los tonos, poco saturados.
+//   blanco+repartidos = partir repartidos alrededor del blanco.
+//
+// Resultado (2026-11-25, 16 semillas × 100 días; coexisten, y cuándo cayeron las perdidas):
+//   base                 14/16   2 en el arranque (días 1,8 y 2,1)
+//   blanco               12/16   1 en el arranque y 3 después (días 14, 62 y 96)
+//   repartidos           10/16   5 en el arranque (días 1,2-2,2) y 1 el día 99
+//   blanco+repartidos     9/16   6 en el arranque (días 1,2-2,5) y 1 el día 6
+// Repartir los colores tumba a los carnívoros al comienzo: la ventana de caza se angosta con la distancia de color
+// (a distancia 0,45, la media entre dos puntos de un círculo de radio 0,5, queda en ~1/3). En las que sobreviven, las
+// especies no eligen un solo tono: el color medio queda casi en el blanco (saturación 0,07-0,4) y la dispersión sigue
+// alta al día 100 (0,2-0,7). Quedó en el ecosistema "blanco" (colores_blanco.json): parten en el blanco con ±0,1.
+{
+  "base": "../arranque_comidos.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "blanco": {
+      "species": [
+        { "name": "planta", "initialGenes": { "color": [0, 0] } },
+        { "name": "herbivoro", "initialGenes": { "color": [0, 0] } },
+        { "name": "carnivoro", "initialGenes": { "color": [0, 0] } }
+      ]
+    },
+    "repartidos": {
+      "species": [
+        { "name": "planta", "initialJitterByGene": { "color": { "maxStep": 0.5, "exponent": 0.5 } } },
+        { "name": "herbivoro", "initialJitterByGene": { "color": { "maxStep": 0.5, "exponent": 0.5 } } },
+        { "name": "carnivoro", "initialJitterByGene": { "color": { "maxStep": 0.5, "exponent": 0.5 } } }
+      ]
+    }
+  }
+}

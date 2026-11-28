@@ -1,0 +1,38 @@
+// El ecosistema con madrigueras a 6 casillas (color por 1 día) y carnívoros de rango amplio. Base: ventana_carnivoros.json.
+// En experimentos/ajustes.json (parcial), con menos madrigueras los carnívoros se comían a casi todos los herbívoros y
+// caían entre los días 5 y 25, y una planta por casilla parecía ayudar. Aquí: cuánto cuestan las dos cosas que pueden
+// empujar a eso (madrigueras lejanas y rango amplio) y si conviene una planta por casilla.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/refugio_ventana.json
+//
+// Variantes:
+//   madrigueras_3   las madrigueras vuelven a estar a 3 casillas o más (como antes de los ajustes).
+//   ventana_normal  los carnívoros vuelven a predation.halfWidth 0,21.
+//   una_planta      cabe 1 planta por casilla en vez de 2 (world.maxPlantsPerTile).
+//
+// Resultado parcial (2026-11-25; se detuvo al ~55% porque cambiaron el color a 3 días y el rango amplio solo para presas
+// viejas; coexisten / perdidas, todas de carnívoros):
+//   base (madrigueras a 6, rango 0,3)   3 / 10 (días 7-16)     madrigueras_3                  4 / 2
+//   ventana_normal                       1 / 8                  madrigueras_3+una_planta       7 / 3
+//   una_planta                           3 / 11                 madrigueras_3+ventana_normal   4 / 2
+//   ventana_normal+una_planta            6 / 6                  las tres                       3 / 1
+// Lo que tumba a los carnívoros son las madrigueras a 6 casillas (sin refugio se comen a los herbívoros y después se
+// mueren de hambre), no el rango. Sigue en experimentos/veda.json.
+{
+  "base": "../ventana_carnivoros.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "madrigueras_3": {
+      "species": [ { "name": "herbivoro", "burrows": { "minSpacingTiles": 3 } } ]
+    },
+    "ventana_normal": {
+      "species": [ { "name": "carnivoro", "predationHalfWidth": 0.21 } ]
+    },
+    "una_planta": {
+      "world": { "maxPlantsPerTile": 1 }
+    }
+  }
+}

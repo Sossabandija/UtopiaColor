@@ -21,6 +21,13 @@ static class Compare
         {
             exp = Experiment.Load(opts.ComparePath!);
             variants = exp.Variants();
+            if (opts.Variants is { } wanted)
+            {
+                var unknown = wanted.Where(w => variants.All(v => v.Name != w)).ToList();
+                if (unknown.Count > 0)
+                    throw new ConfigException($"--variants: no existe {string.Join(", ", unknown)}. Las variantes son: {string.Join(", ", variants.Select(v => v.Name))}.");
+                variants = variants.Where(v => wanted.Contains(v.Name)).ToList();
+            }
         }
         catch (ConfigException e)
         {
@@ -56,8 +63,16 @@ static class Compare
         var consoleLock = new object();
         var total = Stopwatch.StartNew();
 
-        Parallel.For(0, variants.Count * runs, new ParallelOptions { MaxDegreeOfParallelism = opts.Parallel }, job =>
+        // Las variantes más pesadas primero (mapa más grande, más plantas por casilla): así las corridas largas no quedan
+        // para el final, cuando ya hay núcleos sin trabajo. El orden no cambia los resultados: cada corrida es independiente.
+        var jobs = Enumerable.Range(0, variants.Count * runs)
+            .OrderByDescending(job => Runner.EstimatedCost(variants[job / runs].Config))
+            .ThenBy(job => job % runs)
+            .ThenBy(job => job / runs)
+            .ToArray();
+        Runner.RunJobs(jobs.Length, opts.Parallel, k =>
         {
+            int job = jobs[k];
             int v = job / runs, i = job % runs;
             ulong seed = firstSeed + (ulong)i;
             var variant = variants[v];
@@ -85,6 +100,7 @@ static class Compare
             {
                 var with = results.Where((_, i) => variants[i].Mechanisms.Contains(mech)).SelectMany(r => r).ToArray();
                 var without = results.Where((_, i) => !variants[i].Mechanisms.Contains(mech)).SelectMany(r => r).ToArray();
+                if (with.Length == 0 || without.Length == 0) continue; // con --variants puede faltar uno de los lados
                 double pctWith = Table.CoexistPct(with), pctWithout = Table.CoexistPct(without);
                 double daysWith = with.Average(r => r.CoexistenceDays), daysWithout = without.Average(r => r.CoexistenceDays);
                 Console.WriteLine($"  {mech.PadRight(width)}  coexisten {pctWith,3:0}% contra {pctWithout,3:0}%" +

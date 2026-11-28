@@ -1,0 +1,47 @@
+// ¿Los carnívoros pasan el arranque si no parten con hambre? Base: madrigueras_derrumbe.json (10/16; las perdidas caen
+// casi todas en los días 1-2). Hoy los animales parten con comida al azar entre 1/3 y 2/3. Si cazan sin éxito,
+// un carnívoro se muere de hambre en 0,15-0,3 días.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/hambre.json
+//
+// Variantes:
+//   carnivoros_comidos   los carnívoros parten con comida 1 (aguantan ~0,45 días cazando sin comer)
+//   herbivoros_comidos   los herbívoros parten con comida 1. Ojo: el peso es la comida, así que llenos quedan fuera
+//                        de la ventana de los carnívoros (0,5 ± 0,21) hasta que les vuelve el hambre (~0,1-0,3 días)
+//   presas_llenan        cada herbívoro da más calorías al ser comido: caloriesRate 1,45 → 2
+//                        (un herbívoro de peso 0,5 llena 1 en vez de 0,73)
+// carnivoros_comidos+herbivoros_comidos = todos parten comidos.
+//
+// Resultado (2026-11-24, 16 semillas × 100 días; coexisten, y cuántas perdieron a los carnívoros en el arranque, días 0-3):
+//   base                                            10/16   5 en el arranque
+//   carnivoros_comidos                               8/16   6
+//   herbivoros_comidos                               7/16   8
+//   presas_llenan                                   12/16   4
+//   carnivoros_comidos+herbivoros_comidos           13/16   1 (todos comidos)
+//   carnivoros_comidos+presas_llenan                13/16   2
+//   herbivoros_comidos+presas_llenan                12/16   4
+//   las tres                                        14/16   2 (el mejor hasta ahora)
+// presas_llenan es lo que más ayuda (80% contra 59% de las variantes sin él). Comidos por separado empeoran:
+//   - herbívoros llenos quedan fuera de la ventana del carnívoro (comestibles a la vista: 0 al comienzo) y los carnívoros,
+//     con hambre, caen antes;
+//   - carnívoros llenos crían enseguida y se reparten la comida.
+// Juntos sí ayudan: el carnívoro lleno aguanta hasta que a los herbívoros les vuelve el hambre.
+// Las tres quedaron en el ecosistema (configs/arranque_comidos.json).
+{
+  "base": "../madrigueras_derrumbe.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "carnivoros_comidos": {
+      "species": [ { "name": "carnivoro", "initialFood": 1 } ]
+    },
+    "herbivoros_comidos": {
+      "species": [ { "name": "herbivoro", "initialFood": 1 } ]
+    },
+    "presas_llenan": {
+      "species": [ { "name": "herbivoro", "caloriesRate": 2 } ]
+    }
+  }
+}

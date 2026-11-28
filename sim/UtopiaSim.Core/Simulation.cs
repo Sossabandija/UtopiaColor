@@ -50,6 +50,16 @@ public sealed class Simulation
     readonly long[] arrivalTick;      // por especie: tick en que llega su población inicial (0 = desde el comienzo)
     readonly int[] plantSpecies;   // dónde buscar cobertura
     readonly Rng geneticsRng;      // genética diploide: su propio generador, para que activarla no cambie la población inicial
+    Rng? landRng;                  // plant.drownInWater: re-sorteo en tierra de las plantas iniciales, aparte del resto
+    // Estaciones: cuánto dura cada una, qué casillas son cerro, y su propio generador (quién se marchita, qué tierra se pierde).
+    readonly long seasonTicks;
+    readonly long witherEveryTicks;   // seasons.witherHalfLifeDays: cada cuánto se revisa (0 = se marchitan de una vez)
+    readonly double witherChance;     // y la probabilidad de que una planta que sobra se marchite en cada revisión
+    readonly bool[,]? hillTile;
+    readonly Soil[,]? soil; // con world.fertility
+    readonly Rng? seasonRng;
+    readonly List<Creature> witherBuffer = [];
+    int[,]? keptPerTile;
     readonly List<int> touchCells = [];
     int activeBurrs;               // abrojos esperando en plantas: si es 0, nadie revisa si toca uno
     int nextId;
@@ -96,6 +106,25 @@ public sealed class Simulation
         plantsPerTile = new int[Map.Size, Map.Size];
         tileSlotsTaken = new int[Map.Size, Map.Size];
         tileTilled = new int[Map.Size, Map.Size];
+        if (config.World.Fertility is { } fertility)
+        {
+            soil = SoilMap.Generate(Map.Size, fertility, new Rng(Seed ^ 0x66657274696C6964UL), // "fertilid"
+                (tx, ty) => !UnderWater((tx + 0.5) * Map.TileSize, (ty + 0.5) * Map.TileSize));
+        }
+        if (config.Seasons is { } seasons)
+        {
+            seasonTicks = Math.Max(1, (long)Math.Round(seasons.LengthDays * config.World.TicksPerDay));
+            seasonRng = new Rng(Seed ^ 0x6573746163696F6EUL); // "estacion"
+            if (seasons.WitherHalfLifeDays is double halfLife)
+            {
+                witherEveryTicks = Math.Max(1, config.World.TicksPerDay / 24);
+                witherChance = 1 - Math.Pow(0.5, witherEveryTicks / (halfLife * config.World.TicksPerDay));
+            }
+            hillTile = new bool[Map.Size, Map.Size];
+            for (int tx = 0; tx < Map.Size; tx++)
+                for (int ty = 0; ty < Map.Size; ty++)
+                    hillTile[tx, ty] = Map.NormalizedHeight((tx + 0.5) * Map.TileSize, (ty + 0.5) * Map.TileSize) >= seasons.HillMinHeight;
+        }
         alive = new int[s];
         Stats = new SimStats(s);
         visionPx = config.Movement.VisionTiles * Map.TileSize;
@@ -112,7 +141,8 @@ public sealed class Simulation
         burrowRng = new Rng(Seed ^ 0x646572727562656DUL); // "derrubem"
         ruins = species.Select(sp => sp.Config.Burrows?.Collapse is { RuinDays: > 0 } ? new List<Ruin>() : null).ToArray();
         burrows = PlaceBurrows();
-        burrowsChange = species.Any(sp => sp.Config.Burrows is { } b && (b.Dig?.AbandonDays != null || b.Collapse?.HalfLifeDays != null));
+        burrowsChange = species.Any(sp => sp.Config.Burrows is { } b &&
+            (b.Dig?.AbandonDays != null || b.Collapse?.HalfLifeDays != null || b.ColorLockDays != null));
         arrivalTick = species.Select(sp => (long)Math.Round(sp.Config.ArrivalDay * config.World.TicksPerDay)).ToArray();
         daylight = ComputeDaylight(0);
 
@@ -172,7 +202,7 @@ public sealed class Simulation
         }
     }
 
-    void AddInRadius(List<Creature> cell, double x, double y, double radius, List<Creature> results)
+    void AddInRadius(ReadOnlySpan<Creature> cell, double x, double y, double radius, List<Creature> results)
     {
         foreach (var c in cell)
             if (!c.Dead && Map.LoopDistance(x, y, c.X, c.Y) <= radius) results.Add(c);
@@ -187,6 +217,7 @@ public sealed class Simulation
     {
         Tick++;
         daylight = ComputeDaylight(Tick);
+        if (seasonRng != null) UpdateSeason();
         foreach (var sp in Species)
             if (arrivalTick[sp.Index] == Tick) SpawnPopulation(sp); // llega una especie que empezaba más tarde
         grid.Rebuild(creatures);
@@ -219,16 +250,25 @@ public sealed class Simulation
     {
         if (!canEatSpecies[eater.Species, food.Species]) return false;
         var p = Config.Predation;
+        double halfWidth = eater.Def.Config.PredationHalfWidth ?? p.HalfWidth;
+        if (eater.Def.Config.OldPrey is { } old && AgeDays(food) >= old.MinAgeDays) halfWidth = old.HalfWidth; // veda de las jóvenes
         double center = PreferredStage(eater);
         double stage = food.IsPlant ? food.PlantSize : food.Needs[Need.Food];
-        if (stage < center - p.HalfWidth || stage > center + p.HalfWidth) return false; // fuera incluso de la ventana más ancha
+        if (stage < center - halfWidth || stage > center + halfWidth) return false; // fuera incluso de la ventana más ancha
         if (InRefuge(food)) return false;
         double dist = MatchGene == null
             ? 0
             : MatchGene.Space.Distance(eater.Genes[MatchGene.Index], food.Genes[MatchGene.Index]);
-        double window = p.HalfWidth * Math.Pow(Math.Max(0, 1 - dist * p.DistanceFactor), p.Exponent);
+        if (food.IsPlant && food.Def.Plant.Dispersal is { SpecializedColorNarrowing: > 0 } dc)
+            dist *= 1 + dc.SpecializedColorNarrowing * Specialization(food); // especializada: rango de color más estrecho
+        double window = halfWidth * Math.Pow(Math.Max(0, 1 - dist * p.DistanceFactor), p.Exponent);
+        if (food.IsPlant && food.Def.Plant.Dispersal is { SpecializedDefense: > 0 } d)
+            window *= 1 - d.SpecializedDefense * Specialization(food); // especializada: más difícil de comer entera
         return stage >= center - window && stage <= center + window;
     }
+
+    /// <summary>Edad en días (desde que nació; los iniciales, desde el comienzo).</summary>
+    public double AgeDays(Creature c) => (double)(Tick - c.BirthTick) / Config.World.TicksPerDay;
 
     /// <summary>Dieta de un animal: 0 = folívoro (celulosa), 1 = frugívoro (fructosa). Sin gen de dieta: 0.</summary>
     public double Diet(Creature c)
@@ -249,8 +289,11 @@ public sealed class Simulation
         if (food.Fruits <= 0 || eater.Def.DietGeneIndex < 0 || !canEatSpecies[eater.Species, food.Species]) return false;
         var fruit = food.Def.Plant.Dispersal?.Fruit;
         if (fruit == null || FruitFactor(eater) <= 0) return false;
-        return MatchGene == null ||
-               MatchGene.Space.Distance(eater.Genes[MatchGene.Index], food.Genes[MatchGene.Index]) <= fruit.MaxColorDistance;
+        if (MatchGene == null) return true;
+        double dist = MatchGene.Space.Distance(eater.Genes[MatchGene.Index], food.Genes[MatchGene.Index]);
+        if (food.Def.Plant.Dispersal!.SpecializedFruitColorNarrowing is > 0 and var k)
+            dist *= 1 + k * Specialization(food); // especializada: rango de color de sus frutos más estrecho
+        return dist <= fruit.MaxColorDistance;
     }
 
     /// <summary>
@@ -325,14 +368,118 @@ public sealed class Simulation
     public bool HasBurrows(int species) => burrows[species] != null;
 
     /// <summary>
-    /// Cuántas plantas caben en la casilla (tx, ty): world.maxPlantsPerTile, menos las que quita una madriguera (plantSlots),
-    /// más las que agrega la tierra revuelta de las que se derrumbaron ahí (collapse.tilledSlots).
+    /// Cuántas plantas caben en la casilla (tx, ty): world.maxPlantsPerTile, o lo que da su suelo con world.fertility (o lo
+    /// que diga la estación, en los cerros o en el resto; con suelo, sin pasar de lo que da el suelo), menos las que quita
+    /// una madriguera (plantSlots), más las que agrega la tierra revuelta de las que se derrumbaron ahí (collapse.tilledSlots).
     /// </summary>
     public int PlantCapacity(int tx, int ty) =>
-        Math.Max(0, Config.World.MaxPlantsPerTile - tileSlotsTaken[tx, ty] + tileTilled[tx, ty]);
+        Math.Max(0, SeasonPlantsPerTile(tx, ty) - tileSlotsTaken[tx, ty] + tileTilled[tx, ty]);
+
+    int SeasonPlantsPerTile(int tx, int ty)
+    {
+        int ground = soil != null ? SoilPlants(soil[tx, ty]) : Config.World.MaxPlantsPerTile;
+        if (Season is not { } s) return ground;
+        int? seasonal = hillTile![tx, ty] ? s.HillMaxPlantsPerTile ?? s.MaxPlantsPerTile : s.MaxPlantsPerTile;
+        if (soil == null) return seasonal ?? ground;
+        return seasonal is int v ? Math.Min(v, ground) : ground;
+    }
+
+    /// <summary>Suelo de la casilla (tx, ty), con world.fertility; null sin malla de suelo.</summary>
+    public Soil? SoilOf(int tx, int ty) => soil?[tx, ty];
+
+    /// <summary>Plantas que caben en un suelo (world.fertility), sin estación, madrigueras ni tierra revuelta.</summary>
+    public int SoilPlants(Soil s)
+    {
+        var f = Config.World.Fertility!;
+        return s switch { Soil.Fertile => f.FertilePlants, Soil.Cultivable => f.CultivablePlants, _ => f.SterilePlants };
+    }
 
     /// <summary>Plantas extra que caben en la casilla (tx, ty) por tierra revuelta.</summary>
     public int TilledSlots(int tx, int ty) => tileTilled[tx, ty];
+
+    /// <summary>Para pruebas: fija la tierra revuelta de una casilla.</summary>
+    internal void SetTilledSlots(int tx, int ty, int slots) => tileTilled[tx, ty] = slots;
+
+    /// <summary>Estación actual (índice en seasons.list), o -1 sin estaciones.</summary>
+    public int SeasonIndex => Config.Seasons is { } ss ? (int)(Tick / seasonTicks % ss.List.Count) : -1;
+
+    /// <summary>Estación actual, o null sin estaciones.</summary>
+    public SeasonConfig? Season => Config.Seasons?.List[SeasonIndex];
+
+    /// <summary>Días que lleva la estación actual (0 sin estaciones).</summary>
+    public double SeasonDay => seasonTicks > 0 ? (double)(Tick % seasonTicks) / Config.World.TicksPerDay : 0;
+
+    /// <summary>¿Es cerro la casilla (tx, ty)? (seasons.hillMinHeight; sin estaciones, ninguna lo es)</summary>
+    public bool IsHillTile(int tx, int ty) => hillTile?[tx, ty] ?? false;
+
+    /// <summary>
+    /// Una vez al día, contando desde que empieza cada estación: si la estación pierde tierra revuelta, se revisa qué casillas
+    /// la pierden. Al comenzar la estación, o si alguna casilla perdió tierra revuelta, se marchitan las plantas que ya no caben.
+    /// Con witherHalfLifeDays, en cambio, cada hora se marchita una parte de las que sobran.
+    /// </summary>
+    void UpdateSeason()
+    {
+        long into = Tick % seasonTicks;
+        int ticksPerDay = Config.World.TicksPerDay;
+        if (into % ticksPerDay == 0)
+        {
+            bool lost = Season!.TilledLoss is { } loss &&
+                        LoseTilled(loss, (int)(into / ticksPerDay), (int)((seasonTicks + ticksPerDay - 1) / ticksPerDay));
+            if (witherEveryTicks == 0 && (into == 0 || lost)) WitherExcessPlants(1);
+        }
+        if (witherEveryTicks > 0 && Tick % witherEveryTicks == 0) WitherExcessPlants(witherChance);
+    }
+
+    /// <summary>
+    /// Revisión del día <paramref name="day"/> (de <paramref name="days"/>) de una estación que pierde tierra revuelta. Cada
+    /// casilla con tierra revuelta la pierde entera con una probabilidad diaria tal que, en toda la estación, la pierde la
+    /// fracción loss.fraction; las que tienen más de loss.allAbove, con probabilidad 1 / (días que quedan): al terminar la
+    /// estación no queda ninguna. Devuelve si alguna la perdió.
+    /// </summary>
+    bool LoseTilled(TilledLossConfig loss, int day, int days)
+    {
+        double daily = 1 - Math.Pow(1 - loss.Fraction, 1.0 / days);
+        double untilTheEnd = 1.0 / (days - day);
+        bool any = false;
+        for (int tx = 0; tx < Map.Size; tx++)
+        {
+            for (int ty = 0; ty < Map.Size; ty++)
+            {
+                int slots = tileTilled[tx, ty];
+                if (slots == 0) continue;
+                double chance = loss.AllAbove is int above && slots > above ? untilTheEnd : daily;
+                if (seasonRng!.NextDouble() >= chance) continue;
+                tileTilled[tx, ty] = 0;
+                any = true;
+            }
+        }
+        return any;
+    }
+
+    /// <summary>
+    /// En cada casilla con más plantas (ya caídas) de las que caben, cada una de las que sobran (al azar entre las de la
+    /// casilla) se marchita con probabilidad <paramref name="chance"/> (1 = todas).
+    /// </summary>
+    void WitherExcessPlants(double chance)
+    {
+        var plants = witherBuffer;
+        plants.Clear();
+        foreach (var c in creatures)
+            if (c.IsPlant && c.Landed && !c.Dead) plants.Add(c);
+        for (int i = plants.Count - 1; i > 0; i--)
+        {
+            int j = seasonRng!.Below(i + 1);
+            (plants[i], plants[j]) = (plants[j], plants[i]);
+        }
+        var kept = keptPerTile ??= new int[Map.Size, Map.Size];
+        Array.Clear(kept);
+        foreach (var c in plants)
+        {
+            if (kept[c.TileX, c.TileY] < PlantCapacity(c.TileX, c.TileY)) kept[c.TileX, c.TileY]++;
+            else if (chance >= 1 || seasonRng!.NextDouble() < chance) Kill(c, DeathCause.Withered);
+        }
+        plants.Clear();
+    }
 
     /// <summary>Ruinas de madrigueras de una especie que todavía impiden cavar cerca.</summary>
     public IReadOnlyList<Ruin> RuinsOf(int species) => ruins[species] ?? (IReadOnlyList<Ruin>)[];
@@ -528,6 +675,11 @@ public sealed class Simulation
             for (int i = list.Count - 1; i >= 0; i--)
             {
                 var b = list[i];
+                if (Tick >= b.ColorUntilTick)
+                {
+                    b.Color = null; // se le acabó el color (colorLockDays): queda abierta
+                    b.ColorUntilTick = long.MaxValue;
+                }
                 if (Tick >= b.CollapseTick)
                 {
                     CollapseBurrow(list, i, aged: true);
@@ -584,6 +736,38 @@ public sealed class Simulation
             if (arrivalTick[sp.Index] == 0) SpawnPopulation(sp);
     }
 
+    /// <summary>¿Está el suelo en (x, y) bajo el nivel del agua (sin olas)?</summary>
+    public bool UnderWater(double x, double y) => Map.GroundLevel(x, y) <= Map.WaterLevelPx;
+
+    /// <summary>
+    /// (x, y) si es tierra; si no, otro punto al azar en tierra. Usa su propio generador para que el resto de la población
+    /// inicial parta igual que sin plant.drownInWater.
+    /// </summary>
+    (double X, double Y) OnLand(double x, double y)
+    {
+        landRng ??= new Rng(Seed ^ 0x7469657272616C61UL); // "tierrala"
+        for (int i = 0; i < 1000 && UnderWater(x, y); i++)
+            (x, y) = (landRng.Range(0, Map.Width), landRng.Range(0, Map.Width));
+        return (x, y);
+    }
+
+    /// <summary>
+    /// Con world.fertility: (x, y) si en su casilla cabe alguna planta (y es tierra, con <paramref name="land"/>); si no, otro
+    /// punto al azar que cumpla. Con el mismo generador aparte que <see cref="OnLand"/>.
+    /// </summary>
+    (double X, double Y) WherePlantsFit(double x, double y, bool land)
+    {
+        landRng ??= new Rng(Seed ^ 0x7469657272616C61UL); // "tierrala"
+        bool Fits(double px, double py)
+        {
+            var (tx, ty) = Map.TileOf(px, py);
+            return (!land || !UnderWater(px, py)) && PlantCapacity(tx, ty) > 0;
+        }
+        for (int i = 0; i < 1000 && !Fits(x, y); i++)
+            (x, y) = (landRng.Range(0, Map.Width), landRng.Range(0, Map.Width));
+        return (x, y);
+    }
+
     /// <summary>Los initialCount individuos de una especie, repartidos al azar (al comienzo o al llegar, con arrivalDay).</summary>
     void SpawnPopulation(SpeciesDef sp)
     {
@@ -591,9 +775,14 @@ public sealed class Simulation
         for (int i = 0; i < sp.Config.InitialCount; i++)
         {
             double x = rng.Range(0, Map.Width), y = rng.Range(0, Map.Width), angle = rng.Angle();
+            if (sp.IsPlant && soil != null) (x, y) = WherePlantsFit(x, y, sp.Plant.DrownInWater);
+            else if (sp.IsPlant && sp.Plant.DrownInWater) (x, y) = OnLand(x, y);
             var genes = new Vec2[Genes.Count];
             for (int g = 0; g < Genes.Count; g++)
-                genes[g] = Genes[g].Space.Mutate(sp.InitialGenes[g], rng, jitter.MaxStep, jitter.Exponent);
+            {
+                var j = sp.Config.InitialJitterByGene.GetValueOrDefault(Genes[g].Name, jitter);
+                genes[g] = Genes[g].Space.Mutate(sp.InitialGenes[g], rng, j.MaxStep, j.Exponent);
+            }
 
             var c = CreateCreature(sp, x, y, angle, genes, generation: 0, parentA: null, parentB: null);
             if (sp.Config.Diploid != null) InitialAlleles(sp, c);
@@ -605,7 +794,8 @@ public sealed class Simulation
             }
             else
             {
-                c.Needs[Need.Food] = rng.Range(0.3333, 0.6666);
+                double food = rng.Range(0.3333, 0.6666); // se sortea igual, para que el resto de la población parta igual
+                c.Needs[Need.Food] = sp.Config.InitialFood ?? food;
                 c.Needs[Need.Water] = rng.Range(0.3333, 0.6666);
             }
             Add(c);
@@ -652,7 +842,7 @@ public sealed class Simulation
 
     /// <summary>
     /// Población inicial: el primer alelo es el gen que se sorteó como siempre; el segundo, otro sorteo alrededor
-    /// del valor inicial. Dominancias al azar.
+    /// del valor inicial (con la misma variación inicial de ese gen). Dominancias al azar.
     /// </summary>
     void InitialAlleles(SpeciesDef sp, Creature c)
     {
@@ -660,7 +850,8 @@ public sealed class Simulation
         var alleles = new Allele[2 * Genes.Count];
         for (int g = 0; g < Genes.Count; g++)
         {
-            var second = Genes[g].Space.Mutate(sp.InitialGenes[g], geneticsRng, jitter.MaxStep, jitter.Exponent);
+            var j = sp.Config.InitialJitterByGene.GetValueOrDefault(Genes[g].Name, jitter);
+            var second = Genes[g].Space.Mutate(sp.InitialGenes[g], geneticsRng, j.MaxStep, j.Exponent);
             alleles[2 * g] = new Allele(c.Genes[g], geneticsRng.NextDouble());
             alleles[2 * g + 1] = new Allele(second, geneticsRng.NextDouble());
             c.Genes[g] = Allele.Express(Genes[g].Space, alleles[2 * g], alleles[2 * g + 1]);
@@ -703,13 +894,17 @@ public sealed class Simulation
             p => p != mother && p.PlantSize >= cfg.MinDonorSize);
     }
 
+    /// <summary>Lo que un ser pasa a sus crías en el gen g: su gen, o con epigenética no heredable, el gen sin correr.</summary>
+    static Vec2 HeritableGene(Creature c, int g) =>
+        g == c.Def.EpigeneticGeneIndex && c.EpigeneticBase is { } inherited ? inherited : c.Genes[g];
+
     Vec2[] InheritGenes(SpeciesDef sp, Creature parent, Creature? other)
     {
         var result = new Vec2[Genes.Count];
         for (int g = 0; g < Genes.Count; g++)
         {
             var space = Genes[g].Space;
-            Vec2 start = other == null ? parent.Genes[g] : space.Blend(parent.Genes[g], other.Genes[g]);
+            Vec2 start = other == null ? HeritableGene(parent, g) : space.Blend(HeritableGene(parent, g), HeritableGene(other, g));
             var m = sp.Mutation[g];
             result[g] = m == null ? start : space.Mutate(start, rng, m.MaxStep, m.Exponent);
         }
@@ -759,11 +954,28 @@ public sealed class Simulation
     /// <summary>
     /// La planta se reproduce. Sin gen de dispersión suelta una semilla normal. Con él, sortea el modo
     /// (fruto, viento, abrojo) con los pesos de su gen; un modo apagado en la configuración da una semilla normal.
+    /// Con specializeAt no sortea: en la zona básica suelta una semilla normal y fuera usa el modo de su esquina.
     /// </summary>
     void Reproduce(Creature plant)
     {
         var d = plant.Def.Plant.Dispersal;
-        if (d != null)
+        if (d is { SpecializeAt: not null })
+        {
+            var (mode, strength) = DispersalMode(plant);
+            switch (mode)
+            {
+                case 0 when d.Fruit != null:
+                    AddFruit(plant, d.Fruit);
+                    return;
+                case 1 when d.Wind != null:
+                    SpawnSeed(plant, plant.X, plant.Y, SeedOrigin.Wind, 1 + (d.Wind.MaxRangeFactor - 1) * Math.Pow(strength, d.Exponent));
+                    return;
+                case 2 when d.Burr != null:
+                    AddBurr(plant, d.Burr);
+                    return;
+            }
+        }
+        else if (d != null)
         {
             var w = DispersalWeights(plant);
             double r = rng.NextDouble();
@@ -815,9 +1027,68 @@ public sealed class Simulation
         int s = plant.Species;
         plant.Fruits--;
         Stats.Dispersal[s, (int)DispersalCounter.FruitsEaten]++;
+        SwallowSeeds(eater, plant, f, d);
+    }
 
-        int seeds = SeedCount(f.MaxSeeds, DispersalWeights(plant)[0], d);
-        double survival = Diet(eater);
+    /// <summary>
+    /// Se comen entera una planta con frutos colgando (fruit.onPlantEaten): se pierden, caen ahí como semillas normales
+    /// (uno por fruto) o el animal se los traga y sus semillas pasan por su estómago.
+    /// </summary>
+    void FruitsOfEatenPlant(Creature eater, Creature plant)
+    {
+        var d = plant.Def.Plant.Dispersal!;
+        int s = plant.Species;
+        switch (d.Fruit?.OnPlantEaten ?? FruitsOnEatenPlant.Lost)
+        {
+            case FruitsOnEatenPlant.Swallowed:
+                for (; plant.Fruits > 0; plant.Fruits--)
+                {
+                    Stats.Dispersal[s, (int)DispersalCounter.FruitsEaten]++;
+                    SwallowSeeds(eater, plant, d.Fruit!, d);
+                }
+                break;
+            case FruitsOnEatenPlant.Fall:
+                for (; plant.Fruits > 0; plant.Fruits--)
+                {
+                    Stats.Dispersal[s, (int)DispersalCounter.FruitsFallen]++;
+                    SpawnSeed(plant, plant.X, plant.Y, SeedOrigin.Parent);
+                }
+                break;
+            default:
+                Stats.Dispersal[s, (int)DispersalCounter.FruitsLostWithPlant] += plant.Fruits;
+                plant.Fruits = 0;
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Supervivencia base de las semillas de una planta en un estómago (sin contar la dieta del animal):
+    /// fruit.minSeedSurvival + fruit.seedToughness × intensidad del fruto de la planta, hasta 1.
+    /// </summary>
+    public double SeedToughness(Creature plant)
+    {
+        var d = plant.Def.Plant.Dispersal!;
+        var f = d.Fruit!;
+        double tough = f.SeedToughness > 0 ? f.SeedToughness * Math.Pow(ModeStrength(plant, 0), d.Exponent) : 0;
+        return Math.Min(1, f.MinSeedSurvival + tough);
+    }
+
+    /// <summary>Probabilidad de que una semilla de <paramref name="plant"/> sobreviva al estómago de <paramref name="eater"/>.</summary>
+    public double SeedSurvival(Creature eater, Creature plant)
+    {
+        double baseline = SeedToughness(plant);
+        return baseline + (1 - baseline) * Diet(eater);
+    }
+
+    /// <summary>
+    /// Las semillas de un fruto pasan por el estómago de <paramref name="eater"/>: cada una sobrevive con
+    /// <see cref="SeedSurvival"/>; las que sobreviven salen juntas transitDays después.
+    /// </summary>
+    void SwallowSeeds(Creature eater, Creature plant, FruitConfig f, DispersalConfig d)
+    {
+        int s = plant.Species;
+        int seeds = SeedCount(f.MaxSeeds, ModeStrength(plant, 0), d);
+        double survival = SeedSurvival(eater, plant);
         int passed = 0;
         for (int i = 0; i < seeds; i++)
             if (rng.NextDouble() < survival) passed++;
@@ -855,7 +1126,7 @@ public sealed class Simulation
                     p.Burrs--;
                     activeBurrs--;
                     Stats.Dispersal[p.Species, (int)DispersalCounter.BurrsAttached]++;
-                    int seeds = SeedCount(d.Burr!.MaxSeeds, DispersalWeights(p)[2], d);
+                    int seeds = SeedCount(d.Burr!.MaxSeeds, ModeStrength(p, 2), d);
                     (c.CarriedBurrs ??= []).Add(new SeedPacket(p, seeds, Tick + DropTicks(d.Burr)));
                     return;
                 }
@@ -897,6 +1168,67 @@ public sealed class Simulation
     public double[] DispersalWeights(Creature plant) =>
         ((PolygonSpace)Genes[plant.Def.DispersalGeneIndex].Space).VertexWeights(plant.Genes[plant.Def.DispersalGeneIndex]);
 
+    /// <summary>
+    /// Con dispersal.specializeAt: el modo de la planta (-1 = semilla básica; 0 fruto, 1 viento, 2 abrojo) y su intensidad,
+    /// de 0 en el borde de la zona básica a 1 en la esquina (sin elevar a exponent).
+    /// </summary>
+    public (int Mode, double Strength) DispersalMode(Creature plant)
+    {
+        double at = plant.Def.Plant.Dispersal!.SpecializeAt!.Value;
+        Span<double> w = stackalloc double[3];
+        ((PolygonSpace)Genes[plant.Def.DispersalGeneIndex].Space).VertexWeights(plant.Genes[plant.Def.DispersalGeneIndex], w);
+        int k = w[0] >= w[1] && w[0] >= w[2] ? 0 : w[1] >= w[2] ? 1 : 2;
+        return w[k] <= at ? (-1, 0) : (k, (w[k] - at) / (1 - at));
+    }
+
+    /// <summary>
+    /// En qué zona del gen de dispersión está la planta: -1 sin especialización, o la esquina en que se especializó
+    /// (0 fruto, 1 viento, 2 abrojo). Con specializeAt es su modo (<see cref="DispersalMode"/>). Sin ella (cada semilla sortea
+    /// su modo con los pesos) es solo una forma de mirar: sin especialización dentro de un círculo al centro, el más grande
+    /// donde ningún modo pasa de la mitad (<see cref="UnspecializedRadius"/>); fuera, la esquina que más pesa.
+    /// </summary>
+    public int DispersalZone(Creature plant)
+    {
+        if (plant.Def.Plant.Dispersal!.SpecializeAt != null) return DispersalMode(plant).Mode;
+        var space = (PolygonSpace)Genes[plant.Def.DispersalGeneIndex].Space;
+        var g = plant.Genes[plant.Def.DispersalGeneIndex];
+        if ((g - TriangleCenter(space)).Length < UnspecializedRadius(space)) return -1;
+        Span<double> w = stackalloc double[3];
+        space.VertexWeights(g, w);
+        return w[0] >= w[1] && w[0] >= w[2] ? 0 : w[1] >= w[2] ? 1 : 2;
+    }
+
+    /// <summary>
+    /// Qué tan especializada está una planta en dispersión, de 0 (sin especializar) a 1 (en una esquina). Con specializeAt,
+    /// la intensidad de su modo (0 en la zona básica); sin ella, (peso de la esquina que más pesa − 1/3) / (2/3).
+    /// </summary>
+    public double Specialization(Creature plant)
+    {
+        if (plant.Def.Plant.Dispersal!.SpecializeAt != null) return DispersalMode(plant).Strength;
+        Span<double> w = stackalloc double[3];
+        ((PolygonSpace)Genes[plant.Def.DispersalGeneIndex].Space).VertexWeights(plant.Genes[plant.Def.DispersalGeneIndex], w);
+        return Math.Max(0, (Math.Max(w[0], Math.Max(w[1], w[2])) - 1.0 / 3) * 1.5);
+    }
+
+    /// <summary>Centro de un gen de 3 esquinas (donde las tres pesan 1/3).</summary>
+    public static Vec2 TriangleCenter(PolygonSpace triangle) =>
+        (triangle.Vertices[0] + triangle.Vertices[1] + triangle.Vertices[2]) * (1.0 / 3);
+
+    /// <summary>
+    /// Radio del círculo sin especialización de <see cref="DispersalZone"/>: el inscrito en el triángulo que une los puntos
+    /// medios de los lados (donde ningún peso pasa de 0,5), o sea la mitad de la distancia del centro a un lado.
+    /// </summary>
+    public static double UnspecializedRadius(PolygonSpace triangle) =>
+        ((triangle.Vertices[0] + triangle.Vertices[1]) * 0.5 - TriangleCenter(triangle)).Length / 2;
+
+    /// <summary>Cuánto pesa un modo en la planta: su peso en el gen o, con specializeAt, su intensidad (0 si no es su modo).</summary>
+    double ModeStrength(Creature plant, int mode)
+    {
+        if (plant.Def.Plant.Dispersal!.SpecializeAt == null) return DispersalWeights(plant)[mode];
+        var (m, strength) = DispersalMode(plant);
+        return m == mode ? strength : 0;
+    }
+
     /// <summary>Semillas de un fruto o abrojo: de 1 (peso 0) a maxSeeds (peso 1), redondeando al azar.</summary>
     int SeedCount(int maxSeeds, double weight, DispersalConfig d)
     {
@@ -911,7 +1243,11 @@ public sealed class Simulation
         var genes = sp.Config.Diploid != null
             ? InheritAlleles(sp, a, b, out alleles)
             : InheritGenes(sp, a, sp.Config.Inheritance == Inheritance.Blend ? b : null);
+        Vec2? epigeneticBase = sp.EpigeneticGeneIndex >= 0
+            ? MealImprint(sp, genes, a, sp.Config.Diploid != null || sp.Config.Inheritance == Inheritance.Blend ? b : null)
+            : null;
         var baby = CreateCreature(sp, a.X, a.Y, a.Angle, genes, a.Generation + 1, a, b);
+        baby.EpigeneticBase = epigeneticBase;
         baby.Alleles = alleles;
         baby.Z = Map.GroundLevel(baby.X, baby.Y) + SpawnHeightAboveGround;
         Burst(baby, rng.Angle());
@@ -921,6 +1257,29 @@ public sealed class Simulation
         Stats.Births[sp.Index]++;
         Raise(SimEventType.Born, baby, a);
         return baby;
+    }
+
+    /// <summary>
+    /// Epigenética: corre el gen epigenético de la cría <c>strength</c> del camino hacia lo último que comió la madre, o
+    /// hacia el promedio de lo que comieron los dos padres si hereda de ambos. Si ninguno ha comido, no cambia.
+    /// Devuelve el gen sin correr si el corrimiento no se hereda (lo que la cría pasará a las suyas), o null.
+    /// </summary>
+    Vec2? MealImprint(SpeciesDef sp, Vec2[] genes, Creature mother, Creature? father)
+    {
+        int g = sp.EpigeneticGeneIndex;
+        var space = Genes[g].Space;
+        var cfg = sp.Config.Epigenetics!;
+        Vec2? meal = (mother.LastMealGene, father?.LastMealGene) switch
+        {
+            ({ } m, { } f) => space.Blend(m, f),
+            ({ } m, null) => m,
+            (null, { } f) => f,
+            _ => null,
+        };
+        if (meal is not { } target) return null;
+        var inherited = genes[g];
+        genes[g] = space.Project(inherited + (target - inherited) * cfg.Strength);
+        return cfg.Heritable || sp.Config.Diploid != null ? null : inherited;
     }
 
     /// <summary>Salto al nacer (o rebote de una semilla) en la dirección dada.</summary>
@@ -977,7 +1336,8 @@ public sealed class Simulation
         // Con demasiados rivales cerca (territorio), tampoco busca pareja.
         if (IsBucketTick(c) && c.Def.Config.Territory is { MaxRivalsToBreed: int maxRivals } t)
             c.TooCrowdedToBreed = CountNearby(c, t.RadiusTiles * Map.TileSize) > maxRivals;
-        int skip = (IsDigesting(c) || IsHuntCooldown(c) ? 1 << Need.Food : 0) | (c.TooCrowdedToBreed ? 1 << Need.Mate : 0);
+        int skip = (IsDigesting(c) || IsHuntCooldown(c) ? 1 << Need.Food : 0) |
+                   (c.TooCrowdedToBreed || !FedEnoughToBreed(c) ? 1 << Need.Mate : 0);
         int next = ArgMin(c.Needs, skip);
         if (next != Need.Safety)
         {
@@ -1137,28 +1497,45 @@ public sealed class Simulation
         return result;
     }
 
-    /// <summary>¿Lo dejan entrar por su color? Sí si la madriguera está vacía o no tiene regla de color.</summary>
+    /// <summary>
+    /// ¿Lo dejan entrar por su color? Sí si la madriguera no tiene color (vacía, o se le acabó con colorLockDays) o no
+    /// tiene regla de color.
+    /// </summary>
     bool ColorAdmitted(Creature c, Burrow b, BurrowConfig cfg)
     {
         int g = c.Def.BurrowColorGeneIndex;
-        return g < 0 || b.Color is not { } color || Genes[g].Space.Distance(color, c.Genes[g]) <= cfg.MaxColorDistance!.Value;
+        return g < 0 || ActiveColor(b) is not { } color || Genes[g].Space.Distance(color, c.Genes[g]) <= cfg.MaxColorDistance!.Value;
     }
+
+    /// <summary>El color que fija la madriguera ahora; null si no tiene o ya se le acabó (colorLockDays).</summary>
+    Vec2? ActiveColor(Burrow b) => Tick < b.ColorUntilTick ? b.Color : null;
 
     /// <summary>¿Dejaría entrar a <paramref name="c"/> esta madriguera ahora (por su color)? Para visores y pruebas.</summary>
     public bool BurrowAdmits(Burrow b, Creature c) => ColorAdmitted(c, b, c.Def.Config.Burrows!);
 
-    static void Claim(Creature c, Burrow b)
+    void Claim(Creature c, Burrow b)
     {
         int g = c.Def.BurrowColorGeneIndex;
-        if (g >= 0 && b.Claims == 0) b.Color = c.Genes[g]; // el primero le fija el color
+        if (g >= 0 && ActiveColor(b) == null)
+        {
+            // El primero (o el primero después de que se le acabó el color) le fija el suyo.
+            b.Color = c.Genes[g];
+            b.ColorUntilTick = c.Def.Config.Burrows!.ColorLockDays is double days
+                ? Tick + (long)Math.Round(days * Config.World.TicksPerDay)
+                : long.MaxValue;
+        }
         b.Claims++;
         c.Burrow = b;
     }
 
+    /// <summary>
+    /// Suelta su madriguera. Si queda vacía pierde el color, salvo con colorLockDays: entonces el color es una posesión
+    /// que dura su plazo aunque la madriguera se vacíe un rato (si no, pestañea cada vez que el último sale y vuelve).
+    /// </summary>
     static void LeaveBurrow(Creature c)
     {
         var b = c.Burrow!;
-        if (--b.Claims == 0) b.Color = null;
+        if (--b.Claims == 0 && c.Def.Config.Burrows!.ColorLockDays == null) b.Color = null;
         c.Burrow = null;
     }
 
@@ -1387,11 +1764,20 @@ public sealed class Simulation
         var m = Config.Movement;
         if (c.IsPlant)
         {
-            GrowPlant(c);
+            int every = Config.World.PlantUpdateEvery;
+            if (c.Landed && every > 1)
+            {
+                // Modo rápido: una vez cada `every` ticks, en su turno, con `every` ticks de crecimiento.
+                if ((Tick + c.Id) % every != 0) return;
+                GrowPlant(c, every);
+                SeedlingRisk(c, every);
+                return;
+            }
+            GrowPlant(c, 1);
             // Una planta ya plantada no se mueve: su física no cambiaría nada.
             if (c.Landed)
             {
-                SeedlingRisk(c);
+                SeedlingRisk(c, 1);
                 return;
             }
         }
@@ -1427,6 +1813,11 @@ public sealed class Simulation
                     c.Vx = 0;
                     c.Vy = 0;
                     c.Landed = true;
+                    if (c.Def.Plant.DrownInWater && UnderWater(c.X, c.Y))
+                    {
+                        Kill(c, DeathCause.Drowned);
+                        return;
+                    }
                     if (plantsPerTile[c.TileX, c.TileY] > PlantCapacity(c.TileX, c.TileY))
                     {
                         Kill(c, DeathCause.Crowded);
@@ -1449,12 +1840,14 @@ public sealed class Simulation
         if (c.CarriedBurrs != null) DropBurrSeeds(c);
     }
 
-    void GrowPlant(Creature c)
+    /// <summary>Crece lo de <paramref name="ticks"/> ticks (más de 1 solo con world.plantUpdateEvery).</summary>
+    void GrowPlant(Creature c, int ticks)
     {
         if (!c.Landed && !OnGround(c)) return;
         var p = c.Def.Plant;
         double growth = p.BaseGrowth + HeightFactor(c) * p.CrowdingFactor * daylight;
-        c.PlantSize += growth * rng.Range(p.GrowthNoiseMin, p.GrowthNoiseMax) * p.GrowthRate;
+        double step = growth * rng.Range(p.GrowthNoiseMin, p.GrowthNoiseMax) * p.GrowthRate;
+        c.PlantSize += ticks == 1 ? step : step * ticks;
         if (c.PlantSize >= p.SeedAtSize)
         {
             c.PlantSize -= p.SizeLossOnSeed;
@@ -1467,12 +1860,16 @@ public sealed class Simulation
     /// <summary>Qué tan bien crece una planta a su altura: 1 = altura ideal, plant.minHeightFactor = lo peor.</summary>
     public double HeightFactor(Creature c)
     {
+        // Una planta plantada no se mueve más: se calcula una vez (con una potencia, en cada tick costaba).
+        if (c.Landed && !double.IsNaN(c.HeightFactorCache)) return c.HeightFactorCache;
         // Una planta plantada está exactamente a nivel del suelo (Z = suelo), así que Z sirve de altura.
         var p = c.Def.Plant;
         double height = c.Z / Map.TileSize / Config.World.ElevationFactor;
         double offBy = Math.Abs(height - p.IdealHeight);
-        return p.MinHeightFactor + (1 - p.MinHeightFactor) *
+        double factor = p.MinHeightFactor + (1 - p.MinHeightFactor) *
             Math.Pow(MathUtil.Clamp(1 - offBy / p.HeightTolerance, 0, 1), p.HeightExponent);
+        if (c.Landed) c.HeightFactorCache = factor;
+        return factor;
     }
 
     /// <summary>Riesgo de morir como brote, por día. 0 si no es brote.</summary>
@@ -1484,11 +1881,15 @@ public sealed class Simulation
         return s.RiskPerDay + s.ShadeRiskPerDay * others + s.TerrainRiskPerDay * (1 - HeightFactor(c));
     }
 
-    void SeedlingRisk(Creature c)
+    /// <summary>Riesgo de morir como brote durante <paramref name="ticks"/> ticks (más de 1 solo con world.plantUpdateEvery).</summary>
+    void SeedlingRisk(Creature c, int ticks)
     {
         if (c.Def.Plant.Seedling == null) return; // apagado: sin costo y sin gastar números al azar
         double risk = SeedlingRiskPerDay(c);
-        if (risk > 0 && rng.NextDouble() < risk / Config.World.TicksPerDay) Kill(c, DeathCause.Seedling);
+        if (risk <= 0) return;
+        double perTick = risk / Config.World.TicksPerDay;
+        double chance = ticks == 1 ? perTick : 1 - Math.Pow(1 - Math.Min(1, perTick), ticks);
+        if (rng.NextDouble() < chance) Kill(c, DeathCause.Seedling);
     }
 
     void UpdatePlantTile(Creature c)
@@ -1517,10 +1918,15 @@ public sealed class Simulation
         if (Distance3(c, prey) >= Config.Movement.CollisionDistancePx) return;
         if (meal == MealKind.Whole && c.Def.Config.Territory is { Interference: > 0 } territory && HuntFails(c, territory)) return;
 
-        if (meal == MealKind.Whole) Kill(prey, DeathCause.Eaten, c);
+        if (meal == MealKind.Whole)
+        {
+            if (prey.Fruits > 0) FruitsOfEatenPlant(c, prey);
+            Kill(prey, DeathCause.Eaten, c);
+        }
         else EatFruit(c, prey);
         c.Needs[Need.Food] = Math.Min(1, c.Needs[Need.Food] + calories);
         c.LastMealTick = Tick;
+        if (c.Def.EpigeneticGeneIndex >= 0) c.LastMealGene = prey.Genes[c.Def.EpigeneticGeneIndex];
         c.Meals++;
         double digest = c.Def.Config.DigestDays;
         if (digest > 0) c.DigestUntil = Tick + (long)Math.Round(digest * calories * Config.World.TicksPerDay);
@@ -1558,7 +1964,7 @@ public sealed class Simulation
         return count;
     }
 
-    int CountIn(List<Creature> cell, Creature self, double radius)
+    int CountIn(ReadOnlySpan<Creature> cell, Creature self, double radius)
     {
         int n = 0;
         foreach (var o in cell)
@@ -1574,12 +1980,16 @@ public sealed class Simulation
         Raise(SimEventType.Drank, c);
     }
 
+    /// <summary>¿Tiene la comida que pide su especie para criar (breedMinFood)?</summary>
+    public static bool FedEnoughToBreed(Creature c) => c.Needs[Need.Food] >= c.Def.Config.BreedMinFood;
+
     void TryMate(Creature c)
     {
         if (c.TopNeed != Need.Mate || c.TargetKind != TargetKind.Creature) return;
         var partner = c.TargetCreature!;
         if (partner.Dead || partner == c || partner.Species != c.Species) return;
         if (c.TooCrowdedToBreed || partner.TooCrowdedToBreed) return; // territorio: con demasiados rivales cerca no se cría
+        if (!FedEnoughToBreed(c) || !FedEnoughToBreed(partner)) return; // breedMinFood: con hambre no se cría
         if (Distance3(c, partner) >= Config.Movement.CollisionDistancePx) return;
 
         // Tener una cría cansa: cada padre pierde 1/3 de su comida, y la cría recibe 1/3 de la suma.

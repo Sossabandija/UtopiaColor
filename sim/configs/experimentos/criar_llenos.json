@@ -1,0 +1,38 @@
+// Arranque de los carnívoros, otra vez. Base: arranque_comidos.json (el ecosistema, 14/16). Las 2 perdidas caen en los
+// días 1-2: los 6 carnívoros, que parten llenos, crían enseguida (llegan a 9-12 hacia el día 0,6). Cada cría le quita a
+// cada padre 1/3 de su comida, las crías se mueren de hambre y los padres quedan débiles; caen a 2 y se extinguen.
+// No es solo el arranque: en una corrida que coexiste nacen ~15.700 carnívoros en 100 días y ~15.700 mueren de hambre,
+// casi todos crías de 0,03-0,45 días.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/criar_llenos.json
+//
+// Variantes:
+//   criar_llenos    los carnívoros solo crían con comida 0,7 o más (breedMinFood): con hambre no buscan pareja ni
+//                   aceptan a quien los busca. Las crías nacen con al menos ~0,47.
+//   mas_carnivoros  12 carnívoros al inicio en vez de 6 (sin comida inicial completa, en experimentos/arranque.json
+//                   empeoraba: 6/16).
+//
+// Resultado (2026-11-25, 16 semillas × 100 días; coexisten, y cuándo cayeron las perdidas):
+//   base                          14/16   2 en el arranque (días 1,8 y 2,1)
+//   criar_llenos                   9/16   2 en el arranque, 3 sin carnívoros después (días 16-86) y 2 sin plantas (días 35 y 60)
+//   mas_carnivoros                11/16   3 en el arranque y 2 después
+//   criar_llenos+mas_carnivoros   10/16   1 en el arranque y 5 después
+// criar_llenos baja el recambio 5 veces (nacen y mueren de hambre ~35 carnívoros por día en vez de ~160), pero empeora:
+// los carnívoros reaccionan más lento cuando hay muchas presas (población media 63 en vez de 80), los herbívoros
+// suben (724 en vez de 541) y en 2 semillas se comen todas las plantas. El arranque no mejora. Ese recambio alto, con
+// crías que mueren, es lo que permite a los carnívoros seguir rápido a sus presas. No queda en el ecosistema.
+{
+  "base": "../arranque_comidos.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "criar_llenos": {
+      "species": [ { "name": "carnivoro", "breedMinFood": 0.7 } ]
+    },
+    "mas_carnivoros": {
+      "species": [ { "name": "carnivoro", "initialCount": 12 } ]
+    }
+  }
+}

@@ -1,0 +1,37 @@
+// Ya no está en el ecosistema (2026-11-25): se volvió a los valores de antes y quedaron solo el color por 3 días y la
+// epigenética (madrigueras_color.json). Queda como base de experimentos/refugio_ventana.json y veda.json.
+// colores_blanco.json + los ajustes pedidos el 2026-11-25:
+// - Madrigueras más separadas, de un solo color por 3 días, que se caen y se reponen más rápido: a 6 casillas o más una
+//   de otra (con 3 llegaban a ~60); el primero que entra le fija su color por 3 días y solo entran herbívoros a 0,3 o
+//   menos de él; pasado ese tiempo queda abierta (nadie sale) y el próximo que entra le fija el suyo (si queda vacía
+//   antes, también pierde el color). Vida media de 10 días (antes 30) y ruinas de 5 días (antes 15).
+// - Mutación un 25% más amplia en todos los genes (maxStep × 1,25; los exponentes no cambian).
+// - Epigenética: la cría de herbívoros y carnívoros nace con el color corrido un 5% hacia el de lo último que comió su
+//   madre, y el corrimiento se hereda (heritable).
+// En experimentos/ajustes.json (parcial), con las madrigueras a 9 casillas y color hasta quedar vacías, los carnívoros
+// se comían a casi todos los herbívoros y caían entre los días 5 y 25. Con 6 casillas y color por 1 día pasó lo mismo
+// (experimentos/refugio_ventana.json, parcial: 3 coexisten y 10 perdidas; con 3 casillas, 4 y 2). Coexistencia con
+// color por 3 días: experimentos/veda.json.
+{
+  "extends": "colores_blanco.json",
+  "species": [
+    {
+      "name": "planta",
+      "mutation": { "color": { "maxStep": 0.36069 }, "dispersion": { "maxStep": 0.1875 } }
+    },
+    {
+      "name": "herbivoro",
+      "burrows": {
+        "minSpacingTiles": 6, "maxColorDistance": 0.3, "colorLockDays": 3,
+        "collapse": { "halfLifeDays": 10, "ruinDays": 5 }
+      },
+      "mutation": { "color": { "maxStep": 0.16599 }, "etapa": { "maxStep": 0.0625 }, "dieta": { "maxStep": 0.1875 } },
+      "epigenetics": { "gene": "color", "strength": 0.05, "heritable": true }
+    },
+    {
+      "name": "carnivoro",
+      "mutation": { "color": { "maxStep": 0.16599 }, "etapa": { "maxStep": 0.1875 } },
+      "epigenetics": { "gene": "color", "strength": 0.05, "heritable": true }
+    }
+  ]
+}

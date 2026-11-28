@@ -1,0 +1,41 @@
+// ¿Cómo salen antes las plantas de la zona básica? Base: zona_basica.json (zona 0,5, coexisten 3/16; sin zona, 14/16).
+// Con la zona, el día 25 el 82-99% de las plantas sigue con semilla básica: no hay frutos y los herbívoros pasan hambre.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/salir_de_la_zona.json
+//
+// Variantes:
+//   zona_chica  specializeAt 0,4: la zona básica es un triángulo central más chico (a 0,1 del centro en vez de 0,25),
+//               así que la variación inicial ya deja algunas plantas fuera.
+//   variedad    las plantas iniciales parten con el gen de dispersión repartido hasta 0,6 del centro (no 0,1): cerca de
+//               la mitad parte especializada, un tercio de ellas en fruto.
+//   semillas    las semillas resisten más el estómago: un folívoro deja pasar el 25% (minSeedSurvival 0,25), y si
+//               se come la planta entera también se traga sus frutos (onPlantEaten: swallowed). Así especializarse en fruto
+//               conviene aunque todavía no haya frugívoros.
+//
+// Resultado (2026-11-24, 16 semillas × 100 días; sin zona básica el ecosistema da 14/16):
+//   base (zona 0,5)               3/16    zona_chica+variedad           10/16
+//   zona_chica                    7/16    zona_chica+semillas            9/16
+//   variedad                      3/16    variedad+semillas              6/16
+//   semillas                      4/16    las tres                      10/16
+// Casi todas las perdidas son carnívoros entre los días 10 y 30. La zona chica es lo que más ayuda (56% contra 25%):
+// el día 10 el 75% de las plantas sigue básica (con 0,5, el 99%). Con zona chica + variedad, el 25%, y se comen
+// ~850 frutos por día (con 0,5, ~20). Aun así queda por debajo de no tener zona: la especialización en fruto es
+// rara (6-10% de las plantas el día 10), así que los herbívoros tienen menos frutos que con la mezcla del centro.
+{
+  "base": "../zona_basica.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "zona_chica": {
+      "species": [ { "name": "planta", "plant": { "dispersal": { "specializeAt": 0.4 } } } ]
+    },
+    "variedad": {
+      "species": [ { "name": "planta", "initialJitterByGene": { "dispersion": { "maxStep": 0.6, "exponent": 1 } } } ]
+    },
+    "semillas": {
+      "species": [ { "name": "planta", "plant": { "dispersal": { "fruit": { "minSeedSurvival": 0.25, "onPlantEaten": "swallowed" } } } } ]
+    }
+  }
+}

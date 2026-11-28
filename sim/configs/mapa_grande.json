@@ -1,0 +1,14 @@
+// color_frutos.json (ecosistema3) en un mapa de 51 × 51 casillas en vez de 36 × 36 (el doble de área), con el doble de
+// población inicial y de madrigueras (iniciales y tope al cavar), para partir con la misma densidad (2026-11-28).
+// Sola no sirve: en experimentos/suelo.json ("grande") coexistió 1 de 16 (base 12/16). Los cerros no crecen con el mapa
+// (seasons.hillMinHeight es relativo al pico más alto, y un mapa más grande tiene picos más extremos: son el 9,9% de la
+// tierra contra 13,7%), así que el refugio de invierno crece ×1,45 con el doble de herbívoros. Con suelo.json, sí.
+{
+  "extends": "color_frutos.json",
+  "world": { "size": 51 },
+  "species": [
+    { "name": "planta", "initialCount": 154 },
+    { "name": "herbivoro", "initialCount": 52, "burrows": { "count": 60, "dig": { "maxCount": 600 } } },
+    { "name": "carnivoro", "initialCount": 12 }
+  ]
+}

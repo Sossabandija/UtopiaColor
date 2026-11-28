@@ -1,0 +1,10 @@
+// Ecosistema 2 (2026-11-28): el ecosistema de ecosistema.json (que queda como estaba) más estaciones. Capas nuevas:
+//   - estaciones.json: verano, otoño, invierno y primavera de 12 días, partiendo en verano. En otoño cabe 1 planta por
+//     casilla salvo en los cerros (2); en invierno, 1 en todas, y se pierde la tierra revuelta de ~2/3 de las casillas
+//     (de todas las que tenían +3). Las plantas que sobran se marchitan al empezar la estación.
+//
+// Coexistieron los 100 días 13 de 16 semillas (experimentos/estaciones.json, "estaciones"); sin estaciones, 15 de 16.
+// Cayeron los carnívoros el día 15 (otoño) y los días 73 y 80 (invierno, después de que se derrumbaran las plantas).
+{
+  "extends": "estaciones.json"
+}

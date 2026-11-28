@@ -41,6 +41,15 @@ static class Palette
     /// <summary>Ruina de una madriguera derrumbada (relleno, semitransparente) y tierra revuelta (casilla con lugar extra).</summary>
     public static readonly Color Ruin = new(0.55f, 0.42f, 0.28f, 0.55f);
     public static readonly Color Tilled = new(0.40f, 0.26f, 0.12f);
+    /// <summary>Malla de suelo (world.fertility), por <see cref="UtopiaSim.Soil"/>: estéril, cultivable, fértil. Para gráficos y leyenda.</summary>
+    public static readonly Color[] Soil = [new(0.70f, 0.70f, 0.72f), new(0.90f, 0.72f, 0.35f), new(0.35f, 0.82f, 0.30f)];
+
+    public static string SoilName(UtopiaSim.Soil s) => s switch
+    {
+        UtopiaSim.Soil.Fertile => "fértil",
+        UtopiaSim.Soil.Cultivable => "cultivable",
+        _ => "estéril",
+    };
 
     public static Color ForSpecies(int index) => SpeciesColors[index % SpeciesColors.Length];
 

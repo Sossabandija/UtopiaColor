@@ -41,6 +41,8 @@ public sealed class Creature
     public double PlantSize { get; internal set; }
     /// <summary>False mientras la semilla vuela.</summary>
     public bool Landed { get; internal set; }
+    /// <summary>Qué tan bien crece a su altura, una vez plantada (no se mueve más). NaN = todavía no se calcula.</summary>
+    internal double HeightFactorCache = double.NaN;
     /// <summary>Cómo llegó esta semilla a donde está (cayó de su madre, viento, estómago o abrojo).</summary>
     public SeedOrigin Origin { get; internal set; }
     /// <summary>Frutos colgando (endozoocoria).</summary>
@@ -82,6 +84,13 @@ public sealed class Creature
     public int Meals { get; internal set; }
     public int Drinks { get; internal set; }
     public long LastMealTick { get; internal set; } = long.MinValue;
+    /// <summary>Con epigenética: valor del gen epigenético en lo último que comió (null = aún no come).</summary>
+    public Vec2? LastMealGene { get; internal set; }
+    /// <summary>
+    /// Con epigenética no heredable: el gen epigenético tal como lo heredó, antes de correrlo hacia lo que comió su madre.
+    /// Es lo que pasa a sus crías. Null = no se corrió (el gen es el heredado).
+    /// </summary>
+    public Vec2? EpigeneticBase { get; internal set; }
     /// <summary>Con saciedad (digestDays): hasta este tick no busca comida.</summary>
     public long DigestUntil { get; internal set; } = long.MinValue;
     /// <summary>Con territorialidad: después de una caza fallida, hasta este tick no busca comida.</summary>

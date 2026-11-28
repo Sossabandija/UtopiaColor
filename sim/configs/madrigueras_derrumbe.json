@@ -1,0 +1,17 @@
+// madrigueras_cavadas.json + las madrigueras se caen con el tiempo, aunque estén ocupadas (2026-11-24).
+// Vida media de 30 días: la mitad se cae antes de un mes. Si hay herbívoros dentro, salen huyendo.
+// Cada derrumbe deja una ruina que impide cavar cerca durante 15 días, y tierra revuelta:
+// en su casilla cabe una planta más, hasta 3 más.
+// En experimentos/derrumbe.json ("derrumbe+tierra") coexistieron 10 de 16 semillas, contra 12 de 16 sin derrumbes.
+// La diferencia está en el arranque de los carnívoros (5 contra 4 caídas en los días 1-2) y en una caída el día 23.
+// Queda porque así deben funcionar las madrigueras. Hay ~60 madrigueras en vez de ~90 y ~8% más plantas.
+// Base de experimentos/hambre.json.
+{
+  "extends": "madrigueras_cavadas.json",
+  "species": [
+    {
+      "name": "herbivoro",
+      "burrows": { "collapse": { "halfLifeDays": 30, "ruinDays": 15, "tilledSlots": 1, "maxTilledSlots": 3 } }
+    }
+  ]
+}

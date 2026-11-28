@@ -22,7 +22,8 @@ public partial class InspectorView : Control
         {
             bool seedsWorld = s.Species.Any(sp => sp.IsPlant && sp.Plant.Dispersal != null);
             int lines = c.IsPlant
-                ? 3 + ShownGenes(s, c).Count() + (c.Def.Plant.Dispersal != null ? 1 : 0)
+                ? 3 + ShownGenes(s, c).Count() + (s.Config.World.Fertility != null ? 1 : 0) + (c.Def.Plant.Dispersal != null ? 1 : 0) + (c.Def.Plant.Dispersal?.SpecializeAt != null ? 1 : 0) + (HasToughSeeds(c) ? 1 : 0)
+                  + (SpecializationMatters(c) ? 1 : 0)
                 : 6 + ShownGenes(s, c).Count() + (c.Def.StageGeneIndex >= 0 ? 1 : 0) + (seedsWorld || c.Def.DietGeneIndex >= 0 ? 1 : 0);
             // Diploide: el alelo oculto de un gen de 3 o más esquinas va en su propia línea.
             if (c.Alleles != null) lines += ShownGenes(s, c).Count(g => g.Space is PolygonSpace { Sides: >= 3 });
@@ -61,6 +62,18 @@ public partial class InspectorView : Control
         double ticksPerDay = sim.Config.World.TicksPerDay;
         if (c.Dead) Line($"Murió: {DeathText(c.CauseOfDeath)}", Palette.Danger);
         else Line($"Edad {(sim.Tick - c.BirthTick) / ticksPerDay:0.00} días · generación {c.Generation} · hijos {c.Children}");
+        // Epigenética de una generación: cuánto nació corrido hacia lo que comió su madre (a sus crías no se lo pasa).
+        if (c.EpigeneticBase is { } inherited && c.Def.EpigeneticGeneIndex is >= 0 and var eg)
+        {
+            double shift = sim.Genes[eg].Space.Distance(inherited, c.Genes[eg]);
+            Line($"Epigenética: nació con su {sim.Genes[eg].Name} corrido {shift:0.000} hacia lo que comió su madre (no lo hereda)", Palette.TextDim);
+        }
+        // Veda (oldPrey de quien la caza): joven, solo se la caza con la ventana normal; vieja, también con la ancha.
+        var veda = sim.Species.FirstOrDefault(sp => sp.Config.OldPrey != null && sim.PreySpeciesOf(sp.Index).Contains(c.Species));
+        if (!c.Dead && veda?.Config.OldPrey is { } old)
+            Line(sim.AgeDays(c) < old.MinAgeDays
+                ? $"Joven: en veda para {veda.Name} hasta los {old.MinAgeDays:0.##} días"
+                : $"Fuera de veda: {veda.Name} puede cazarlo con su rango amplio", Palette.TextDim);
         Line(c.ParentA == null
             ? "Población inicial"
             : c.ParentB == null ? $"Madre: #{c.ParentA}" : $"Padres: #{c.ParentA} y #{c.ParentB}");
@@ -71,10 +84,33 @@ public partial class InspectorView : Control
             else if (!c.Dead && Simulation.IsSeedling(c))
                 Line($"Brote, tamaño {c.PlantSize:0.00}: riesgo de morir {sim.SeedlingRiskPerDay(c):0.0}/día hasta {c.Def.Plant.Seedling!.UntilSize:0.0#}");
             else Line($"Tamaño {c.PlantSize:0.00} (suelta semilla al llegar a 1)");
+            if (c.Landed && sim.Map.TileOf(c.X, c.Y) is var (tx, ty) && sim.SoilOf(tx, ty) is { } soil)
+                Line($"Suelo {Palette.SoilName(soil)} (da {sim.SoilPlants(soil)}): ahora caben {sim.PlantCapacity(tx, ty)} en su casilla", Palette.TextDim);
             if (c.Def.Plant.Dispersal != null)
             {
                 string origin = c.ParentA == null ? "" : $"Llegó {OriginText(c.Origin)} · ";
                 Line($"{origin}frutos {c.Fruits} · abrojos {c.Burrs}");
+                if (c.Def.Plant.Dispersal is { SpecializeAt: not null } dsp)
+                {
+                    // Con zona básica: qué modo usa y con cuánta intensidad (la que se aplica, elevada a exponent).
+                    var (mode, strength) = sim.DispersalMode(c);
+                    var names = sim.Genes[c.Def.DispersalGeneIndex].Config.VertexNames;
+                    Line(mode < 0
+                        ? "Dispersión: semilla básica (zona del centro)"
+                        : $"Dispersión: {names?[mode] ?? $"esquina {mode + 1}"}, intensidad {100 * Math.Pow(strength, dsp.Exponent):0}%");
+                }
+                if (HasToughSeeds(c))
+                    Line($"Sus semillas resisten un estómago: {100 * sim.SeedToughness(c):0}% + la dieta del que las come");
+                if (SpecializationMatters(c) && c.Def.Plant.Dispersal is { } def)
+                {
+                    // Cuánto le cuesta al que se la quiere comer: ventana de tamaño y distancia de color (entera y frutos).
+                    double spec = sim.Specialization(c);
+                    var parts = new List<string>();
+                    if (def.SpecializedDefense > 0) parts.Add($"ventana ×{1 - def.SpecializedDefense * spec:0.00}");
+                    if (def.SpecializedColorNarrowing > 0) parts.Add($"color cuenta ×{1 + def.SpecializedColorNarrowing * spec:0.00}");
+                    if (def.SpecializedFruitColorNarrowing > 0) parts.Add($"en frutos ×{1 + def.SpecializedFruitColorNarrowing * spec:0.00}");
+                    Line($"Especialización {spec:0.00}: {string.Join(" · ", parts)}");
+                }
             }
         }
         else
@@ -138,6 +174,8 @@ public partial class InspectorView : Control
         DeathCause.Dehydrated => "de sed",
         DeathCause.Crowded => "sin espacio (su casilla estaba llena)",
         DeathCause.Seedling => "como brote, antes de establecerse",
+        DeathCause.Drowned => "ahogada (la semilla cayó al agua)",
+        DeathCause.Withered => "marchita (la estación dejó lugar para menos plantas en su casilla)",
         _ => "?",
     };
 
@@ -145,6 +183,13 @@ public partial class InspectorView : Control
     static IEnumerable<GeneDef> ShownGenes(Simulation sim, Creature c) => sim.Genes.Where(g =>
         c.Def.Mutation[g.Index] != null || g == sim.MatchGene || g.Index == c.Def.StageGeneIndex ||
         g.Index == c.Def.DietGeneIndex || g.Index == c.Def.DispersalGeneIndex);
+
+    /// <summary>¿Cambia la especialización qué tan fácil es comérsela (specializedDefense o rango de color)?</summary>
+    static bool SpecializationMatters(Creature c) => c.Def.Plant.Dispersal is { } d &&
+        (d.SpecializedDefense > 0 || d.SpecializedColorNarrowing > 0 || d.SpecializedFruitColorNarrowing > 0);
+
+    /// <summary>¿Tienen sus semillas una supervivencia base en los estómagos (minSeedSurvival o seedToughness)?</summary>
+    static bool HasToughSeeds(Creature c) => c.Def.Plant.Dispersal?.Fruit is { } f && (f.MinSeedSurvival > 0 || f.SeedToughness > 0);
 
     static string OriginText(SeedOrigin origin) => origin switch
     {

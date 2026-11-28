@@ -265,6 +265,8 @@ En `--compare`, una especie animal con menos de 2 individuos cuenta como extinta
 
 Cada hilo corre una corrida a la vez, y las variantes más pesadas (mapa más grande, más plantas por casilla) parten primero, para que no queden corridas largas para el final con núcleos sin trabajo. El orden no cambia los resultados: cada corrida es independiente. En un PC de 6 núcleos (12 hilos), 12 corridas a la vez rinden ×5,8 una sola (6 a la vez, ×4,4), así que conviene dejar `-p` como está. Para tantear un experimento, `-r 8 -d 45` cuesta ~4 veces menos que 16 semillas × 100 días y alcanza a pasar el primer invierno (en los experimentos con estaciones, casi todas las pérdidas son ahí).
 
+Dónde se va el tiempo de un tick (`ecosistema4.json`, medido el 2026-11-28): ~50% en las decisiones de los animales (buscar comida y depredador, más un costo fijo por animal repartido en muchas comprobaciones chicas), ~37% en la física (animales y crecimiento de las plantas), ~8% en armar la grilla y ~4% en retirar a los muertos. Ninguna parte domina. Decidir cada 2 ticks se probó y se descartó: casi no ganaba tiempo (las búsquedas ya son una vez cada 20 ticks y no se reducen) y cambiaba el equilibrio, con 11-19% más herbívoros y hasta 10% menos carnívoros. Para medir una parte, conviene llamar dos veces a una función pura y comparar en las mismas condiciones: el perfilador por muestreo de .NET carga el tiempo a los puntos donde puede detener el hilo, y engaña dentro de un método.
+
 La consola muestra, por variante:
 
 - en cuántas corridas coexistieron todas las especies;

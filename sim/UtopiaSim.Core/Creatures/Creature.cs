@@ -70,6 +70,8 @@ public sealed class Creature
     internal List<SeedPacket>? Gut;
     internal List<SeedPacket>? CarriedBurrs;
     internal int TickBucket;
+    /// <summary>(Especie, celda) de la grilla en el último Rebuild, con abrojos en juego; -1 si nació después.</summary>
+    internal int GridBucket = -1;
     internal int WanderAction = -1;
 
     // --- Vida y ficha ---

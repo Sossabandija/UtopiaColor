@@ -7,6 +7,7 @@ namespace UtopiaSim;
 public sealed class WorldMap
 {
     readonly double[,] elev;
+    readonly double[] elevFlat; // elev[x, y] en elevFlat[x * Size + y]: GroundLevel se llama varias veces por ser y tick
     readonly (int X, int Y)[,] closestWater;
     readonly WorldConfig cfg;
 
@@ -38,6 +39,11 @@ public sealed class WorldMap
             for (int y = 0; y < Size; y++)
                 elev[x, y] = range > 0 ? (elev[x, y] - min) / range * config.ElevationFactor : 0;
 
+        elevFlat = new double[Size * Size];
+        for (int x = 0; x < Size; x++)
+            for (int y = 0; y < Size; y++)
+                elevFlat[x * Size + y] = elev[x, y];
+
         closestWater = new (int, int)[Size, Size];
         for (int x = 0; x < Size; x++)
         {
@@ -65,12 +71,14 @@ public sealed class WorldMap
     /// <summary>Altura del suelo en px en cualquier punto (interpolación bilineal).</summary>
     public double GroundLevel(double x, double y)
     {
+        var e = elevFlat;
+        int size = Size;
         double xv = Wrap(x) / TileSize, yv = Wrap(y) / TileSize;
-        int xi = Math.Min((int)xv, Size - 1), yi = Math.Min((int)yv, Size - 1);
+        int xi = Math.Min((int)xv, size - 1), yi = Math.Min((int)yv, size - 1);
         double xr = xv - xi, yr = yv - yi;
-        int x2 = (xi + 1) % Size, y2 = (yi + 1) % Size;
-        double e1 = MathUtil.Lerp(elev[xi, yi], elev[xi, y2], yr);
-        double e2 = MathUtil.Lerp(elev[x2, yi], elev[x2, y2], yr);
+        int x2 = xi + 1 == size ? 0 : xi + 1, y2 = yi + 1 == size ? 0 : yi + 1; // sin divisiones: es la parte cara
+        double e1 = MathUtil.Lerp(e[xi * size + yi], e[xi * size + y2], yr);
+        double e2 = MathUtil.Lerp(e[x2 * size + yi], e[x2 * size + y2], yr);
         return TileSize * MathUtil.Lerp(e1, e2, xr);
     }
 
@@ -81,6 +89,7 @@ public sealed class WorldMap
     /// <summary>Lleva una coordenada a [0, Width).</summary>
     public double Wrap(double v)
     {
+        if (v >= 0 && v < Width) return v; // casi siempre ya está adentro, y el resto de doubles (%) es lento
         v %= Width;
         if (v < 0) v += Width;
         if (v >= Width) v -= Width;

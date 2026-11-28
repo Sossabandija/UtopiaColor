@@ -11,6 +11,13 @@ public static class MathUtil
     /// <summary>Módulo que siempre devuelve un valor en [0, n).</summary>
     public static int Mod(int a, int n)
     {
+        if (n > 0)
+        {
+            // Atajos sin división para lo usual (a lo más una vuelta fuera de [0, n)); dan lo mismo que a % n.
+            if ((uint)a < (uint)n) return a;
+            if (a < 0 && a >= -n) return a + n;
+            if (a >= n && a - n < n) return a - n;
+        }
         int r = a % n;
         return r < 0 ? r + n : r;
     }

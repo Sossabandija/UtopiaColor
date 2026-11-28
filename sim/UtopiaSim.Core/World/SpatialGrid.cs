@@ -26,11 +26,22 @@ internal sealed class SpatialGrid
         next = new int[speciesCount * n * n];
     }
 
+    /// <summary>
+    /// Si no es null, Rebuild cuenta aquí cuántos seres con abrojos (Burrs > 0) hay en cada (especie, celda) y anota en cada
+    /// uno su GridBucket. Durante el tick es una cota: al pegarse un abrojo no se descuenta, al salir uno se suma.
+    /// </summary>
+    public int[]? BurrCounts;
+
+    /// <summary>Cuántas (especie, celda) hay: el largo de <see cref="BurrCounts"/>.</summary>
+    public int BucketCount => next.Length;
+
     public void Rebuild(List<Creature> creatures)
     {
         int count = creatures.Count, cellCount = n * n;
         if (bucketOf.Length < count) bucketOf = new int[count * 2];
         Array.Clear(start);
+        var burrCounts = BurrCounts;
+        if (burrCounts != null) Array.Clear(burrCounts);
         for (int i = 0; i < count; i++)
         {
             var c = creatures[i];
@@ -42,6 +53,11 @@ internal sealed class SpatialGrid
             int b = c.Species * cellCount + CellCoord(c.X) * n + CellCoord(c.Y);
             bucketOf[i] = b;
             start[b + 1]++;
+            if (burrCounts != null)
+            {
+                c.GridBucket = b;
+                if (c.Burrs > 0) burrCounts[b]++;
+            }
         }
         for (int b = 1; b < start.Length; b++) start[b] += start[b - 1];
         int total = start[^1];

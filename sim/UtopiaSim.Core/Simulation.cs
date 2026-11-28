@@ -130,6 +130,7 @@ public sealed class Simulation
         visionPx = config.Movement.VisionTiles * Map.TileSize;
         mateRangePx = species.Select(sp => (sp.Config.MateRangeTiles ?? config.Movement.VisionTiles) * Map.TileSize).ToArray();
         burrSpecies = species.Where(sp => sp.Plant.Dispersal?.Burr != null && sp.IsPlant).Select(sp => sp.Index).ToArray();
+        if (burrSpecies.Length > 0) grid.BurrCounts = new int[grid.BucketCount];
         refuges = new ((int, int)[,]?, RefugeConfig?)[species.Length];
         foreach (var sp in species)
         {
@@ -1104,13 +1105,18 @@ public sealed class Simulation
         {
             plant.Burrs++;
             activeBurrs++;
+            // Si estaba en la grilla de este tick, TryPickBurr tiene que seguir revisando su celda.
+            if (grid.BurrCounts != null && plant.GridBucket >= 0) grid.BurrCounts[plant.GridBucket]++;
             return;
         }
         Stats.Dispersal[plant.Species, (int)DispersalCounter.BurrsFallen]++;
         SpawnSeed(plant, plant.X, plant.Y, SeedOrigin.Parent);
     }
 
-    /// <summary>Si el animal toca una planta con abrojos, se le pega uno (a lo más uno por tick).</summary>
+    /// <summary>
+    /// Si el animal toca una planta con abrojos, se le pega uno (a lo más uno por tick). Las celdas sin plantas con abrojos
+    /// (grid.BurrCounts) se saltan sin mirar sus plantas.
+    /// </summary>
     void TryPickBurr(Creature c)
     {
         double reach = Config.Movement.CollisionDistancePx;
@@ -1119,6 +1125,7 @@ public sealed class Simulation
         {
             foreach (int cell in touchCells)
             {
+                if (grid.BurrCounts![s * grid.CellCount + cell] == 0) continue;
                 foreach (var p in grid.Cell(s, cell))
                 {
                     if (p.Burrs <= 0 || p.Dead || Map.LoopDistance(c.X, c.Y, p.X, p.Y) >= reach) continue;
@@ -1837,7 +1844,7 @@ public sealed class Simulation
         TryMate(c);
         if (c.Gut != null) ReleaseGut(c);
         if (activeBurrs > 0) TryPickBurr(c);
-        if (c.CarriedBurrs != null) DropBurrSeeds(c);
+        if (c.CarriedBurrs is { Count: > 0 }) DropBurrSeeds(c);
     }
 
     /// <summary>Crece lo de <paramref name="ticks"/> ticks (más de 1 solo con world.plantUpdateEvery).</summary>
@@ -1913,9 +1920,10 @@ public sealed class Simulation
         if (c.TopNeed != Need.Food || c.TargetKind != TargetKind.Creature) return;
         var prey = c.TargetCreature!;
         if (prey.Dead) return;
+        // Primero la distancia: casi siempre está lejos, y ver qué le conviene comer (BestMeal) es más caro.
+        if (Distance3(c, prey) >= Config.Movement.CollisionDistancePx) return;
         var meal = BestMeal(c, prey, out double calories);
         if (meal == MealKind.None) return;
-        if (Distance3(c, prey) >= Config.Movement.CollisionDistancePx) return;
         if (meal == MealKind.Whole && c.Def.Config.Territory is { Interference: > 0 } territory && HuntFails(c, territory)) return;
 
         if (meal == MealKind.Whole)

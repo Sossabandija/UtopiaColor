@@ -1,0 +1,8 @@
+// Ecosistema 5 (2026-11-28): ecosistema4.json con un suelo más pobre (la capa suelo_pobre.json): 10% de la tierra fértil, 40%
+// cultivable y 50% estéril, en vez de 30%, 40% y 30%. Pensado para el juego: en el mismo mapa de 51 × 51 hay ~1.500 plantas
+// en vez de ~2.500 y ~25% menos animales, y corre ~60% más rápido.
+//
+// Coexistieron los 100 días 15 de 16 semillas (experimentos/suelo_pobre.json); ecosistema4, 13 de 16.
+{
+  "extends": "suelo_pobre.json"
+}

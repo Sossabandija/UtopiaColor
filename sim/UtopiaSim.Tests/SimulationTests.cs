@@ -44,6 +44,8 @@ public class SimulationTests
     [InlineData("mapa_grande.json")]
     [InlineData("suelo.json")]
     [InlineData("ecosistema4.json")]
+    [InlineData("suelo_pobre.json")]
+    [InlineData("ecosistema5.json")]
     public void ShippedConfigsLoad(string file)
     {
         var cfg = SimConfig.Load(ConfigPath(file));

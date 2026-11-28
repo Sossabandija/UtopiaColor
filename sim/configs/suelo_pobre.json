@@ -1,0 +1,8 @@
+// suelo.json con un suelo más pobre (2026-11-28): 10% de la tierra fértil (2 plantas por casilla), 40% cultivable (1) y 50%
+// estéril (0), en vez de 30%, 40% y 30%. En el mismo mapa de 51 × 51 caben ~1.500 plantas en verano en vez de ~2.500: la
+// vegetación es más rala, hay ~25% menos animales y corre ~60% más rápido.
+// En experimentos/suelo_pobre.json coexistieron 15 de 16 (base ecosistema4 13/16).
+{
+  "extends": "suelo.json",
+  "world": { "fertility": { "fertile": 0.1, "sterile": 0.5 } }
+}

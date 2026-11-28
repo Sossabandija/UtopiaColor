@@ -1,0 +1,37 @@
+// ~1.500 plantas en vez de ~2.500, pensando en el juego. Base: ecosistema4.json (13/16).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/suelo_pobre.json
+//
+// Variantes:
+//   suelo_pobre  el mismo mapa de 51 × 51 con menos tierra fértil: 10% fértil (2 plantas por casilla), 40% cultivable (1) y
+//                50% estéril (0), en vez de 30%, 40% y 30%.
+//   mapa40       un mapa de 40 × 40 con la misma densidad: población inicial y madrigueras × 0,6.
+// Pregunta: ¿cuál de las dos formas de tener menos plantas coexiste mejor, y cuánto más rápido corre?
+//
+// Resultado (2026-11-28, 16 semillas × 100 días; poblaciones promedio en verano / invierno; velocidad por corrida con 12 a la vez):
+//   base         13/16  plantas 2.559 / 1.161, herbívoros 622 / 443, carnívoros 112-143; 1.563 ticks/s
+//   suelo_pobre  15/16  plantas 1.522 / 816, herbívoros 471 / 363, carnívoros 89-107; 2.541 ticks/s (+63%)
+//   mapa40       10/16  plantas 1.484 / 694, herbívoros 402 / 271, carnívoros 58-78; 2.925 ticks/s (+87%)
+// El suelo pobre conserva el mapa grande, con la vegetación más rala, y coexiste mejor: la única pérdida es de carnívoros en
+// el primer invierno (día 34). En el mapa de 40 × 40 parten solo 7 carnívoros, y en dos semillas se extinguen el día 2 por
+// azar; las demás pérdidas son en el primer invierno. No cambia la especialización (85% y 84% sin especializar al día 100;
+// base 88%). La combinación mapa40+suelo_pobre (~900 plantas) no se corrió.
+// Adoptado "suelo_pobre" como ecosistema5.json (la capa suelo_pobre.json).
+{
+  "base": "../ecosistema4.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "suelo_pobre": { "world": { "fertility": { "fertile": 0.1, "sterile": 0.5 } } },
+    "mapa40": {
+      "world": { "size": 40 },
+      "species": [
+        { "name": "planta", "initialCount": 95 },
+        { "name": "herbivoro", "initialCount": 32, "burrows": { "count": 37, "dig": { "maxCount": 369 } } },
+        { "name": "carnivoro", "initialCount": 7 }
+      ]
+    }
+  }
+}

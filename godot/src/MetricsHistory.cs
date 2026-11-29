@@ -108,6 +108,11 @@ sealed class MetricsHistory
             if (sp.Config.Burrows?.Dig != null) Add($"{sp.Name}.burrowCount", m.BurrowCount[s]);
             if (sp.Config.Burrows?.Collapse is { RuinDays: > 0 }) Add($"{sp.Name}.ruins", m.Ruins[s]);
             if (sp.Config.Territory is { Interference: > 0 }) Add($"{sp.Name}.huntsFailed", m.HuntsFailed[s] / days);
+            if (sp.Config.Hibernation != null)
+            {
+                Add($"{sp.Name}.alive", sim.Population(s));
+                Add($"{sp.Name}.hibernating", sim.Hibernating(s));
+            }
         }
         if (m.PlantsBySoil is { } bySoil && m.SoilFill is { } fill)
         {

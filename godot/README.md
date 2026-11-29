@@ -157,7 +157,7 @@ Godot_v4.6.3-stable_mono_win64_console.exe --path godot -- \
 
 ## Juego (prototipo)
 
-La escena `Juego.tscn` es el comienzo del juego: un personaje recorre el mundo visto desde arriba y atrapa conejos (herbívoros) para llevarlos consigo. Se abre con `abrir_juego.bat`, o en el editor abriendo `Juego.tscn` y presionando **F6**. La simulación es la misma del visor, por defecto `juego.json` (`ecosistema5.json` con conejos que le temen al jugador y llevan dos colores), a 1×: 30 ticks por segundo, así que un día dura 2,5 minutos. Parte el día 3 a las 7 de la mañana, en tierra cerca del centro del mapa.
+La escena `Juego.tscn` es el comienzo del juego: un personaje recorre el mundo visto desde arriba y atrapa conejos (herbívoros) para llevarlos consigo. Se abre con `abrir_juego.bat`, o en el editor abriendo `Juego.tscn` y presionando **F6**. La simulación es la misma del visor, por defecto `juego.json` (`ecosistema7.json`: un mapa de 72 × 72 casillas con manchas grandes de suelo fértil y estéril y carnívoros que hibernan en invierno, con conejos que le temen al jugador y llevan dos colores), a 1×: 30 ticks por segundo, así que un día dura 2,5 minutos. Parte el día 3 a las 7 de la mañana, en tierra cerca del centro del mapa.
 
 | Tecla | Hace |
 |---|---|
@@ -183,6 +183,8 @@ Lleva hasta 5 conejos: se ven a su espalda y abajo a la izquierda, cada uno de s
 Un conejo que sueltas en el corral queda **domesticado** (anillo dorado): ya no te teme y lo puedes volver a tomar cuando quieras. En el corral los conejos beben del bebedero y comen del comedero; si se vacía, comen las plantas que crezcan adentro. No cavan, y no crían si no tienen pareja. Abajo a la izquierda se ve cuántos hay, cuántas parejas y cuánta comida queda. El comedero parte con 50 porciones de 100; con el corral lleno (16 conejos) se comen ~100 al día, así que hay que llenarlo al menos una vez por día de juego (2,5 minutos). Si se vacía, los primeros en morir de hambre suelen ser los padres, porque cada cría les quita un tercio de su comida.
 
 **Parejas.** En el corral solo crían las parejas que eliges, para buscar los colores que quieras. R junto a un conejo del corral lo elige (un anillo cortado que gira) y R junto a otro los empareja: desde ahí los dos llevan un anillo y una línea del mismo color. Si alguno ya tenía pareja, esa pareja se deshace. R junto al elegido lo deja de elegir o, si tiene pareja, la separa. Una pareja cría cuando los dos están bien comidos (`pen.breedMinFood`, 0,8) y el corral no está lleno (16); una pareja bien alimentada tiene unas 4 crías por día de juego. Las crías son domesticadas, heredan los colores de sus padres y nacen sin pareja. Para sacar una cría del corral, atrápala (E) y suéltala afuera (Q). La pareja se deshace si uno muere o lo sueltas fuera del corral; si lo llevas contigo y lo vuelves a dejar adentro, sigue.
+
+**Zonas y cuevas.** El suelo fértil y el estéril vienen en manchas grandes, así que hay zonas con muchos conejos y zonas casi vacías: al empezar, en la mitad de los lugares hay 2 conejos o menos a 5 casillas. En invierno los depredadores (carnívoros) van a dormir a una de las 4 cuevas del mapa (rocas grises con la entrada oscura, en los cerros; en el mapa, triángulos grises), hasta 20 por cueva: mientras duermen no cazan. Los que no caben siguen afuera. Salen todos juntos el 4.º día de la primavera, junto a su cueva. Sobre una cueva ocupada se ve cuántos duermen ("zZ 12").
 
 **Colores ocultos y manchas.** Cada conejo lleva dos colores, uno de cada padre: cada padre pasa uno de sus dos al azar. Se ve el más dominante (cada color lleva un número de 0 a 1 que se hereda con él y cambia un poco en cada cría, y se ve el mayor); lo mismo con la dieta. Desde el inicio la mitad lleva oculto un color que no muestra, así que dos conejos del mismo color pueden tener una cría de otro: cruzando dos al azar, 1 de cada 9 crías sale distinta a los dos padres. Unos pocos (~15% al empezar; en 2 de cada 3 se notan bien, porque en los demás los dos colores se parecen) son **manchados**: muestran los dos, de fondo el más cercano al blanco y el otro como manchas en el lomo (1 de cada 100, al revés), y en la bolsa como un cuadrado chico en la esquina. Lo de ser liso o manchado también se hereda y también puede estar oculto: dos lisos pueden tener una cría manchada. Para comer y ser comido cuenta el color de fondo. Ver `sim/README.md` (*Genética diploide*).
 
@@ -217,6 +219,7 @@ La escena `Juego3D.tscn` es el mismo juego en 3D, con la cámara detrás del jug
 - **Cielo:** el sol sale a las 6 por el este y se pone a las 18, como la luz del día de la simulación. De noche alumbra una luna azulada; al amanecer y al atardecer el horizonte se pone rojizo. La niebla esconde el horizonte.
 - **Seres:** formas simples hechas de esferas, cajas y conos, como en el original. Las plantas son una flor del color de su gen sobre un tallo que crece con su tamaño, con frutos y abrojos como bolitas. Los que comen plantas son conejos y los que comen animales, depredadores de cuatro patas, del color de su gen y más gordos mientras más comidos; con codominancia, con manchas del color de su otro alelo (un shader, `Meshes3D.Spotted`). Los que están en su madriguera no se ven, y las madrigueras son montículos con un hoyo. Cada especie se dibuja en una sola llamada (MultiMesh), y entre un tick y otro los seres avanzan con su velocidad para que se vean fluidos a 60 cuadros por segundo.
 - **Juego:** el conejo al alcance tiene un anillo blanco en el suelo (gris si está en su madriguera); los domesticados, uno dorado o del color de su pareja, y cada pareja está unida por una línea. El elegido para formar una pareja tiene marcas que giran a su alrededor. Los anillos se inclinan como el terreno. Los conejos que llevas asoman en el canasto de tu espalda. El corral tiene una cerca de postes y travesaños que sigue el terreno, un comedero que se ve lleno según las porciones que quedan y un bebedero.
+- **Cuevas:** una roca grande con la entrada oscura y, si hay depredadores durmiendo, "zZ" con cuántos son (`Caves3D`).
 - **Toro:** el terreno se repite en 3 × 3 copias y cada ser se pone en la copia más cercana al jugador, así que se camina por el borde sin costura. La niebla termina antes de que algo se vea dos veces.
 
 Opciones de línea de comandos (después de `--`): las mismas del juego 2D (`GameOptions`), más `--yaw <grados>` (hacia dónde mira la cámara: 0 = este, 90 = sur), `--pitch <grados>` (cuánto mira hacia abajo), y `--distance <d>`.
@@ -234,6 +237,7 @@ godot/
   src/Game.cs                juego 2D: camina con el teclado y dibuja el mundo, el corral y el jugador
   src/PlayerView.cs          el jugador, los conejos que lleva y el anillo del que puede atrapar
   src/PenView.cs             el corral (cerca, comedero, bebedero) y el anillo de los domesticados
+  src/CaveView.cs            cuevas de hibernación en 2D (visor y juego): roca, entrada y cuántos duermen
   Juego3D.tscn               el prototipo del juego en 3D: un nodo con Game3D.cs
   src/Game3D.cs              juego 3D: camina relativo a la cámara, salta; cámara detrás del jugador
   src/World3D.cs             mundo en 3D: terreno, agua, cielo y luz según la hora, seres (MultiMesh)
@@ -241,6 +245,7 @@ godot/
   src/InstanceLayer3D.cs     muchas copias de una malla en una llamada (MultiMesh), llenadas en cada cuadro
   src/GameMarks3D.cs         marcas del juego en 3D: anillos, líneas de las parejas, el elegido, el canasto
   src/Pen3D.cs               el corral en 3D: cerca, comedero que se llena y bebedero
+  src/Caves3D.cs             cuevas de hibernación en 3D: roca con la entrada y "zZ n" encima
   src/Main.cs                interfaz, velocidad, configuración, línea de comandos
   src/WorldView.cs           terreno, seres (MultiMesh: miles de seres en pocas llamadas), cámara, clic; modo juego
   src/SelectionOverlay.cs    anillo, línea al objetivo y rango de visión del seleccionado

@@ -215,6 +215,8 @@ public partial class InspectorView : Control
 
     static string Doing(Simulation sim, Creature c)
     {
+        if (c.Hibernating) return "hiberna en su cueva";
+        if (c.TargetKind == TargetKind.Cave) return "va a hibernar a su cueva";
         string target = c.TargetKind switch
         {
             TargetKind.Creature => $"{c.TargetCreature!.Def.Name} #{c.TargetCreature.Id}",

@@ -164,6 +164,19 @@ static class Meshes3D
         .Add(Cylinder, T(new(0, 0.14f, 0), new(0.42f, 0.03f, 0.42f)), new Color(0.05f, 0.035f, 0.02f))
         .Build();
 
+    /// <summary>Cueva de hibernación: una roca grande (~1,8 de ancho y ~1 de alto) con la entrada oscura hacia +Z.</summary>
+    public static ArrayMesh Cave()
+    {
+        var rock = new Color(0.46f, 0.44f, 0.42f);
+        var light = new Color(0.55f, 0.53f, 0.50f);
+        return new Builder()
+            .Add(Sphere, T(new(0, 0.30f, 0), new(1.8f, 1.2f, 1.5f)), rock)
+            .Add(Sphere, T(new(0.45f, 0.55f, -0.25f), new(0.9f, 0.8f, 0.8f)), light)
+            .Add(Sphere, T(new(-0.55f, 0.35f, -0.2f), new(0.7f, 0.6f, 0.7f)), light)
+            .Add(Sphere, T(new(0, 0.28f, 0.62f), new(0.55f, 0.50f, 0.30f)), new Color(0.04f, 0.04f, 0.05f)) // la entrada
+            .Build();
+    }
+
     /// <summary>El jugador (mide ~1,2 de alto y mira hacia +X): sombrero de paja, camisa azul y un canasto a la espalda.</summary>
     public static ArrayMesh Player()
     {

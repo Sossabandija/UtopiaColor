@@ -1,0 +1,148 @@
+using System.Text.Json.Nodes;
+using static UtopiaSim.Tests.SimulationTests;
+
+namespace UtopiaSim.Tests;
+
+/// <summary>Hibernación en cuevas (species.hibernation).</summary>
+public class HibernationTests
+{
+    static SimConfig OriginalWith(string patch) =>
+        SimConfig.FromJson((JsonObject)JsonMerge.Apply(SimConfig.LoadJson(ConfigPath("original.json")),
+            SimConfig.ParseObject(patch, "parche"))!, "parche");
+
+    /// <summary>
+    /// original.json con estaciones de 1 día (verano, invierno, primavera) y los 6 carnívoros hibernando en invierno, hasta
+    /// el día <paramref name="wakeDay"/> de primavera, en <paramref name="caves"/> cuevas de <paramref name="capacity"/>.
+    /// </summary>
+    static Simulation Sleepy(int caves = 2, int capacity = 3, int wakeDay = 1, ulong seed = 1) => new(OriginalWith($$"""
+        { "seasons": { "lengthDays": 1, "list": [ { "name": "verano" }, { "name": "invierno" }, { "name": "primavera" } ] },
+          "species": [ { "name": "carnivoro", "hibernation": { "season": "invierno", "wakeSeason": "primavera",
+                         "wakeDay": {{wakeDay}}, "caves": {{caves}}, "capacity": {{capacity}} } } ] }
+        """), seed);
+
+    static void RunUntilDay(Simulation sim, double day)
+    {
+        long end = (long)Math.Round(day * sim.Config.World.TicksPerDay);
+        while (sim.Tick < end) sim.Step();
+    }
+
+    static int Carnivore(Simulation sim) => sim.FindSpecies("carnivoro")!.Index;
+
+    [Fact]
+    public void Window_FromTheSeasonUntilTheWakeDay()
+    {
+        var sim = Sleepy(wakeDay: 1);
+        int c = Carnivore(sim);
+        Assert.Equal(2, sim.Caves.Count);
+        Assert.All(sim.Caves, cv => Assert.Equal(c, cv.Species));
+        RunUntilDay(sim, 0.99);
+        Assert.False(sim.HibernationTime(c)); // verano
+        RunUntilDay(sim, 1.01);
+        Assert.True(sim.HibernationTime(c));  // invierno
+        RunUntilDay(sim, 2.01);
+        Assert.False(sim.HibernationTime(c)); // día 1 de primavera: salen
+        Assert.False(sim.HibernationTime(sim.FindSpecies("herbivoro")!.Index)); // no hiberna
+
+        // Con wakeSeason verano (día 1), siguen durmiendo toda la primavera.
+        var late = new Simulation(OriginalWith("""
+            { "seasons": { "lengthDays": 1, "list": [ { "name": "verano" }, { "name": "invierno" }, { "name": "primavera" } ] },
+              "species": [ { "name": "carnivoro", "hibernation": { "wakeSeason": "verano", "wakeDay": 1, "caves": 1 } } ] }
+            """), 1);
+        RunUntilDay(late, 1.5);
+        Assert.True(late.HibernationTime(c));  // invierno
+        RunUntilDay(late, 2.5);
+        Assert.True(late.HibernationTime(c));  // primavera
+        RunUntilDay(late, 3.01);
+        Assert.False(late.HibernationTime(c)); // verano
+    }
+
+    [Fact]
+    public void BeforeTheFirstWinter_NobodyHibernates()
+    {
+        // Parte en verano, y salen el día 2 del verano: los primeros días no son "el final" de un invierno que no hubo.
+        var sim = new Simulation(OriginalWith("""
+            { "seasons": { "lengthDays": 2, "list": [ { "name": "verano" }, { "name": "invierno" } ] },
+              "species": [ { "name": "carnivoro", "hibernation": { "wakeSeason": "verano", "wakeDay": 2, "caves": 1 } } ] }
+            """), 1);
+        int c = Carnivore(sim);
+        RunUntilDay(sim, 0.5);
+        Assert.False(sim.HibernationTime(c));
+        RunUntilDay(sim, 2.5);
+        Assert.True(sim.HibernationTime(c));  // invierno
+        RunUntilDay(sim, 4.5);
+        Assert.True(sim.HibernationTime(c));  // día 1 del verano siguiente: todavía duermen
+        RunUntilDay(sim, 5.01);
+        Assert.False(sim.HibernationTime(c)); // día 2: salen
+    }
+
+    [Fact]
+    public void InWinter_TheyGoToTheirCaves_AndStillCount()
+    {
+        var sim = Sleepy(caves: 2, capacity: 3);
+        int c = Carnivore(sim);
+        RunUntilDay(sim, 1.9); // casi al final del invierno
+        int population = sim.Population(c);
+        int sleeping = sim.Hibernating(c);
+        Assert.True(population > 0);
+        Assert.Equal(population, sleeping); // los 6 caben (2 × 3) y todos llegaron
+        Assert.DoesNotContain(sim.Creatures, x => x.Species == c); // fuera del mundo
+        Assert.All(sim.Caves, cv => Assert.InRange(cv.Sleepers.Count, 0, cv.Capacity));
+        Assert.All(sim.Caves.SelectMany(cv => cv.Sleepers), x => Assert.True(x.Hibernating));
+
+        // Duermen sin gastar sus necesidades.
+        var food = sim.Caves.SelectMany(cv => cv.Sleepers).ToDictionary(x => x, x => x.Needs[Need.Food]);
+        RunUntilDay(sim, 1.99);
+        Assert.All(food, kv => Assert.Equal(kv.Value, kv.Key.Needs[Need.Food]));
+    }
+
+    [Fact]
+    public void AtTheWakeDay_TheyComeOutNextToTheirCave()
+    {
+        var sim = Sleepy(caves: 2, capacity: 3);
+        int c = Carnivore(sim);
+        RunUntilDay(sim, 1.9);
+        var where = sim.Caves.SelectMany(cv => cv.Sleepers.Select(x => (Sleeper: x, Cave: cv))).ToList();
+        Assert.NotEmpty(where);
+        RunUntilDay(sim, 2.0 + 1.0 / sim.Config.World.TicksPerDay);
+        Assert.Equal(0, sim.Hibernating(c));
+        Assert.All(sim.Caves, cv => Assert.Equal(0, cv.Claims));
+        foreach (var (x, cave) in where)
+        {
+            Assert.False(x.Hibernating);
+            Assert.Null(x.Cave);
+            Assert.Contains(x, sim.Creatures);
+            Assert.True(sim.Map.LoopDistance(x.X, x.Y, cave.X, cave.Y) <= 2 * sim.Map.TileSize);
+        }
+    }
+
+    [Fact]
+    public void WithoutRoom_TheRestCarryOn()
+    {
+        var sim = Sleepy(caves: 1, capacity: 2);
+        int c = Carnivore(sim);
+        RunUntilDay(sim, 1.9);
+        Assert.Equal(2, sim.Hibernating(c));
+        Assert.Equal(2, sim.Caves[0].Claims);
+        var awake = sim.Creatures.Where(x => x.Species == c).ToList();
+        Assert.NotEmpty(awake); // los que no cupieron siguen afuera, como siempre
+        Assert.All(awake, x => Assert.Null(x.Cave));
+    }
+
+    [Theory]
+    [InlineData("""{ "species": [ { "name": "carnivoro", "hibernation": {} } ] }""")] // sin estaciones
+    [InlineData("""{ "seasons": { "list": [ { "name": "verano" }, { "name": "invierno" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "wakeSeason": "otoño" } } ] }""")]
+    [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "capacity": 0 } } ] }""")]
+    [InlineData("""{ "seasons": { "lengthDays": 12, "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "wakeDay": 13 } } ] }""")]
+    [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "planta", "hibernation": {} } ] }""")]
+    public void Hibernation_Validation(string patch)
+    {
+        Assert.Throws<ConfigException>(() => OriginalWith(patch));
+    }
+
+    [Fact]
+    public void WithoutHibernation_NoCaves()
+    {
+        var sim = new Simulation(SimConfig.Load(ConfigPath("ecosistema6.json")), seed: 1);
+        Assert.Empty(sim.Caves);
+    }
+}

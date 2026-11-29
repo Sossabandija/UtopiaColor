@@ -1,0 +1,58 @@
+// ¿Un mundo más grande, con relieve y suelo más suaves (manchas más grandes) y más tierra estéril, para que sea normal
+// encontrar zonas con pocos conejos? (2026-11-29, para el juego.) Base: ecosistema5.json.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/mundo_grande.json
+//
+// Variantes:
+//   grande    72 × 72 casillas en vez de 51 × 51 (el doble de área), con el doble de población inicial y de madrigueras
+//             (iniciales y tope al cavar), para partir con la misma densidad.
+//   suave     la mitad de la frecuencia del ruido del terreno (0,075 en vez de 0,15) y del suelo (0,06 en vez de 0,12):
+//             cerros, lagos y manchas de suelo del doble de tamaño.
+//   esteril   65% de la tierra estéril en vez de 50% (fértil sigue en 10%; cultivable baja de 40% a 25%).
+//
+// Resultado (2026-11-29, semillas 1-16, 100 días). Desde 400 puntos de tierra al azar: vacías = % sin ningún conejo a 5
+// casillas; pocas = % con 2 o menos; mediana = conejos a 5 casillas. Promedio de las semillas que coexisten.
+//
+//                          coexisten   conejos por 100      vacías        pocas       mediana     ticks/s (1 hilo,
+//                          al día 100  casillas de tierra   día 3 / 100   día 3 / 100  día 3 / 100  primeros 20 días)
+//   base (ecosistema5)       15/16        12 → 30            2% /  0%     11% /  1%     8 / 19        8.700
+//   esteril                   7/16         8 → 25            9% /  0%     30% /  2%     5 / 15
+//   grande                   11/16        12 → 30            2% /  0%     10% /  0%     7 / 19
+//   suave                    13/16        11 → 23           16% /  4%     32% / 10%     6 / 14
+//   grande+esteril           12/16         8 → 25            8% /  0%     29% /  1%     5 / 16
+//   grande+suave             12/16        10 → 20           17% /  9%     35% / 18%     5 / 11        4.900
+//   suave+esteril             9/16         8 → 19           28% /  9%     47% / 19%     3 /  9
+//   grande+suave+esteril     12/16         8 → 17           32% / 15%     51% / 28%     2 /  8        7.000
+//
+// - Lo que deja zonas sin conejos es el ruido más suave (manchas de suelo y lagos más grandes): sin él, al día 40 los
+//   conejos ya están en todas partes (0-1% de vacías). El mapa más grande, solo, no cambia nada (misma densidad), y la
+//   tierra más estéril, sola, hace vacías al comienzo, pero se llenan; con el ruido suave las hace más hondas.
+// - En las 10 semillas que no coexisten de base, grande y grande+suave+esteril (las que revisé) se extinguen los
+//   carnívoros, nunca los conejos, casi siempre en el primer invierno (días 24-36), a veces después de que se derrumban las
+//   plantas y los conejos. 15/16 contra 12/16 puede ser ruido, pero pasa en todas las variantes grandes o suaves; esteril
+//   (7/16) es claramente peor.
+// - grande+suave+esteril tiene en total más conejos que la base (771 contra 692 al día 100) con un 40% menos de densidad,
+//   ~2.400 plantas en vez de ~1.700 y corre a 7.000 ticks/s (el juego necesita 30).
+{
+  "base": "../ecosistema5.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "grande": {
+      "world": { "size": 72 },
+      "species": [
+        { "name": "planta", "initialCount": 308 },
+        { "name": "herbivoro", "initialCount": 104, "burrows": { "count": 120, "dig": { "maxCount": 1200 } } },
+        { "name": "carnivoro", "initialCount": 24 }
+      ]
+    },
+    "suave": {
+      "world": { "noiseFrequency": 0.075, "fertility": { "noiseFrequency": 0.06 } }
+    },
+    "esteril": {
+      "world": { "fertility": { "sterile": 0.65 } }
+    }
+  }
+}

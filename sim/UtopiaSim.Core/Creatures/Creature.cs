@@ -136,6 +136,10 @@ public sealed class Creature
     public bool TooCrowdedToBreed { get; internal set; }
     /// <summary>Con madrigueras: la que reclamó al huir (está dentro o va hacia ella). Null = ninguna.</summary>
     public Burrow? Burrow { get; internal set; }
+    /// <summary>Con hibernación: la cueva que reclamó (duerme en ella o va hacia ella). Null = ninguna.</summary>
+    public Cave? Cave { get; internal set; }
+    /// <summary>Duerme en su cueva: está fuera del mundo (no se mueve ni gasta sus necesidades), pero sigue contando en la población.</summary>
+    public bool Hibernating { get; internal set; }
     /// <summary>Cavando una madriguera (dormido o al huir): ticks que lleva (0 = no está cavando).</summary>
     public int DigTicks { get; internal set; }
     /// <summary>Se detuvo a cavar una madriguera de emergencia mientras huye (burrows.dig.fleeDigDays).</summary>

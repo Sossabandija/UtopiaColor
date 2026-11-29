@@ -150,6 +150,19 @@ public partial class ChartPanel : VBoxContainer
                 max: 100, logAllowed: false)));
         }
 
+        var sleepers = s.Species.Where(sp => sp.Config.Hibernation != null).ToList();
+        if (sleepers.Count > 0)
+        {
+            // Hibernación: cuántos hay y cuántos duermen en sus cuevas.
+            chartDefs.Add(("Hibernando en cuevas", () => chart.SetData(metricsHistory.Days,
+                sleepers.SelectMany(sp => new[]
+                {
+                    Curve($"{sp.Name} en total", Palette.ForSpecies(sp.Index), metricsHistory.Get($"{sp.Name}.alive")),
+                    Curve($"{sp.Name} en cuevas", Palette.ForSpecies(sp.Index).Darkened(0.45f), metricsHistory.Get($"{sp.Name}.hibernating")),
+                }).ToList(),
+                logAllowed: false)));
+        }
+
         var diggers = s.Species.Where(sp => sp.Config.Burrows?.Dig != null).ToList();
         if (diggers.Count > 0)
         {

@@ -100,13 +100,16 @@ public class PlayerFearTests
         Assert.False(sim.CanCapture(rabbit));
     }
 
+    /// <summary>Los conejos de juego.json (sin el miedo) son los de experimentos/manchas_blanco.json, sobre ecosistema7.</summary>
     [Fact]
-    public void Juego_WithoutFear_IsTheVariantOfItsExperiment()
+    public void Juego_WithoutFear_IsEcosistema7WithTheRabbitsOfItsExperiment()
     {
         var juego = SimConfig.Load(ConfigPath("juego.json"));
         juego.Species.Single(s => s.Name == "herbivoro").FearsPlayer = false;
         var exp = UtopiaSim.Headless.Experiment.Load(ConfigPath(Path.Combine("experimentos", "manchas_blanco.json")));
-        Assert.Equal(exp.Variants().Single(v => v.Name == "liso_manchado+blanco").Config.ToJson(), juego.ToJson());
+        var json = SimConfig.LoadJson(ConfigPath("ecosistema7.json"));
+        foreach (var (_, patch) in exp.Mechanisms) json = (JsonObject)JsonMerge.Apply(json, (JsonObject)patch.DeepClone())!;
+        Assert.Equal(SimConfig.FromJson(json, "esperado").ToJson(), juego.ToJson());
     }
 
     [Fact]

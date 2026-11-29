@@ -46,6 +46,8 @@ public class SimulationTests
     [InlineData("ecosistema4.json")]
     [InlineData("suelo_pobre.json")]
     [InlineData("ecosistema5.json")]
+    [InlineData("ecosistema6.json")]
+    [InlineData("ecosistema7.json")]
     [InlineData("juego.json")]
     public void ShippedConfigsLoad(string file)
     {

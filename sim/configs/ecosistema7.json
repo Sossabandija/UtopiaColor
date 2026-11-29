@@ -1,0 +1,18 @@
+// Ecosistema 7 (2026-11-29): ecosistema6.json (el mundo grande) con carnívoros que hibernan en invierno. Es la variante
+// "primavera" de experimentos/hibernacion.json.
+//
+// Al empezar el invierno, cada carnívoro reclama la cueva más cercana con cupo y va hacia ella antes que cualquier otra
+// cosa; adentro duerme sin gastar sus necesidades (nadie lo ve, pero sigue contando en la población). Si no queda cupo,
+// sigue como siempre. Hay 4 cuevas de 20, en los cerros y lejos unas de otras. Todos salen el 4.º día de la primavera,
+// junto a su cueva.
+//
+// Coexistieron 14 de 16 semillas los 100 días (ecosistema6, 12/16): se salvan las que perdían a los carnívoros en el
+// invierno; las 2 que siguen fallando los pierden justo al empezar un invierno, antes de alcanzar a dormir. Duermen ~60 de ~70
+// carnívoros. Al día 100 hay el doble de carnívoros (~215 contra ~100) y menos conejos (~600 contra ~770), y más lugares
+// sin conejos cerca (28% contra 16%).
+{
+  "extends": "ecosistema6.json",
+  "species": [
+    { "name": "carnivoro", "hibernation": { "season": "invierno", "wakeSeason": "primavera", "wakeDay": 4, "caves": 4, "capacity": 20 } }
+  ]
+}

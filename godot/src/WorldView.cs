@@ -47,6 +47,7 @@ public partial class WorldView : Node2D
     SpeciesLayer? burrowLayer; // madrigueras: sobre las plantas (si no, el pasto las tapa) y bajo los animales
     SpeciesLayer? ruinLayer;   // ruinas de madrigueras derrumbadas, bajo las madrigueras
     SpeciesLayer? tilledLayer; // tierra revuelta: casillas con lugar extra para plantas, bajo todo
+    CaveView? caves;           // las cuevas de hibernación, bajo todos los seres
     bool dragging;
     float dragDistance;
 
@@ -101,6 +102,13 @@ public partial class WorldView : Node2D
         BuildTerrain();
 
         foreach (var l in layers) l.Free();
+        caves?.Free();
+        caves = null;
+        if (s.Caves.Count > 0)
+        {
+            caves = new CaveView { Sim = s, View = this };
+            creatureRoot.AddChild(caves); // primero: queda debajo de las capas que se agregan después
+        }
         markers?.Free();
         spots?.Free();
         burrowLayer?.Free();

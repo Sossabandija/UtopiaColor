@@ -33,6 +33,7 @@ public partial class Game3D : Node3D
     GameSession session = null!;
     World3D world = null!;
     Pen3D pen = null!;
+    Caves3D caves = null!;
     GameMarks3D marks = null!;
     Camera3D camera = null!;
     MeshInstance3D player = null!;
@@ -55,6 +56,8 @@ public partial class Game3D : Node3D
         world.SetSimulation(session.Sim);
         pen = new Pen3D();
         AddChild(pen);
+        caves = new Caves3D();
+        AddChild(caves);
         marks = new GameMarks3D();
         AddChild(marks);
         marks.Setup(world);
@@ -79,6 +82,7 @@ public partial class Game3D : Node3D
         camera.Far = distance + World3D.ViewUnits + 5;
         world.Sync(session.X, session.Y, session.TickFraction);
         pen.Sync(session.Sim, world);
+        caves.Sync(session.Sim, world);
         PlacePlayer();
         PlaceCamera();
         marks.Sync(session, world, player.Transform);

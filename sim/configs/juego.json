@@ -1,5 +1,6 @@
-// Para el juego (godot/Juego.tscn y Juego3D.tscn, 2026-11-28): ecosistema5.json con conejos (herbívoros) que le temen al
-// jugador y que llevan dos colores.
+// Para el juego (godot/Juego.tscn y Juego3D.tscn, 2026-11-28): ecosistema7.json (desde 2026-11-29: el mundo grande, con
+// carnívoros que hibernan en cuevas en invierno; antes ecosistema5.json) con conejos (herbívoros) que le temen al jugador y
+// que llevan dos colores.
 //
 // Miedo (fearsPlayer): notan al jugador como a un carnívoro, a movement.visionTiles y en su turno de re-buscar (cada
 // tickBucketCount ticks), y reaccionan igual: se meten en su madriguera (donde no se los puede atrapar), cavan una, se
@@ -19,7 +20,7 @@
 //   a 1 que se hereda con él (y cambia hasta ±0,05 en cada cría), y se ve el mayor.
 // Por qué así, y no dominancia incompleta (el promedio de los dos): experimentos/expresion.json.
 {
-  "extends": "ecosistema5.json",
+  "extends": "ecosistema7.json",
   "genes": [
     { "name": "manchas", "shape": "polygon", "sides": 2, "boundary": "clamp", "vertexNames": ["liso", "manchado"] }
   ],

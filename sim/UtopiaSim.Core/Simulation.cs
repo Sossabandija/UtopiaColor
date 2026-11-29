@@ -45,6 +45,9 @@ public sealed class Simulation
     readonly List<Burrow>?[] burrows; // por especie: sus madrigueras (null si no tiene)
     readonly List<Burrow> allBurrows = [];
     readonly List<Ruin>?[] ruins;     // por especie: ruinas que todavía impiden cavar cerca (null si no deja ruinas)
+    readonly List<Cave> allCaves = [];
+    readonly bool[]? hibernationOpen; // por especie: ¿es tiempo de hibernar? (null si ninguna hiberna)
+    bool cavesPending;                // alguno llegó a su cueva en este tick
     readonly bool burrowsChange;      // alguna madriguera se puede derrumbar (por abandono o por el tiempo)
     readonly Rng burrowRng;           // cuánto dura cada madriguera: su propio generador, para no cambiar el resto
     readonly long[] arrivalTick;      // por especie: tick en que llega su población inicial (0 = desde el comienzo)
@@ -146,6 +149,11 @@ public sealed class Simulation
         burrowRng = new Rng(Seed ^ 0x646572727562656DUL); // "derrubem"
         ruins = species.Select(sp => sp.Config.Burrows?.Collapse is { RuinDays: > 0 } ? new List<Ruin>() : null).ToArray();
         burrows = PlaceBurrows();
+        if (species.Any(sp => sp.Config.Hibernation != null))
+        {
+            PlaceCaves();
+            hibernationOpen = new bool[s];
+        }
         burrowsChange = species.Any(sp => sp.Config.Burrows is { } b &&
             (b.Dig?.AbandonDays != null || b.Collapse?.HalfLifeDays != null || b.ColorLockDays != null));
         arrivalTick = species.Select(sp => (long)Math.Round(sp.Config.ArrivalDay * config.World.TicksPerDay)).ToArray();
@@ -170,6 +178,8 @@ public sealed class Simulation
     public IReadOnlyList<Creature> Creatures => creatures;
     /// <summary>Todas las madrigueras del mapa, de todas las especies (con dig, aparecen y se derrumban).</summary>
     public IReadOnlyList<Burrow> Burrows => allBurrows;
+    /// <summary>Las cuevas donde hibernan las especies con hibernation (vacío si ninguna hiberna).</summary>
+    public IReadOnlyList<Cave> Caves => allCaves;
 
     /// <summary>Se dispara en cada nacimiento, muerte, comida, trago y apareamiento. Null = sin costo.</summary>
     public event Action<SimEvent>? EventRaised;
@@ -223,6 +233,7 @@ public sealed class Simulation
         Tick++;
         daylight = ComputeDaylight(Tick);
         if (seasonRng != null) UpdateSeason();
+        if (hibernationOpen != null) UpdateHibernation();
         foreach (var sp in Species)
             if (arrivalTick[sp.Index] == Tick) SpawnPopulation(sp); // llega una especie que empezaba más tarde
         grid.Rebuild(creatures);
@@ -244,6 +255,7 @@ public sealed class Simulation
         }
 
         RemoveDead();
+        if (cavesPending) MoveIntoCaves();
         if (burrowsChange) UpdateBurrows();
         gridFresh = false; // todos se movieron
     }
@@ -1373,6 +1385,7 @@ public sealed class Simulation
         if (c.Partner != null) Unpair(c);
         if (c.Burrow != null) LeaveBurrow(c);
         if (c.CoverPlant != null) LeaveCover(c); // si muere una planta con escondidos, ellos la sueltan al notarlo
+        if (c.Cave != null) LeaveCave(c);
         if (c.IsPlant)
         {
             plantsPerTile[c.TileX, c.TileY]--;
@@ -1395,6 +1408,189 @@ public sealed class Simulation
 
     void Raise(SimEventType type, Creature subject, Creature? other = null, DeathCause cause = default) =>
         EventRaised?.Invoke(new SimEvent(type, subject, other, cause));
+
+    // ------------------------------------------------------------------ hibernación
+
+    /// <summary>
+    /// ¿Es tiempo de hibernar para <paramref name="species"/>? Desde que empieza hibernation.season hasta el día
+    /// hibernation.wakeDay de hibernation.wakeSeason (pasando por las estaciones de entremedio). Nunca antes de la primera
+    /// vez que llega hibernation.season (si la corrida parte entremedio, no hibernan). False si no hiberna.
+    /// </summary>
+    public bool HibernationTime(int species)
+    {
+        if (Species[species].Config.Hibernation is not { } h || Config.Seasons is not { } ss) return false;
+        int n = ss.List.Count;
+        int from = ss.List.FindIndex(x => x.Name == h.Season), wake = ss.List.FindIndex(x => x.Name == h.WakeSeason);
+        int sinceStart = (SeasonIndex - from + n) % n, untilWake = (wake - from + n) % n;
+        if (Tick / seasonTicks < sinceStart) return false; // ese invierno no alcanzó a pasar: la corrida partió después
+        return sinceStart < untilWake || (sinceStart == untilWake && SeasonDay < h.WakeDay - 1);
+    }
+
+    /// <summary>Cuántos de <paramref name="species"/> duermen en sus cuevas.</summary>
+    public int Hibernating(int species) => allCaves.Where(cv => cv.Species == species).Sum(cv => cv.sleepers.Count);
+
+    /// <summary>Abre o cierra la hibernación de cada especie: al cerrarse, todos salen de sus cuevas.</summary>
+    void UpdateHibernation()
+    {
+        foreach (var sp in Species)
+        {
+            if (sp.Config.Hibernation == null) continue;
+            bool open = HibernationTime(sp.Index);
+            if (hibernationOpen![sp.Index] && !open) WakeUp(sp.Index);
+            hibernationOpen[sp.Index] = open;
+        }
+    }
+
+    /// <summary>
+    /// Hibernación: reclama la cueva más cercana con cupo (en su turno de re-buscar) y va hacia ella antes que cualquier
+    /// necesidad; al llegar se duerme. Devuelve false si sigue como siempre: no hay cupo, o es del jugador.
+    /// </summary>
+    bool GoToCave(Creature c)
+    {
+        if (c.Domesticated || InPen(c)) return false;
+        if (c.Cave == null)
+        {
+            if (!IsBucketTick(c)) return false;
+            Cave? best = null;
+            double bestDist = double.MaxValue;
+            foreach (var cv in allCaves)
+            {
+                if (cv.Species != c.Species || !cv.HasRoom) continue;
+                double d = Map.LoopDistance(c.X, c.Y, cv.X, cv.Y);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    best = cv;
+                }
+            }
+            if (best == null) return false; // no queda cupo: sigue como siempre
+            c.Cave = best;
+            best.Claims++;
+            if (c.Burrow != null) LeaveBurrow(c);
+            if (c.CoverPlant != null) LeaveCover(c);
+            c.FleeDigging = false;
+            c.DigTicks = 0;
+        }
+        var cave = c.Cave;
+        c.TopNeed = -1; // al salir (o si se cierra la hibernación en el camino) decide de nuevo
+        if (Map.LoopDistance(c.X, c.Y, cave.X, cave.Y) <= c.Def.Config.Hibernation!.EnterTiles * Map.TileSize)
+        {
+            c.Hibernating = true; // entra al terminar el tick (MoveIntoCaves)
+            c.Intent = Intent.None;
+            cavesPending = true;
+            return true;
+        }
+        c.TargetKind = TargetKind.Cave;
+        c.TargetCreature = null;
+        c.TargetPoint = new Vec2(cave.X, cave.Y);
+        Pathfind(c, Need.Rest);
+        ApplyIntent(c);
+        return true;
+    }
+
+    /// <summary>Los que llegaron a su cueva en este tick salen del mundo (siguen contando en la población).</summary>
+    void MoveIntoCaves()
+    {
+        cavesPending = false;
+        int w = 0;
+        for (int i = 0; i < creatures.Count; i++)
+        {
+            var c = creatures[i];
+            if (!c.Hibernating)
+            {
+                creatures[w++] = c;
+                continue;
+            }
+            (c.Vx, c.Vy, c.Vz) = (0, 0, 0);
+            c.Intent = Intent.None;
+            SetTarget(c, null);
+            c.Predator = null;
+            c.Cave!.sleepers.Add(c);
+        }
+        creatures.RemoveRange(w, creatures.Count - w);
+        gridFresh = false;
+    }
+
+    /// <summary>Termina la hibernación de una especie: todos salen junto a su cueva, y los que iban en camino siguen como siempre.</summary>
+    void WakeUp(int species)
+    {
+        foreach (var cave in allCaves)
+        {
+            if (cave.Species != species) continue;
+            foreach (var c in cave.sleepers)
+            {
+                c.Hibernating = false;
+                c.Cave = null;
+                double a = rng.Angle(), r = rng.NextDouble() * Map.TileSize;
+                c.X = Map.Wrap(cave.X + r * Math.Cos(a));
+                c.Y = Map.Wrap(cave.Y + r * Math.Sin(a));
+                c.Z = Map.GroundLevel(c.X, c.Y);
+                c.Angle = a;
+                c.TopNeed = -1; // decide de nuevo qué hacer
+                Add(c);
+            }
+            cave.sleepers.Clear();
+            cave.Claims = 0;
+        }
+        foreach (var c in creatures)
+        {
+            if (c.Species != species || c.Cave == null) continue;
+            c.Cave = null; // iba en camino
+            SetTarget(c, null);
+        }
+        gridFresh = false;
+    }
+
+    /// <summary>Suelta la cueva que reclamó (al morir en el camino).</summary>
+    void LeaveCave(Creature c)
+    {
+        if (!c.Hibernating) c.Cave!.Claims--;
+        c.Cave = null;
+    }
+
+    /// <summary>
+    /// Las cuevas de las especies que hibernan: en cerros (seasons.hillMinHeight) si hay suficientes, si no en cualquier
+    /// tierra; cada una en el mejor de 64 lugares al azar (el más lejos de las que ya hay), para que queden repartidas.
+    /// Usa su propio generador al azar: no cambia el resto del mapa.
+    /// </summary>
+    void PlaceCaves()
+    {
+        var caveRng = new Rng(Seed ^ 0x6375657661733031UL); // "cuevas01"
+        var land = new List<(double X, double Y)>();
+        var hills = new List<(double X, double Y)>();
+        for (int tx = 0; tx < Map.Size; tx++)
+        {
+            for (int ty = 0; ty < Map.Size; ty++)
+            {
+                double x = (tx + 0.5) * Map.TileSize, y = (ty + 0.5) * Map.TileSize;
+                if (UnderWater(x, y)) continue;
+                land.Add((x, y));
+                if (hillTile != null && hillTile[tx, ty]) hills.Add((x, y));
+            }
+        }
+        int total = Species.Sum(sp => sp.Config.Hibernation?.Caves ?? 0);
+        var candidates = hills.Count >= 4 * total ? hills : land;
+        foreach (var sp in Species)
+        {
+            if (sp.Config.Hibernation is not { } h) continue;
+            for (int k = 0; k < h.Caves; k++)
+            {
+                (double X, double Y) best = candidates[caveRng.Below(candidates.Count)];
+                double bestDist = -1;
+                for (int t = 0; t < 64 && allCaves.Count > 0; t++)
+                {
+                    var p = candidates[caveRng.Below(candidates.Count)];
+                    double d = allCaves.Min(cv => Map.LoopDistance(p.X, p.Y, cv.X, cv.Y));
+                    if (d > bestDist)
+                    {
+                        bestDist = d;
+                        best = p;
+                    }
+                }
+                allCaves.Add(new Cave(sp.Index, best.X, best.Y, h.Capacity));
+            }
+        }
+    }
 
     // ------------------------------------------------------------------ el jugador (juego)
 
@@ -1671,6 +1867,7 @@ public sealed class Simulation
     {
         UpdateNeeds(c);
         if (c.Dead) return;
+        if (hibernationOpen != null && hibernationOpen[c.Species] && GoToCave(c)) return;
 
         // Saciado o tras una caza fallida: la comida no compite por su atención (aunque el hambre sigue corriendo).
         // Con demasiados rivales cerca (territorio), tampoco busca pareja; en el corral, solo si tiene la suya y hay lugar.
@@ -2054,7 +2251,7 @@ public sealed class Simulation
         }
 
         Intent it = Intent.None;
-        if (need <= Need.Mate || need == Need.Care || c.TargetKind == TargetKind.Refuge)
+        if (need <= Need.Mate || need == Need.Care || c.TargetKind is TargetKind.Refuge or TargetKind.Cave)
         {
             GetTargetPosition(c, m.LookAheadTicks, out double tx, out double ty);
             double sx = c.X + m.LookAheadTicks * c.Vx, sy = c.Y + m.LookAheadTicks * c.Vy;
@@ -2287,7 +2484,7 @@ public sealed class Simulation
         }
         if (c.TopNeed != Need.Food || c.TargetKind != TargetKind.Creature) return;
         var prey = c.TargetCreature!;
-        if (prey.Dead || prey.Captured) return; // se murió o se lo llevó el jugador
+        if (prey.Dead || prey.Captured || prey.Hibernating) return; // se murió, se lo llevó el jugador o está en su cueva
         // Primero la distancia: casi siempre está lejos, y ver qué le conviene comer (BestMeal) es más caro.
         if (Distance3(c, prey) >= Config.Movement.CollisionDistancePx) return;
         if (pen != null && !SameSide(c, prey)) return; // la cerca está entre los dos
@@ -2369,7 +2566,7 @@ public sealed class Simulation
     {
         if (c.TopNeed != Need.Mate || c.TargetKind != TargetKind.Creature) return;
         var partner = c.TargetCreature!;
-        if (partner.Dead || partner.Captured || partner == c || partner.Species != c.Species) return;
+        if (partner.Dead || partner.Captured || partner.Hibernating || partner == c || partner.Species != c.Species) return;
         if (c.TooCrowdedToBreed || partner.TooCrowdedToBreed) return; // territorio: con demasiados rivales cerca no se cría
         if (!FedEnoughToBreed(c) || !FedEnoughToBreed(partner)) return; // breedMinFood: con hambre no se cría
         if (Distance3(c, partner) >= Config.Movement.CollisionDistancePx) return;

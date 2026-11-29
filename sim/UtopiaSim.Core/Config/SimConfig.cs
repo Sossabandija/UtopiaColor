@@ -307,6 +307,17 @@ public sealed class SimConfig
                     Check(Genes.Any(g => g.Name == eg && g.Shape == GeneShape.Polygon && g.Sides is 2 or 3),
                         $"{who}: diploid.expressionGene '{eg}' debe ser un gen de 2 o 3 esquinas (shape polygon, sides 2 o 3).");
             }
+            if (s.Hibernation is { } hib)
+            {
+                var seasonNames = Seasons?.List.Select(x => x.Name).ToList() ?? [];
+                Check(s.Kind == SpeciesKind.Animal, $"{who}: hibernation es solo para animales.");
+                Check(seasonNames.Contains(hib.Season) && seasonNames.Contains(hib.WakeSeason) && hib.Season != hib.WakeSeason,
+                    $"{who}: hibernation necesita estaciones (seasons), y season y wakeSeason deben ser dos de ellas, distintas.");
+                Check(hib.WakeDay >= 1 && (Seasons == null || hib.WakeDay <= Math.Ceiling(Seasons.LengthDays)),
+                    $"{who}: hibernation.wakeDay debe estar entre 1 y el largo de la estación.");
+                Check(hib.Caves >= 1 && hib.Capacity >= 1 && hib.EnterTiles > 0,
+                    $"{who}: hibernation necesita caves ≥ 1, capacity ≥ 1 y enterTiles > 0.");
+            }
             if (s.Refuge is { } r)
                 Check(r.MinHeight >= 0 && r.MaxHeight <= 1 && r.MinHeight < r.MaxHeight,
                     $"{who}: refuge necesita 0 ≤ minHeight < maxHeight ≤ 1.");
@@ -621,6 +632,8 @@ public sealed class SpeciesConfig
     public RefugeConfig? Refuge { get; set; }
     /// <summary>Madrigueras con cupo donde se esconde esta especie. Null = sin madrigueras, como el original.</summary>
     public BurrowConfig? Burrows { get; set; }
+    /// <summary>Animales: hibernan en cuevas durante una parte del año (ver <see cref="HibernationConfig"/>). Null = no.</summary>
+    public HibernationConfig? Hibernation { get; set; }
     /// <summary>Cobertura: se esconde en plantas grandes, donde los cazadores lo ven solo de cerca. Null = sin cobertura, como el original.</summary>
     public CoverConfig? Cover { get; set; }
     /// <summary>
@@ -784,6 +797,29 @@ public sealed class RefugeConfig
 /// A diferencia de una zona de refugio, protege a un número fijo de individuos: con muchos, casi todos quedan afuera;
 /// con pocos, caben todos.
 /// </summary>
+/// <summary>
+/// Hibernación (requiere estaciones): al empezar la estación <see cref="Season"/>, cada uno reclama la cueva más cercana que
+/// tenga cupo y va hacia ella (antes que cualquier necesidad); al llegar duerme adentro, fuera del mundo: nadie lo ve, no
+/// se mueve ni gasta sus necesidades, pero sigue contando en la población. Si no queda cupo en ninguna, sigue como siempre
+/// (y vuelve a probar en su turno de re-buscar). Todos salen el día <see cref="WakeDay"/> de la estación
+/// <see cref="WakeSeason"/>, junto a su cueva; los que iban en camino siguen como siempre. Hay <see cref="Caves"/> cuevas
+/// en el mapa, en cerros (seasons.hillMinHeight) si hay, repartidas lejos unas de otras; no cambian el resto del mapa.
+/// </summary>
+public sealed class HibernationConfig
+{
+    /// <summary>Estación (por nombre) en que van a hibernar.</summary>
+    public string Season { get; set; } = "invierno";
+    /// <summary>Estación (por nombre) en que salen, el día <see cref="WakeDay"/> (1 = el primero).</summary>
+    public string WakeSeason { get; set; } = "primavera";
+    public int WakeDay { get; set; } = 4;
+    /// <summary>Cuántas cuevas hay en el mapa.</summary>
+    public int Caves { get; set; } = 4;
+    /// <summary>Cuántos caben en cada cueva.</summary>
+    public int Capacity { get; set; } = 20;
+    /// <summary>A qué distancia de la cueva (casillas) se entra.</summary>
+    public double EnterTiles { get; set; } = 0.5;
+}
+
 public sealed class BurrowConfig
 {
     public int Count { get; set; } = 30;

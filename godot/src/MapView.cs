@@ -8,7 +8,8 @@ namespace UtopiaViewer;
 /// se sigue del otro lado), así que con el jugador al centro todo queda a la vista por el camino más corto: si el corral se
 /// ve arriba a la derecha, está hacia allá. Arriba es el norte, como en el juego 2D y como mira la cámara del 3D al empezar.
 ///
-/// Muestra el terreno (los colores del mundo 2D), el corral y al jugador (una flecha hacia donde mira). Con
+/// Muestra el terreno (los colores del mundo 2D), las cuevas de hibernación (triángulos grises; en el mapa grande, con
+/// cuántos duermen adentro), el corral y al jugador (una flecha hacia donde mira). Con
 /// <see cref="ShowBeings"/> (la opción de desarrollador "Ver todo el mapa") muestra además los seres, en vivo: los animales
 /// del color de su gen, con el borde de su especie (como en el visor: azul los conejos, rojo los depredadores) y, con
 /// <see cref="ShowPlants"/>, las plantas como puntos chicos. Lo usan el minimapa y el mapa grande de <see cref="GameHud"/>.
@@ -65,6 +66,7 @@ public partial class MapView : Control
         DrawTextureRectRegion(terrain, area, new Rect2(center - new Vector2(res, res) / 2, new Vector2(res, res)));
 
         if (ShowBeings) DrawBeings(session, At);
+        foreach (var cave in sim.Caves) DrawCave(At(cave.X, cave.Y), cave.Sleepers.Count);
 
         if (sim.Pen is { } pen)
         {
@@ -109,6 +111,20 @@ public partial class MapView : Control
     {
         for (int i = 0; i < 8; i++) shape[i] = at + Octagon[i] * radius;
         DrawColoredPolygon(shape, color);
+    }
+
+    static readonly Color CaveRock = new(0.62f, 0.60f, 0.58f);
+
+    /// <summary>Una cueva: un triángulo gris (un cerro); en el mapa grande, con cuántos duermen adentro.</summary>
+    void DrawCave(Vector2 at, int sleeping)
+    {
+        float s = 5 * MarkScale;
+        Vector2[] hill = [at + new Vector2(0, -s), at + new Vector2(s, 0.7f * s), at + new Vector2(-s, 0.7f * s)];
+        DrawColoredPolygon(hill, CaveRock);
+        DrawPolyline([.. hill, hill[0]], Outline, 1.5f, true);
+        DrawCircle(at + new Vector2(0, 0.35f * s), 0.3f * s, Outline);
+        if (sleeping > 0 && MarkScale > 1)
+            DrawString(Palette.Font, at + new Vector2(s + 2, 0.4f * s), $"zZ {sleeping}", HorizontalAlignment.Left, -1, 12, Colors.White);
     }
 
     /// <summary>Una flecha blanca con borde negro, hacia <paramref name="facing"/> (radianes: 0 = este, π/2 = sur).</summary>

@@ -1,0 +1,20 @@
+// Ecosistema 6 (2026-11-29): ecosistema5.json en un mundo más grande, con relieve y suelo más suaves y más tierra estéril,
+// pensado para el juego: que sea normal encontrar zonas con pocos conejos. Es la variante grande+suave+esteril de
+// experimentos/mundo_grande.json:
+// - 72 × 72 casillas en vez de 51 × 51 (el doble de área), con el doble de población inicial y de madrigueras.
+// - La mitad de la frecuencia del ruido del terreno (0,075) y del suelo (0,06): cerros, lagos y manchas de suelo del doble
+//   de tamaño.
+// - 65% de la tierra estéril (fértil 10%, cultivable 25%).
+//
+// Al empezar el juego (día 3), en la mitad de los lugares de tierra hay 2 conejos o menos a 5 casillas, y en un tercio
+// ninguno; al día 100, 28% y 15% (ecosistema5: 11% y 2%, y luego 1% y 0%). Coexistieron 12 de 16 semillas los 100 días
+// (ecosistema5, 15/16): en las que fallan se extinguen los carnívoros, casi siempre en el primer invierno.
+{
+  "extends": "ecosistema5.json",
+  "world": { "size": 72, "noiseFrequency": 0.075, "fertility": { "noiseFrequency": 0.06, "sterile": 0.65 } },
+  "species": [
+    { "name": "planta", "initialCount": 308 },
+    { "name": "herbivoro", "initialCount": 104, "burrows": { "count": 120, "dig": { "maxCount": 1200 } } },
+    { "name": "carnivoro", "initialCount": 24 }
+  ]
+}

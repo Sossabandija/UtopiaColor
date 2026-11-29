@@ -1,0 +1,50 @@
+// ¿Que los carnívoros hibernen en cuevas durante el invierno los salva del primer invierno en el mundo grande? (2026-11-29,
+// para el juego.) Base: ecosistema6.json (12 de 16 coexistieron; en las que fallan se extinguen los carnívoros, casi
+// siempre en el primer invierno).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/hibernacion.json
+//     --variants base,primavera,verano,tres_cuevas
+// (las variantes son alternativas: combinarlas no tiene sentido).
+//
+// Variantes (species.hibernation de los carnívoros: en invierno cada uno va a la cueva más cercana con cupo y duerme
+// adentro, sin gastar sus necesidades; si no hay cupo, sigue como siempre):
+//   primavera     4 cuevas de 20; salen el 4.º día de la primavera.
+//   verano        4 cuevas de 20; salen el 4.º día del verano (hibernan también toda la primavera).
+//   tres_cuevas   como primavera, con 3 cuevas.
+//
+// Resultado (2026-11-29, semillas 1-16, 100 días). Promedio de las semillas que coexisten; "sin conejos" = % de 400 puntos
+// de tierra al azar sin ningún conejo a 5 casillas; "duermen" = carnívoros en las cuevas a media estación de invierno.
+//
+//                 coexisten   carnívoros   conejos    sin conejos   duermen       extinciones (día)
+//                 al día 100  día 40 / 100 día 40/100 día 40 / 100  día 30 / 78
+//   base            12/16       92 / 102   784 / 771   13% / 16%       -          s4:81 s5:54 s8:29 s14:24
+//   primavera       14/16      134 / 216   454 / 601   30% / 28%    61 / 63       s4:72 s14:24
+//   verano          14/16       76 / 224   821 / 509   21% / 25%    61 / 70       s4:76 s14:24
+//   tres_cuevas     13/16      148 / 212   603 / 831   17% / 15%    53 / 56       s4:76 s8:28 s14:24
+//
+// - Hasta el invierno las corridas son idénticas a la base (las cuevas no cambian el mapa ni la población).
+// - Hibernar salva las semillas 5 y 8, que perdían a los carnívoros en el invierno; las 4 y 14 los pierden igual, justo al
+//   empezar un invierno (días 24 y 72-76), antes de alcanzar a dormir.
+// - Duermen ~60 de ~70 carnívoros; con 3 cuevas se llenan (60) y quedan más afuera.
+// - Después del primer invierno hay el doble de carnívoros, menos conejos y más zonas sin conejos.
+// - verano (dormir también toda la primavera) coexiste igual que primavera, pero los conejos se disparan en la primavera
+//   sin cazadores (821 al día 40) y los carnívoros faltan medio año.
+// Adoptado primavera como ecosistema7.json.
+{
+  "base": "../ecosistema6.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "primavera": {
+      "species": [ { "name": "carnivoro", "hibernation": { "season": "invierno", "wakeSeason": "primavera", "wakeDay": 4, "caves": 4, "capacity": 20 } } ]
+    },
+    "verano": {
+      "species": [ { "name": "carnivoro", "hibernation": { "season": "invierno", "wakeSeason": "verano", "wakeDay": 4, "caves": 4, "capacity": 20 } } ]
+    },
+    "tres_cuevas": {
+      "species": [ { "name": "carnivoro", "hibernation": { "season": "invierno", "wakeSeason": "primavera", "wakeDay": 4, "caves": 3, "capacity": 20 } } ]
+    }
+  }
+}

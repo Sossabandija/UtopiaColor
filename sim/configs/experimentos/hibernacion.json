@@ -30,6 +30,18 @@
 // - verano (dormir también toda la primavera) coexiste igual que primavera, pero los conejos se disparan en la primavera
 //   sin cazadores (821 al día 40) y los carnívoros faltan medio año.
 // Adoptado primavera como ecosistema7.json.
+//
+// Corrección (2026-11-29, después): la tabla de arriba la midió un programa aparte que contaba una especie como extinta solo
+// al llegar a 0. Con la regla de --compare y de los demás experimentos (menos de 2 = extinta), corriendo este archivo:
+//
+//                 coexisten   extinciones (h = conejos, c = carnívoros, día)
+//   base            12/16     c77 c40 c28 c15
+//   primavera       12/16     h72 h84 h28 c15
+//   verano          13/16     h76 h28 c15
+//
+// - Hibernar no salva semillas: en las 4, 5 y 8 los carnívoros ya no se extinguen en invierno, pero los conejos bajan a 1
+//   (la regla anterior las contaba como salvadas porque ese último conejo seguía vivo). Lo que cambia es quién cae.
+// - La 14 pierde los carnívoros el día 15, antes del primer invierno, en las tres.
 {
   "base": "../ecosistema6.json",
   "days": 100,

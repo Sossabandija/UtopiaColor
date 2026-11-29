@@ -1,0 +1,77 @@
+// Bosques, arbustos, dormir en un lugar y semillas que llegan menos lejos (2026-11-29, para el juego). Base: ecosistema7.json.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/bosques.json
+//
+// Variantes:
+//   semillas     las semillas salen disparadas a la mitad de velocidad (plant.seedRangeFactor 0,5): llegan a la mitad de
+//                lejos, también las de viento.
+//   bosque       world.forest: 20% de la tierra es bosque, en manchas de unas 16 casillas. En el bosque se ve a 3 casillas
+//                (en vez de 8,6), hacia afuera y hacia adentro. ~100 arbustos (uno cada 10 casillas de bosque y uno cada
+//                100 afuera), con cupo para 10 durmiendo; no protegen.
+//   madrigueras  las madrigueras de los conejos a 9 casillas unas de otras fuera del bosque y a 5 en el bosque (en vez de 3).
+//   sueno        los conejos, al tener sueño, van a dormir al arbusto o madriguera con cupo más cercano (a 8 casillas o
+//                menos) o, si no hay, al bosque; si no llegan antes de las ~21:20 (sueño 0,65), duermen donde estén. Dormidos
+//                en un arbusto o madriguera no les baja la comida ni la sed. Los zorros van a dormir a una cueva con cupo a
+//                12 casillas o menos (si no, donde estén).
+//   zorros       (agregado después) los carnívoros ven a 4,5 casillas en el bosque (forestVisionTiles) en vez de 3; los
+//                conejos siguen en 3. Sin bosque no hace nada.
+//
+// Resultado (2026-11-29, semillas 1-16, 100 días; una especie con menos de 2 cuenta como extinta). Extinciones: h = conejos,
+// c = carnívoros, con el día.
+//
+//                                      coexisten  conejos máx.  carnívoros máx.  extinciones
+//   base (ecosistema7)                   12/16       1.655          422          h72 h84 h28 c15
+//   semillas                              8/16       1.374          293          c10 h75 h74 h36 h76 c9 h32 h74
+//   bosque                               11/16       1.628          306          h75 c11 h75 h75 h75
+//   bosque+madrigueras                    9/16       1.532          124          c7 h31 c14 h31 c5 h82 c2
+//   bosque+sueno                         10/16       1.595          316          h32 h80 c17 h76 h76 h75
+//   semillas+bosque+sueno                10/16       1.438          185          h79 c6 h29 h30 c9 c11
+//   semillas+bosque+madrigueras+sueno    11/16       1.900          163          h34 h31 h80 c5 c4
+//   bosque+zorros                        13/16       1.653          364          h77 c6 h75
+//   semillas+bosque+madrigueras+zorros+sueno
+//                                        12/16       1.969          269          h34 h75 h76 c9
+//
+// - Con 16 semillas, ±2 es ruido: solo "semillas" sola es claramente peor. Los conejos se extinguen siempre en un invierno
+//   (días 28-36 y 72-84, cuando las plantas de las llanuras se marchitan) y los carnívoros al comienzo (días 2-17), en todas
+//   las variantes: los mismos dos modos que en ecosistema7.
+// - Semillas a la mitad: en primavera las llanuras se repueblan más lento desde los cerros, y en el segundo invierno se
+//   extinguen más conejos (4 contra 1). Junto con el bosque y el sueño, no se nota (10-11/16).
+// - Madrigueras a 9 y 5 casillas: de ~100 madrigueras quedan ~40-70 (las del bosque son ~60%). Con menos refugio, los
+//   carnívoros arrasan con los conejos al comienzo y se mueren de hambre (4 extinciones tempranas en bosque+madrigueras).
+// - De los conejos dormidos a medianoche, ~55% está en un arbusto, ~22% en una madriguera, ~4% en el bosque y ~20% a la
+//   intemperie (semilla 1, días 2-11, todo junto). Entre 35% y 50% de los conejos está en el bosque (que es el 20% de la
+//   tierra).
+// - Semillas a la mitad (ecosistema8, 3 días): la mediana de una semilla normal baja de 2,5 a 1,3 casillas, el 10% más
+//   lejano de más de 6,7 a más de 3,5, y la más lejana de 23 a 10; las de viento, de 3,5 a 1,8 de mediana.
+// - Con todo junto hay más conejos y muchos menos carnívoros (máximo ~165 contra ~420): en el bosque se cazan poco.
+// - Zorros a 4,5 en el bosque (pedido después): 1-2 semillas más que con 3 (ruido) y más carnívoros (máximo ~270 contra
+//   ~165 con todo junto), más cerca de ecosistema7 (~420).
+// Adoptado semillas+bosque+madrigueras+zorros+sueno como ecosistema8.json (es lo que se pidió para el juego; 12/16, igual que
+// ecosistema7).
+{
+  "base": "../ecosistema7.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "semillas": {
+      "species": [ { "name": "planta", "plant": { "seedRangeFactor": 0.5 } } ]
+    },
+    "bosque": {
+      "world": { "forest": { "fraction": 0.2, "noiseFrequency": 0.06, "visionTiles": 3, "bushesPerForestTile": 0.1, "bushesPerOpenTile": 0.01, "bushCapacity": 10 } }
+    },
+    "madrigueras": {
+      "species": [ { "name": "herbivoro", "burrows": { "minSpacingTiles": 9, "forestSpacingTiles": 5 } } ]
+    },
+    "zorros": {
+      "species": [ { "name": "carnivoro", "forestVisionTiles": 4.5 } ]
+    },
+    "sueno": {
+      "species": [
+        { "name": "herbivoro", "sleep": { "places": [ "bush", "burrow", "forest" ], "searchTiles": 8, "forceAt": 0.65, "noDrainIn": [ "bush", "burrow" ] } },
+        { "name": "carnivoro", "sleep": { "places": [ "cave" ], "searchTiles": 12, "forceAt": 0.65, "noDrainIn": [ ] } }
+      ]
+    }
+  }
+}

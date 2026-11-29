@@ -26,6 +26,10 @@ public partial class World3D : Node3D
     const float RabbitLength = 0.32f;
     const float PredatorLength = 0.55f;
     const float BurrowWidth = 0.55f;
+    const float TreeHeight = 1.5f;
+    /// <summary>No se dibujan los árboles a menos de esto (unidades) de la línea entre la cámara y el jugador: lo taparían.</summary>
+    const float SeeThroughRadius = 0.75f;
+    const float BushWidth = 0.75f;
 
     Simulation sim = null!;
     GeneDef? colorGene;
@@ -38,6 +42,8 @@ public partial class World3D : Node3D
     DirectionalLight3D sun = null!;
     DirectionalLight3D moon = null!;
     InstanceLayer3D stems = null!, flowers = null!, seeds = null!, markers = null!, burrows = null!;
+    InstanceLayer3D? treeLayer, bushLayer; // con bosques
+    List<ForestDecor.Tree> trees = [];
     InstanceLayer3D?[] animals = [];
     float[] speciesLength = [];
     double focusX, focusY, cull; // del último Sync (px)
@@ -48,6 +54,12 @@ public partial class World3D : Node3D
     /// <see cref="ViewUnits"/> después, así que de lejos se ve más mundo.
     /// </summary>
     public float CameraDistance { get; set; } = 5;
+
+    /// <summary>
+    /// Desde dónde mira la cámara y a quién (unidades): los árboles que quedan entre los dos no se dibujan, para que el bosque
+    /// no tape al jugador. Null = se dibujan todos.
+    /// </summary>
+    public (Vector3 From, Vector3 To)? SeeThrough { get; set; }
 
     /// <summary>Altura (unidades) del suelo dibujado en (x, y) (px).</summary>
     public float GroundY(double x, double y) => (float)(sim.Map.GroundLevel(x, y) * UnitsPerPx * VerticalScale);
@@ -89,6 +101,17 @@ public partial class World3D : Node3D
         return Math.Abs(dx) <= cull && Math.Abs(dy) <= cull;
     }
 
+    /// <summary>¿Queda un árbol en (x, z) (visto desde arriba) entre la cámara y el jugador, o encima del jugador?</summary>
+    static bool Blocks(float x, float z, Vector3 from, Vector3 to)
+    {
+        float sx = to.X - from.X, sz = to.Z - from.Z, len2 = sx * sx + sz * sz;
+        if (len2 < 1e-6f) return false;
+        float t = ((x - from.X) * sx + (z - from.Z) * sz) / len2;
+        if (t < 0 || t > 1.08f) return false;
+        float px = from.X + t * sx - x, pz = from.Z + t * sz - z;
+        return px * px + pz * pz < SeeThroughRadius * SeeThroughRadius;
+    }
+
     /// <summary>Cuánto hay que mover algo que está en (x, y) (px) para ponerlo en la copia del toro más cercana al foco (unidades).</summary>
     public Vector3 CopyOffset(double x, double y) => new(
         (float)((focusX + sim.Map.Delta(x - focusX) - x) * UnitsPerPx), 0, (float)((focusY + sim.Map.Delta(y - focusY) - y) * UnitsPerPx));
@@ -109,6 +132,9 @@ public partial class World3D : Node3D
         seeds = new InstanceLayer3D(this, Meshes3D.Ball(), colors: true, bounds, shadows: false);
         markers = new InstanceLayer3D(this, Meshes3D.Ball(), colors: true, bounds, shadows: false);
         burrows = new InstanceLayer3D(this, Meshes3D.Burrow(), colors: false, bounds);
+        trees = ForestDecor.Trees(sim);
+        treeLayer = trees.Count > 0 ? new InstanceLayer3D(this, Meshes3D.Tree(), colors: false, bounds) : null;
+        bushLayer = sim.Bushes.Count > 0 ? new InstanceLayer3D(this, Meshes3D.Bush(), colors: false, bounds) : null;
         animals = new InstanceLayer3D?[sim.Species.Count];
         speciesLength = new float[sim.Species.Count];
         foreach (var sp in sim.Species)
@@ -192,6 +218,33 @@ public partial class World3D : Node3D
                 new Vector3(BurrowWidth, BurrowWidth, BurrowWidth), Colors.White);
         }
         burrows.End();
+
+        // El bosque: árboles (solo dibujo) y arbustos.
+        if (treeLayer != null)
+        {
+            treeLayer.Begin();
+            foreach (var t in trees)
+            {
+                double dx = map.Delta(t.X - focusX), dy = map.Delta(t.Y - focusY);
+                if (Math.Abs(dx) > cull || Math.Abs(dy) > cull) continue;
+                float h = TreeHeight * t.Size, ux = (float)((focusX + dx) * UnitsPerPx), uz = (float)((focusY + dy) * UnitsPerPx);
+                if (SeeThrough is var (from, to) && Blocks(ux, uz, from, to)) continue;
+                treeLayer.Add(ux, GroundY(t.X, t.Y) - 0.05f, uz, t.Yaw, new Vector3(0.5f * h, h, 0.5f * h), Colors.White);
+            }
+            treeLayer.End();
+        }
+        if (bushLayer != null)
+        {
+            bushLayer.Begin();
+            foreach (var b in sim.Bushes)
+            {
+                double dx = map.Delta(b.X - focusX), dy = map.Delta(b.Y - focusY);
+                if (Math.Abs(dx) > cull || Math.Abs(dy) > cull) continue;
+                bushLayer.Add((float)((focusX + dx) * UnitsPerPx), GroundY(b.X, b.Y), (float)((focusY + dy) * UnitsPerPx),
+                    (float)(b.X * 0.013), new Vector3(BushWidth, BushWidth, BushWidth), Colors.White);
+            }
+            bushLayer.End();
+        }
 
         // El agua sigue al foco (sus olas dependen de la posición en el mundo, así que no se nota que se mueve).
         water.Position = new Vector3((float)(focusX * UnitsPerPx), WaterY, (float)(focusY * UnitsPerPx));
@@ -285,15 +338,19 @@ public partial class World3D : Node3D
         {
             c = c.Darkened(0.35f); // fondo del agua
         }
-        else if (sim.Config.World.Fertility != null)
+        else
         {
             var (tx, ty) = map.TileOf(x, y);
-            c = sim.SoilOf(tx, ty) switch
+            if (sim.Config.World.Fertility != null)
             {
-                Soil.Fertile => c.Lerp(new Color(0.16f, 0.40f, 0.10f), 0.35f),
-                Soil.Sterile => c.Lerp(new Color(0.82f, 0.78f, 0.70f), 0.45f),
-                _ => c,
-            };
+                c = sim.SoilOf(tx, ty) switch
+                {
+                    Soil.Fertile => c.Lerp(new Color(0.16f, 0.40f, 0.10f), 0.35f),
+                    Soil.Sterile => c.Lerp(new Color(0.82f, 0.78f, 0.70f), 0.45f),
+                    _ => c,
+                };
+            }
+            if (sim.IsForestTile(tx, ty)) c = c.Lerp(Palette.ForestFloor, 0.5f); // bosque: suelo verde oscuro
         }
         // Un poco más apagado que el original: el color de los seres es lo que tiene que resaltar.
         float luma = 0.3f * c.R + 0.59f * c.G + 0.11f * c.B;

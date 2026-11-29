@@ -217,6 +217,18 @@ public partial class InspectorView : Control
     {
         if (c.Hibernating) return "hiberna en su cueva";
         if (c.TargetKind == TargetKind.Cave) return "va a hibernar a su cueva";
+        if (c.SleepPlace != SleepPlace.None)
+        {
+            string place = c.SleepPlace switch
+            {
+                SleepPlace.Bush => "en un arbusto",
+                SleepPlace.Burrow => "en su madriguera",
+                SleepPlace.Forest => "en el bosque",
+                SleepPlace.Cave => "en su cueva",
+                _ => "a la intemperie",
+            };
+            return c.Asleep ? $"duerme {place}" : $"va a dormir {place}";
+        }
         string target = c.TargetKind switch
         {
             TargetKind.Creature => $"{c.TargetCreature!.Def.Name} #{c.TargetCreature.Id}",

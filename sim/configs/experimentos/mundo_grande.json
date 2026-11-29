@@ -33,6 +33,10 @@
 //   (7/16) es claramente peor.
 // - grande+suave+esteril tiene en total más conejos que la base (771 contra 692 al día 100) con un 40% menos de densidad,
 //   ~2.400 plantas en vez de ~1.700 y corre a 7.000 ticks/s (el juego necesita 30).
+//
+// Ojo (2026-11-29, después): "coexisten" lo midió un programa aparte que contaba una especie como extinta solo al llegar a 0,
+// no con menos de 2 como --compare. Con la regla de --compare: base (ecosistema5) 15/16 (experimentos/suelo_pobre.json) y
+// grande+suave+esteril (ecosistema6) 12/16 (experimentos/hibernacion.json, variante base), igual que aquí.
 {
   "base": "../ecosistema5.json",
   "days": 100,

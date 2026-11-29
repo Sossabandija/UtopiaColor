@@ -48,6 +48,9 @@ public partial class WorldView : Node2D
     SpeciesLayer? ruinLayer;   // ruinas de madrigueras derrumbadas, bajo las madrigueras
     SpeciesLayer? tilledLayer; // tierra revuelta: casillas con lugar extra para plantas, bajo todo
     CaveView? caves;           // las cuevas de hibernación, bajo todos los seres
+    SpeciesLayer? treeLayer;   // copas de los árboles del bosque (solo dibujo), bajo las plantas
+    SpeciesLayer? bushLayer;   // arbustos, sobre las plantas y bajo los animales
+    List<ForestDecor.Tree> trees = [];
     bool dragging;
     float dragDistance;
 
@@ -114,6 +117,8 @@ public partial class WorldView : Node2D
         burrowLayer?.Free();
         ruinLayer?.Free();
         tilledLayer?.Free();
+        treeLayer?.Free();
+        bushLayer?.Free();
         // Plantas primero para que queden debajo de los animales; entre medio, sus frutos y abrojos y las madrigueras.
         // Debajo de todo, la tierra revuelta.
         float width = (float)s.Map.Width;
@@ -122,6 +127,8 @@ public partial class WorldView : Node2D
         tilledLayer = s.Species.Any(sp => sp.Config.Burrows?.Collapse is { TilledSlots: > 0 })
             ? new SpeciesLayer(creatureRoot, -1, Meshes.Square, withBorder: false, default, Copies())
             : null;
+        trees = ForestDecor.Trees(s);
+        treeLayer = trees.Count > 0 ? new SpeciesLayer(creatureRoot, -1, Meshes.Circle, withBorder: true, Palette.TreeRim, Copies()) : null;
         layers = new SpeciesLayer[s.Species.Count];
         foreach (var sp in s.Species.Where(sp => sp.IsPlant))
             layers[sp.Index] = new SpeciesLayer(creatureRoot, sp, Palette.ForSpecies(sp.Index), Copies());
@@ -134,6 +141,7 @@ public partial class WorldView : Node2D
         burrowLayer = s.Species.Any(sp => s.HasBurrows(sp.Index)) // también si parten en 0 y las cavan
             ? new SpeciesLayer(creatureRoot, -1, Meshes.Circle, withBorder: true, Palette.BurrowRim, Copies())
             : null;
+        bushLayer = s.Bushes.Count > 0 ? new SpeciesLayer(creatureRoot, -1, Meshes.Circle, withBorder: true, Palette.BushRim, Copies()) : null;
         foreach (var sp in s.Species.Where(sp => !sp.IsPlant))
             layers[sp.Index] = new SpeciesLayer(creatureRoot, sp, Palette.ForSpecies(sp.Index), Copies());
         spots = colorGene != null && s.Species.Any(sp => sp.Config.Diploid != null)
@@ -261,6 +269,27 @@ public partial class WorldView : Node2D
                 burrowLayer.Add(at, 0, r, fill);
             }
             burrowLayer.End();
+        }
+
+        // Bosque: las copas de los árboles y los arbustos (más claros mientras más duermen en ellos).
+        if (treeLayer != null)
+        {
+            treeLayer.Begin(trees.Count);
+            float r = 0.26f * (float)sim.Map.TileSize;
+            foreach (var tree in trees)
+                if (Place(tree.X, tree.Y, view, out var at)) treeLayer.Add(at, 0, r * tree.Size, Palette.TreeTop);
+            treeLayer.End();
+        }
+        if (bushLayer != null)
+        {
+            bushLayer.Begin(sim.Bushes.Count);
+            float r = Math.Max(MinBurrowScreenPx / zoom, 0.2f * (float)sim.Map.TileSize);
+            foreach (var b in sim.Bushes)
+            {
+                if (!Place(b.X, b.Y, view, out var at)) continue;
+                bushLayer.Add(at, 0, r, Palette.Bush.Lightened(0.35f * b.Claims / b.Capacity));
+            }
+            bushLayer.End();
         }
 
         if (Selected is { Dead: true }) Follow = false;
@@ -429,7 +458,7 @@ public partial class WorldView : Node2D
 
     /// <summary>
     /// El color del terreno en (<paramref name="x"/>, <paramref name="y"/>), sin apagar: la altura, el relieve (sombreado por
-    /// pendiente, muestreado a <paramref name="step"/>), el agua y, con <paramref name="soil"/>, el suelo. Lo usan el mundo
+    /// pendiente, muestreado a <paramref name="step"/>), el agua, el bosque y, con <paramref name="soil"/>, el suelo. Lo usan el mundo
     /// 2D (apagado, para que resalten los seres) y el mapa del juego (<see cref="MapView"/>).
     /// </summary>
     internal static Color TerrainColor(Simulation sim, double x, double y, double step, bool soil)
@@ -450,16 +479,20 @@ public partial class WorldView : Node2D
             float prog = (float)Math.Clamp(1 + (ground - water) / 100, 0, 1);
             c = WaterColor.Lerp(c.Darkened(0.25f), prog);
         }
-        else if (soil && sim.Config.World.Fertility != null)
+        else
         {
-            // Malla de suelo: fértil más verde y oscuro, estéril pálido como roca; cultivable queda igual.
             var (tx, ty) = map.TileOf(x, y);
-            c = sim.SoilOf(tx, ty) switch
+            if (soil && sim.Config.World.Fertility != null)
             {
-                Soil.Fertile => c.Lerp(SoilFertileTint, 0.40f),
-                Soil.Sterile => c.Lerp(SoilSterileTint, 0.55f),
-                _ => c,
-            };
+                // Malla de suelo: fértil más verde y oscuro, estéril pálido como roca; cultivable queda igual.
+                c = sim.SoilOf(tx, ty) switch
+                {
+                    Soil.Fertile => c.Lerp(SoilFertileTint, 0.40f),
+                    Soil.Sterile => c.Lerp(SoilSterileTint, 0.55f),
+                    _ => c,
+                };
+            }
+            if (sim.IsForestTile(tx, ty)) c = c.Lerp(Palette.ForestFloor, 0.55f); // bosque: verde oscuro
         }
         return c;
     }

@@ -41,6 +41,12 @@ static class Palette
     /// <summary>Ruina de una madriguera derrumbada (relleno, semitransparente) y tierra revuelta (casilla con lugar extra).</summary>
     public static readonly Color Ruin = new(0.55f, 0.42f, 0.28f, 0.55f);
     public static readonly Color Tilled = new(0.40f, 0.26f, 0.12f);
+    /// <summary>Bosques (world.forest): el suelo del bosque, las copas de los árboles (relleno y borde) y los arbustos.</summary>
+    public static readonly Color ForestFloor = new(0.10f, 0.30f, 0.12f);
+    public static readonly Color TreeTop = new(0.13f, 0.30f, 0.14f, 0.85f);
+    public static readonly Color TreeRim = new(0.06f, 0.15f, 0.07f, 0.85f);
+    public static readonly Color Bush = new(0.50f, 0.64f, 0.20f);
+    public static readonly Color BushRim = new(0.24f, 0.32f, 0.08f);
     /// <summary>Malla de suelo (world.fertility), por <see cref="UtopiaSim.Soil"/>: estéril, cultivable, fértil. Para gráficos y leyenda.</summary>
     public static readonly Color[] Soil = [new(0.70f, 0.70f, 0.72f), new(0.90f, 0.72f, 0.35f), new(0.35f, 0.82f, 0.30f)];
 

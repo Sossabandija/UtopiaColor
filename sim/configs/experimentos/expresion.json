@@ -52,6 +52,8 @@
 // - Con 16 semillas, diferencias de coexistencia de 1 a 3 son ruido; 9/16 (gen_rec) habría que confirmarlo.
 // - liso_manchado (lo que usa juego.json) da lo mismo que completa_rec, como se esperaba (las manchas solo se ven), con
 //   ~1 de cada 10 conejos manchado durante los 40 días.
+// Ojo (2026-11-29, después): "coexisten" lo midió un programa aparte, que cuenta las semillas con las 3 especies vivas (al
+// menos 1) en el día de la muestra; --compare y los demás experimentos cuentan extinta una especie con menos de 2.
 {
   "base": "../ecosistema5.json",
   "days": 40,

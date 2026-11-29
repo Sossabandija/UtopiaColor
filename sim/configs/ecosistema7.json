@@ -6,10 +6,11 @@
 // sigue como siempre. Hay 4 cuevas de 20, en los cerros y lejos unas de otras. Todos salen el 4.º día de la primavera,
 // junto a su cueva.
 //
-// Coexistieron 14 de 16 semillas los 100 días (ecosistema6, 12/16): se salvan las que perdían a los carnívoros en el
-// invierno; las 2 que siguen fallando los pierden justo al empezar un invierno, antes de alcanzar a dormir. Duermen ~60 de ~70
-// carnívoros. Al día 100 hay el doble de carnívoros (~215 contra ~100) y menos conejos (~600 contra ~770), y más lugares
-// sin conejos cerca (28% contra 16%).
+// Coexistieron 12 de 16 semillas los 100 días, igual que ecosistema6 (una especie con menos de 2 cuenta como extinta; el
+// 14/16 que se anotó primero contaba extinta solo con 0). Cambia quién cae: en las semillas donde ecosistema6 perdía los
+// carnívoros en invierno, aquí los carnívoros sobreviven pero los conejos bajan a 1. Duermen ~60 de ~70 carnívoros. Al día
+// 100 hay el doble de carnívoros (~215 contra ~100) y menos conejos (~600 contra ~770), y más lugares sin conejos cerca
+// (28% contra 16%).
 {
   "extends": "ecosistema6.json",
   "species": [

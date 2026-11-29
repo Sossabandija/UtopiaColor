@@ -154,6 +154,10 @@ public sealed class SimConfig
             Check(fe.Fertile >= 0 && fe.Sterile >= 0 && fe.Fertile + fe.Sterile <= 1 && fe.FertilePlants >= 0 && fe.CultivablePlants >= 0 &&
                   fe.SterilePlants >= 0 && fe.NoiseFrequency > 0 && fe.NoiseOctaves >= 1,
                 "world.fertility: fertile y sterile ≥ 0 y que sumen a lo más 1; las plantas por casilla ≥ 0; noiseFrequency > 0 y noiseOctaves ≥ 1.");
+        if (World.Forest is { } fo)
+            Check(fo.Fraction is >= 0 and <= 1 && fo.NoiseFrequency > 0 && fo.NoiseOctaves >= 1 && fo.VisionTiles >= 0 &&
+                  fo.BushesPerForestTile >= 0 && fo.BushesPerOpenTile >= 0 && fo.BushCapacity >= 1 && fo.BushEnterTiles > 0,
+                "world.forest: fraction entre 0 y 1; noiseFrequency y bushEnterTiles > 0; noiseOctaves y bushCapacity ≥ 1; visionTiles y arbustos por casilla ≥ 0.");
         Check(Needs.Caps.Length == Need.Count, $"needs.caps debe tener {Need.Count} valores ({string.Join(", ", Need.Names)}).");
 
         var geneNames = new HashSet<string>();
@@ -199,6 +203,7 @@ public sealed class SimConfig
                 var p = s.Plant ?? new PlantConfig();
                 Check(p.HeightTolerance > 0, $"{who}: plant.heightTolerance debe ser positivo.");
                 Check(p.SizeLossOnSeed > 0, $"{who}: plant.sizeLossOnSeed debe ser positivo.");
+                Check(p.SeedRangeFactor > 0, $"{who}: plant.seedRangeFactor debe ser positivo.");
                 if (p.Seedling is { } sd)
                 {
                     Check(sd.UntilSize > 0 && sd.UntilSize <= p.SeedAtSize, $"{who}: plant.seedling.untilSize debe estar entre 0 y plant.seedAtSize.");
@@ -223,8 +228,8 @@ public sealed class SimConfig
                             $"{who}: plant.dispersal.burr: maxSeeds y maxOnPlant ≥ 1, dropEveryDays > 0.");
                 }
                 Check(s.DigestDays == 0 && s.MateRangeTiles == null && s.DietGene == null && s.Territory == null && s.Burrows == null && s.Cover == null &&
-                      s.Epigenetics == null,
-                    $"{who}: digestDays, mateRangeTiles, dietGene, territory, burrows, cover y epigenetics son solo para animales.");
+                      s.Epigenetics == null && s.Sleep == null && s.ForestVisionTiles == null,
+                    $"{who}: digestDays, mateRangeTiles, dietGene, territory, burrows, cover, epigenetics, sleep y forestVisionTiles son solo para animales.");
             }
             else
             {
@@ -232,6 +237,7 @@ public sealed class SimConfig
                 Check(s.Speed >= 0, $"{who}: speed no puede ser negativo.");
                 Check(s.DigestDays >= 0, $"{who}: digestDays no puede ser negativo.");
                 Check(s.MateRangeTiles is null or > 0, $"{who}: mateRangeTiles debe ser positivo.");
+                Check(s.ForestVisionTiles is null or >= 0, $"{who}: forestVisionTiles no puede ser negativo.");
                 Check(s.Plant == null, $"{who}: plant es solo para plantas.");
                 if (s.Territory is { } t)
                     Check(t.RadiusTiles > 0 && t.Interference >= 0 && t.FailCooldownDays >= 0 && t.Tolerance >= 0 && t.MaxRivalsToBreed is null or >= 0,
@@ -254,10 +260,17 @@ public sealed class SimConfig
                     }
                     Check(b.ColorLockDays is null or > 0, $"{who}: burrows.colorLockDays debe ser positivo.");
                     Check(b.ColorLockDays == null || b.MaxColorDistance != null, $"{who}: burrows.colorLockDays necesita maxColorDistance.");
-                    Check(b.SearchTiles > 0 && b.EnterTiles > 0 && b.MinSpacingTiles >= 0,
-                        $"{who}: burrows.searchTiles y enterTiles deben ser positivos; minSpacingTiles, ≥ 0.");
+                    Check(b.SearchTiles > 0 && b.EnterTiles > 0 && b.MinSpacingTiles >= 0 && b.ForestSpacingTiles is null or >= 0,
+                        $"{who}: burrows.searchTiles y enterTiles deben ser positivos; minSpacingTiles y forestSpacingTiles, ≥ 0.");
                     Check(b.MinHeight >= 0 && b.MaxHeight <= 1 && b.MinHeight < b.MaxHeight,
                         $"{who}: burrows necesita 0 ≤ minHeight < maxHeight ≤ 1.");
+                }
+                if (s.Sleep is { } sl)
+                {
+                    static bool IsPlace(SleepPlace p) => p is SleepPlace.Bush or SleepPlace.Burrow or SleepPlace.Forest or SleepPlace.Cave;
+                    Check(sl.Places.Count > 0 && sl.Places.All(IsPlace) && sl.NoDrainIn.All(IsPlace),
+                        $"{who}: sleep.places (al menos uno) y sleep.noDrainIn solo pueden tener bush, burrow, forest o cave.");
+                    Check(sl.SearchTiles > 0 && sl.ForceAt is >= 0 and <= 1, $"{who}: sleep.searchTiles debe ser positivo y forceAt estar entre 0 y 1.");
                 }
                 if (s.Cover is { } cv)
                     Check(cv.Capacity >= 1 && cv.SearchTiles > 0 && cv.EnterTiles > 0 && cv.VisibleTiles >= 0 && cv.MinPlantSize >= 0,
@@ -418,6 +431,8 @@ public sealed class WorldConfig
     /// Null = todas las casillas iguales, como el original.
     /// </summary>
     public FertilityConfig? Fertility { get; set; }
+    /// <summary>Bosques y arbustos (ver <see cref="ForestConfig"/>). Null = sin bosques, como el original.</summary>
+    public ForestConfig? Forest { get; set; }
     /// <summary>
     /// Modo rápido de plantas: cada planta ya establecida se actualiza (crece, suelta semilla, riesgo de brote) una vez cada
     /// tantos ticks, con ese múltiplo de crecimiento, en vez de en cada tick. Cada planta tiene su turno (según su número),
@@ -474,6 +489,37 @@ public sealed class FertilityConfig
     /// <summary>Frecuencia del ruido del suelo, en ciclos por casilla: con 0,12, manchas de unas 8 casillas.</summary>
     public double NoiseFrequency { get; set; } = 0.12;
     public int NoiseOctaves { get; set; } = 3;
+}
+
+/// <summary>
+/// Bosques: manchas de casillas de tierra, de un ruido propio (de unas 1/noiseFrequency casillas), que cubren la fracción
+/// fraction de la tierra. En el bosque se ve menos: un animal que está en el bosque ve hasta visionTiles, y a uno que está
+/// en el bosque se lo ve también solo hasta visionTiles (al buscar comida y al ver a su depredador o al jugador; la búsqueda
+/// de pareja no cambia). Hay arbustos, bushesPerForestTile por casilla de bosque y bushesPerOpenTile por casilla de tierra
+/// fuera del bosque, donde duermen hasta bushCapacity animales (ver species.sleep); no protegen de nada. Con
+/// burrows.forestSpacingTiles, las madrigueras del bosque pueden quedar más juntas. Los árboles son solo del dibujo.
+/// Usa su propio generador al azar: no cambia el resto del mapa ni la población inicial.
+/// </summary>
+public sealed class ForestConfig
+{
+    /// <summary>Fracción de las casillas de tierra que son bosque.</summary>
+    public double Fraction { get; set; } = 0.2;
+    /// <summary>Frecuencia del ruido de los bosques, en ciclos por casilla: con 0,06, manchas de unas 16 casillas.</summary>
+    public double NoiseFrequency { get; set; } = 0.06;
+    public int NoiseOctaves { get; set; } = 3;
+    /// <summary>
+    /// Hasta dónde se ve en el bosque (casillas), hacia afuera y hacia adentro (en vez de movement.visionTiles). Una especie
+    /// puede tener la suya (forestVisionTiles).
+    /// </summary>
+    public double VisionTiles { get; set; } = 3;
+    /// <summary>Arbustos por casilla de bosque (0,1 = uno cada 10 casillas, al azar).</summary>
+    public double BushesPerForestTile { get; set; } = 0.1;
+    /// <summary>Arbustos por casilla de tierra fuera del bosque.</summary>
+    public double BushesPerOpenTile { get; set; } = 0.01;
+    /// <summary>Cuántos animales duermen a la vez en un arbusto.</summary>
+    public int BushCapacity { get; set; } = 10;
+    /// <summary>A qué distancia del arbusto (casillas) ya está en él.</summary>
+    public double BushEnterTiles { get; set; } = 0.3;
 }
 
 public sealed class MovementConfig
@@ -634,6 +680,13 @@ public sealed class SpeciesConfig
     public BurrowConfig? Burrows { get; set; }
     /// <summary>Animales: hibernan en cuevas durante una parte del año (ver <see cref="HibernationConfig"/>). Null = no.</summary>
     public HibernationConfig? Hibernation { get; set; }
+    /// <summary>
+    /// Animales, con bosques (world.forest): hasta dónde ve esta especie en el bosque (casillas): estando en el bosque, y
+    /// mirando hacia adentro desde afuera. Null = world.forest.visionTiles.
+    /// </summary>
+    public double? ForestVisionTiles { get; set; }
+    /// <summary>Animales: duermen en un lugar (arbusto, madriguera, bosque o cueva; ver <see cref="SleepConfig"/>). Null = donde estén.</summary>
+    public SleepConfig? Sleep { get; set; }
     /// <summary>Cobertura: se esconde en plantas grandes, donde los cazadores lo ven solo de cerca. Null = sin cobertura, como el original.</summary>
     public CoverConfig? Cover { get; set; }
     /// <summary>
@@ -672,6 +725,12 @@ public sealed class PlantConfig
     /// <summary>...y pierde esto de tamaño.</summary>
     public double SizeLossOnSeed { get; set; } = 0.5;
     public double SeedBounceChance { get; set; } = 0.5;
+    /// <summary>
+    /// Alcance de las semillas, en veces el normal: multiplica la velocidad con que sale disparada toda semilla (también la de
+    /// viento, la que sale de un estómago o de un abrojo, y cada rebote). 1 = como el original (la mitad cae a menos de
+    /// ~2,5 casillas, pero los rebotes llevan algunas a más de 10).
+    /// </summary>
+    public double SeedRangeFactor { get; set; } = 1;
     /// <summary>Etapa de brote frágil. Null = apagada (como el original: el brote solo muere si cae en una casilla llena).</summary>
     public SeedlingConfig? Seedling { get; set; }
     /// <summary>Modos de dispersión de semillas según un gen triangular. Null = apagada (semilla normal, como el original).</summary>
@@ -820,6 +879,36 @@ public sealed class HibernationConfig
     public double EnterTiles { get; set; } = 0.5;
 }
 
+/// <summary>
+/// Dónde duerme un animal (species.sleep). Bush = un arbusto (world.forest); Burrow = una madriguera suya (burrows);
+/// Forest = el bosque (world.forest); Cave = una cueva suya (hibernation). En el estado de un animal, None = no duerme y
+/// Open = se durmió donde estaba.
+/// </summary>
+public enum SleepPlace { None, Bush, Burrow, Forest, Cave, Open }
+
+/// <summary>
+/// Dormir en un lugar. Cuando el sueño pasa a ser su necesidad más urgente, va a dormir al arbusto, madriguera o cueva con
+/// cupo más cercano de los de places, a menos de searchTiles (reclamarlo ocupa su cupo); si no hay, al bosque más cercano a
+/// esa distancia, si el bosque está en places. Al llegar se duerme y no se mueve hasta que otra necesidad pese más. Si no
+/// hay ningún lugar a su alcance, o si el sueño llega a forceAt o menos antes de llegar, duerme donde está.
+/// Mientras duerme en un lugar de noDrainIn no le bajan la comida ni la sed. Dormir en una madriguera protege como
+/// siempre; en un arbusto o en el bosque, no (en el bosque solo se lo ve de cerca). En el corral duerme donde está.
+/// </summary>
+public sealed class SleepConfig
+{
+    /// <summary>Dónde puede dormir: bush, burrow, forest, cave.</summary>
+    public List<SleepPlace> Places { get; set; } = [SleepPlace.Bush, SleepPlace.Burrow, SleepPlace.Forest];
+    /// <summary>Hasta qué distancia (casillas) busca dónde dormir.</summary>
+    public double SearchTiles { get; set; } = 8;
+    /// <summary>
+    /// Con el sueño en esto o menos (la necesidad va de 1, descansado, a needs.caps de sueño a medianoche), duerme donde
+    /// esté aunque no haya llegado. Con caps 0,6, 0,65 es hacia las 21:20.
+    /// </summary>
+    public double ForceAt { get; set; } = 0.65;
+    /// <summary>Dónde no le bajan la comida ni la sed mientras duerme: bush, burrow, forest, cave.</summary>
+    public List<SleepPlace> NoDrainIn { get; set; } = [SleepPlace.Bush, SleepPlace.Burrow];
+}
+
 public sealed class BurrowConfig
 {
     public int Count { get; set; } = 30;
@@ -827,6 +916,8 @@ public sealed class BurrowConfig
     public double SearchTiles { get; set; } = 8;
     /// <summary>Distancia mínima entre dos madrigueras, para repartirlas por el mapa.</summary>
     public double MinSpacingTiles { get; set; } = 3;
+    /// <summary>Distancia mínima en el bosque (world.forest): para una madriguera nueva en el bosque. Null = minSpacingTiles.</summary>
+    public double? ForestSpacingTiles { get; set; }
     public double EnterTiles { get; set; } = 0.3;
     /// <summary>Alturas del suelo (0-1, como en refuge) donde se puede cavar; siempre fuera del agua.</summary>
     public double MinHeight { get; set; }

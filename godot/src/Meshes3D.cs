@@ -164,6 +164,32 @@ static class Meshes3D
         .Add(Cylinder, T(new(0, 0.14f, 0), new(0.42f, 0.03f, 0.42f)), new Color(0.05f, 0.035f, 0.02f))
         .Build();
 
+    /// <summary>Árbol del bosque: un tronco y una copa de pino en tres pisos (~1,9 de alto y ~1 de ancho).</summary>
+    public static ArrayMesh Tree()
+    {
+        var bark = new Color(0.36f, 0.25f, 0.15f);
+        var dark = new Color(0.13f, 0.32f, 0.14f);
+        var mid = new Color(0.17f, 0.40f, 0.17f);
+        return new Builder()
+            .Add(Cylinder, T(new(0, 0.30f, 0), new(0.16f, 0.60f, 0.16f)), bark)
+            .Add(Cone, T(new(0, 0.80f, 0), new(1.00f, 0.75f, 1.00f)), dark)
+            .Add(Cone, T(new(0, 1.20f, 0), new(0.80f, 0.65f, 0.80f)), mid)
+            .Add(Cone, T(new(0, 1.58f, 0), new(0.55f, 0.60f, 0.55f)), dark)
+            .Build();
+    }
+
+    /// <summary>Arbusto: tres matas redondas (~1 de ancho y ~0,5 de alto).</summary>
+    public static ArrayMesh Bush()
+    {
+        var leaf = new Color(0.30f, 0.52f, 0.20f);
+        var dark = new Color(0.22f, 0.42f, 0.15f);
+        return new Builder()
+            .Add(Sphere, T(new(0, 0.22f, 0), new(0.70f, 0.50f, 0.70f)), leaf)
+            .Add(Sphere, T(new(0.26f, 0.16f, 0.14f), new(0.48f, 0.36f, 0.48f)), dark)
+            .Add(Sphere, T(new(-0.22f, 0.15f, -0.18f), new(0.50f, 0.34f, 0.46f)), dark)
+            .Build();
+    }
+
     /// <summary>Cueva de hibernación: una roca grande (~1,8 de ancho y ~1 de alto) con la entrada oscura hacia +Z.</summary>
     public static ArrayMesh Cave()
     {

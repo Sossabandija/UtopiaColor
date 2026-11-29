@@ -24,6 +24,13 @@ public sealed class Cave
     /// <summary>Cuántos la reclamaron: los que duermen adentro y los que van en camino.</summary>
     public int Claims { get; internal set; }
     public bool HasRoom => Claims < Capacity;
-    /// <summary>Los que duermen adentro.</summary>
+    /// <summary>
+    /// Con species.sleep: cuántos la reclamaron para dormir de noche (duermen en la entrada, en el mundo, o van hacia ella).
+    /// Comparten el cupo con los que hibernan, pero hibernar tiene prioridad.
+    /// </summary>
+    public int NightClaims { get; internal set; }
+    /// <summary>¿Queda cupo para dormir una noche?</summary>
+    public bool HasRoomToSleep => Claims + NightClaims < Capacity;
+    /// <summary>Los que duermen adentro (hibernando).</summary>
     public IReadOnlyList<Creature> Sleepers => sleepers;
 }

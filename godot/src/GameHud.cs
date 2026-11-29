@@ -273,6 +273,7 @@ public partial class GameHud : CanvasLayer
         devMapBox.SetPressedNoSignal(on);
         minimap.ShowBeings = bigMapView.ShowBeings = on;
         string legend = Session.Sim.Caves.Count > 0 ? $"{MapLegend} · gris: cuevas" : MapLegend;
+        if (Session.Sim.HasForest) legend += " · verde oscuro: bosque";
         bigMapLegend.Text = on ? $"{legend}\n{BeingsLegend}" : legend;
     }
 

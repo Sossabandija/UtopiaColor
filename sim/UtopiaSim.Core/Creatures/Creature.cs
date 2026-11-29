@@ -140,6 +140,17 @@ public sealed class Creature
     public Cave? Cave { get; internal set; }
     /// <summary>Duerme en su cueva: está fuera del mundo (no se mueve ni gasta sus necesidades), pero sigue contando en la población.</summary>
     public bool Hibernating { get; internal set; }
+    /// <summary>
+    /// Con species.sleep: dónde va a dormir o duerme. None = no está durmiendo; Open = se durmió donde estaba (no había
+    /// dónde, o no aguantó hasta llegar).
+    /// </summary>
+    public SleepPlace SleepPlace { get; internal set; }
+    /// <summary>Con species.sleep: duerme (llegó o no aguantó más); se queda quieto hasta que otra necesidad pese más.</summary>
+    public bool Asleep { get; internal set; }
+    /// <summary>Con species.sleep: el arbusto que reclamó para dormir (duerme en él o va hacia él). Null = ninguno.</summary>
+    public Bush? Bush { get; internal set; }
+    /// <summary>Con species.sleep: la cueva que reclamó para dormir esta noche (no es hibernar). Null = ninguna.</summary>
+    public Cave? SleepCave { get; internal set; }
     /// <summary>Cavando una madriguera (dormido o al huir): ticks que lleva (0 = no está cavando).</summary>
     public int DigTicks { get; internal set; }
     /// <summary>Se detuvo a cavar una madriguera de emergencia mientras huye (burrows.dig.fleeDigDays).</summary>

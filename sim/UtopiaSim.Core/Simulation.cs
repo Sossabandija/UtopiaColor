@@ -46,6 +46,13 @@ public sealed class Simulation
     readonly List<Burrow> allBurrows = [];
     readonly List<Ruin>?[] ruins;     // por especie: ruinas que todavía impiden cavar cerca (null si no deja ruinas)
     readonly List<Cave> allCaves = [];
+    // world.forest: qué casillas son bosque, para cada casilla la de bosque más cercana, y hasta dónde se ve en el bosque.
+    readonly bool[,]? forestTile;
+    readonly (int X, int Y)[,]? closestForest;
+    readonly double[] forestVisionPx; // por especie (infinito sin bosques)
+    double sightCutPx = double.PositiveInfinity; // FindNearest: a los que están en el bosque, no los ve más allá de esto
+    readonly List<Bush> bushes = [];
+    readonly int[] sleepPlaces, noDrainPlaces; // por especie: species.sleep.places y noDrainIn, como bits 1 << SleepPlace
     readonly bool[]? hibernationOpen; // por especie: ¿es tiempo de hibernar? (null si ninguna hiberna)
     bool cavesPending;                // alguno llegó a su cueva en este tick
     readonly bool burrowsChange;      // alguna madriguera se puede derrumbar (por abandono o por el tiempo)
@@ -118,6 +125,15 @@ public sealed class Simulation
             soil = SoilMap.Generate(Map.Size, fertility, new Rng(Seed ^ 0x66657274696C6964UL), // "fertilid"
                 (tx, ty) => !UnderWater((tx + 0.5) * Map.TileSize, (ty + 0.5) * Map.TileSize));
         }
+        if (config.World.Forest is { } forest)
+        {
+            var forestRng = new Rng(Seed ^ 0x626F737175657331UL); // "bosques1"
+            var ft = ForestMap.Generate(Map.Size, forest, forestRng,
+                (tx, ty) => !UnderWater((tx + 0.5) * Map.TileSize, (ty + 0.5) * Map.TileSize));
+            forestTile = ft;
+            closestForest = Map.ClosestVertices((tx, ty) => ft[tx, ty]); // aquí los índices son casillas, no vértices
+            PlaceBushes(forest, forestRng);
+        }
         if (config.Seasons is { } seasons)
         {
             seasonTicks = Math.Max(1, (long)Math.Round(seasons.LengthDays * config.World.TicksPerDay));
@@ -136,6 +152,11 @@ public sealed class Simulation
         Stats = new SimStats(s);
         visionPx = config.Movement.VisionTiles * Map.TileSize;
         mateRangePx = species.Select(sp => (sp.Config.MateRangeTiles ?? config.Movement.VisionTiles) * Map.TileSize).ToArray();
+        forestVisionPx = species.Select(sp => config.World.Forest is { } f
+            ? (sp.Config.ForestVisionTiles ?? f.VisionTiles) * Map.TileSize
+            : double.PositiveInfinity).ToArray();
+        sleepPlaces = species.Select(sp => PlaceBits(sp.Config.Sleep?.Places)).ToArray();
+        noDrainPlaces = species.Select(sp => PlaceBits(sp.Config.Sleep?.NoDrainIn)).ToArray();
         burrSpecies = species.Where(sp => sp.Plant.Dispersal?.Burr != null && sp.IsPlant).Select(sp => sp.Index).ToArray();
         if (burrSpecies.Length > 0) grid.BurrCounts = new int[grid.BucketCount];
         refuges = new ((int, int)[,]?, RefugeConfig?)[species.Length];
@@ -180,6 +201,17 @@ public sealed class Simulation
     public IReadOnlyList<Burrow> Burrows => allBurrows;
     /// <summary>Las cuevas donde hibernan las especies con hibernation (vacío si ninguna hiberna).</summary>
     public IReadOnlyList<Cave> Caves => allCaves;
+    /// <summary>Los arbustos del mapa (world.forest; vacío sin bosques).</summary>
+    public IReadOnlyList<Bush> Bushes => bushes;
+    /// <summary>¿Hay bosques (world.forest)?</summary>
+    public bool HasForest => forestTile != null;
+    /// <summary>¿Es bosque la casilla (tx, ty)?</summary>
+    public bool IsForestTile(int tx, int ty) => forestTile != null && forestTile[tx, ty];
+    /// <summary>¿Es bosque el punto (x, y), en px?</summary>
+    public bool InForest(double x, double y) => forestTile != null && ForestAt(x, y);
+    /// <summary>Hasta dónde ve <paramref name="c"/> ahora, en px (menos si está en el bosque).</summary>
+    public double VisionOf(Creature c) =>
+        forestTile != null && ForestAt(c.X, c.Y) ? Math.Min(visionPx, forestVisionPx[c.Species]) : visionPx;
 
     /// <summary>Se dispara en cada nacimiento, muerte, comida, trago y apareamiento. Null = sin costo.</summary>
     public event Action<SimEvent>? EventRaised;
@@ -224,6 +256,15 @@ public sealed class Simulation
     }
 
     public GeneDef? FindGene(string name) => Genes.FirstOrDefault(g => g.Name == name);
+
+    bool ForestAt(double x, double y)
+    {
+        int tx = (int)(x / Map.TileSize), ty = (int)(y / Map.TileSize);
+        if ((uint)tx >= (uint)Map.Size || (uint)ty >= (uint)Map.Size) (tx, ty) = Map.TileOf(x, y);
+        return forestTile![tx, ty];
+    }
+
+    static int PlaceBits(List<SleepPlace>? places) => places?.Aggregate(0, (bits, p) => bits | 1 << (int)p) ?? 0;
 
     public SpeciesDef? FindSpecies(string name) => Species.FirstOrDefault(s => s.Name == name);
 
@@ -588,7 +629,8 @@ public sealed class Simulation
         if (pen != null && InPen(x, y)) return false; // en el corral no se cava
         double h = Map.NormalizedHeight(x, y);
         if (Map.GroundLevel(x, y) <= Map.WaterLevelPx || h < cfg.MinHeight || h > cfg.MaxHeight) return false;
-        double spacing = cfg.MinSpacingTiles * Map.TileSize;
+        double spacing = (cfg.ForestSpacingTiles is double inForest && forestTile != null && ForestAt(x, y) ? inForest : cfg.MinSpacingTiles) *
+                         Map.TileSize;
         foreach (var b in existing)
             if (Map.LoopDistance(x, y, b.X, b.Y) < spacing) return false;
         if (ruins[species] is { } rs)
@@ -621,7 +663,7 @@ public sealed class Simulation
             c.TargetPoint = new Vec2(dug.X, dug.Y);
             return;
         }
-        if (c.TopNeed != Need.Rest)
+        if (c.TopNeed != Need.Rest || (sleepPlaces[c.Species] != 0 && !c.Asleep))
         {
             c.DigTicks = 0;
             return;
@@ -730,6 +772,7 @@ public sealed class Simulation
             foreach (var c in creatures)
             {
                 if (c.Burrow != b) continue;
+                if (c.SleepPlace == SleepPlace.Burrow) (c.SleepPlace, c.Asleep) = (SleepPlace.None, false); // lo despierta
                 LeaveBurrow(c);
                 FleeFromThreat(c); // a la intemperie: huye hasta decidir de nuevo
             }
@@ -1015,7 +1058,7 @@ public sealed class Simulation
         seed.Alleles = alleles;
         expressed.ApplyTo(seed);
         seed.Origin = origin;
-        seed.SeedSpeedFactor = speedFactor;
+        seed.SeedSpeedFactor = speedFactor * sp.Plant.SeedRangeFactor;
         seed.Z = Map.GroundLevel(seed.X, seed.Y) + SpawnHeightAboveGround;
         Burst(seed, rng.Angle());
         Add(seed);
@@ -1383,6 +1426,7 @@ public sealed class Simulation
         c.CauseOfDeath = cause;
         alive[c.Species]--;
         if (c.Partner != null) Unpair(c);
+        if (c.SleepPlace != SleepPlace.None) StopSleeping(c, keepBurrow: false);
         if (c.Burrow != null) LeaveBurrow(c);
         if (c.CoverPlant != null) LeaveCover(c); // si muere una planta con escondidos, ellos la sueltan al notarlo
         if (c.Cave != null) LeaveCave(c);
@@ -1466,6 +1510,7 @@ public sealed class Simulation
             if (best == null) return false; // no queda cupo: sigue como siempre
             c.Cave = best;
             best.Claims++;
+            if (c.SleepPlace != SleepPlace.None) StopSleeping(c, keepBurrow: false);
             if (c.Burrow != null) LeaveBurrow(c);
             if (c.CoverPlant != null) LeaveCover(c);
             c.FleeDigging = false;
@@ -1592,6 +1637,192 @@ public sealed class Simulation
         }
     }
 
+    /// <summary>
+    /// Reparte los arbustos de world.forest: en cada casilla de tierra, en promedio bushesPerForestTile (bosque) o
+    /// bushesPerOpenTile (fuera), en lugares al azar de la casilla. Con el generador de los bosques.
+    /// </summary>
+    void PlaceBushes(ForestConfig f, Rng r)
+    {
+        for (int tx = 0; tx < Map.Size; tx++)
+        {
+            for (int ty = 0; ty < Map.Size; ty++)
+            {
+                bool inForest = forestTile![tx, ty];
+                double density = inForest ? f.BushesPerForestTile : f.BushesPerOpenTile;
+                int n = (int)density;
+                if (r.NextDouble() < density - n) n++;
+                for (int k = 0; k < n; k++)
+                {
+                    double x = (tx + r.NextDouble()) * Map.TileSize, y = (ty + r.NextDouble()) * Map.TileSize;
+                    if (!UnderWater(x, y)) bushes.Add(new Bush(x, y, f.BushCapacity, inForest));
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ dormir en un lugar (species.sleep)
+
+    /// <summary>¿Se quedaría a dormir en la madriguera que tiene (la eligió para dormir, o todavía no elige y puede)?</summary>
+    bool SleepsInBurrow(Creature c) =>
+        c.SleepPlace == SleepPlace.Burrow ||
+        (c.SleepPlace == SleepPlace.None && (sleepPlaces[c.Species] & 1 << (int)SleepPlace.Burrow) != 0);
+
+    /// <summary>
+    /// El sueño es lo más urgente: va a su lugar de dormir (lo elige si todavía no tiene) y al llegar se duerme; si no hay
+    /// dónde, o no aguanta más (sleep.forceAt), se duerme donde está. Dormido no se mueve.
+    /// </summary>
+    void Sleep(Creature c, SleepConfig s)
+    {
+        if (c.Asleep)
+        {
+            c.Intent = Intent.None;
+            return;
+        }
+        if (c.SleepPlace == SleepPlace.Burrow && c.Burrow == null) c.SleepPlace = SleepPlace.None; // se le derrumbó
+        if (c.SleepPlace == SleepPlace.None) ChooseSleepPlace(c, s);
+        if (c.SleepPlace == SleepPlace.Open || AtSleepPlace(c))
+        {
+            FallAsleep(c);
+            return;
+        }
+        if (c.Needs[Need.Rest] <= s.ForceAt)
+        {
+            StopSleeping(c, keepBurrow: false); // no aguantó hasta llegar: suelta su lugar y duerme aquí
+            c.SleepPlace = SleepPlace.Open;
+            FallAsleep(c);
+            return;
+        }
+        c.TargetKind = TargetKind.Sleep;
+        c.TargetCreature = null;
+        Pathfind(c, Need.Rest);
+    }
+
+    /// <summary>Se duerme: se detiene ahí (sin seguir de largo por el impulso) y no se mueve hasta despertar.</summary>
+    static void FallAsleep(Creature c)
+    {
+        c.Asleep = true;
+        c.Intent = Intent.None;
+        (c.Vx, c.Vy) = (0, 0);
+    }
+
+    /// <summary>
+    /// Elige dónde dormir: la madriguera que ya tenía (si huía hacia ella); si no, el arbusto, madriguera o cueva con cupo
+    /// más cercano a menos de sleep.searchTiles (y lo reclama); si no hay, el bosque más cercano a esa distancia; si tampoco,
+    /// donde está (Open).
+    /// </summary>
+    void ChooseSleepPlace(Creature c, SleepConfig s)
+    {
+        int places = sleepPlaces[c.Species];
+        bool Allows(SleepPlace p) => (places & 1 << (int)p) != 0;
+        if (c.Burrow is { } own && Allows(SleepPlace.Burrow))
+        {
+            c.SleepPlace = SleepPlace.Burrow;
+            c.TargetPoint = new Vec2(own.X, own.Y);
+            return;
+        }
+        double range = s.SearchTiles * Map.TileSize, best = range;
+        var kind = SleepPlace.None;
+        Bush? bush = null;
+        Burrow? burrow = null;
+        Cave? cave = null;
+        if (Allows(SleepPlace.Bush))
+        {
+            foreach (var b in bushes)
+            {
+                if (!b.HasRoom) continue;
+                double d = Map.LoopDistance(c.X, c.Y, b.X, b.Y);
+                if (d >= best) continue;
+                (best, kind, bush) = (d, SleepPlace.Bush, b);
+            }
+        }
+        if (Allows(SleepPlace.Burrow) && burrows[c.Species] is { } list)
+        {
+            var cfg = c.Def.Config.Burrows!;
+            foreach (var b in list)
+            {
+                if (!b.HasRoom || !ColorAdmitted(c, b, cfg)) continue;
+                double d = Map.LoopDistance(c.X, c.Y, b.X, b.Y);
+                if (d >= best) continue;
+                (best, kind, burrow) = (d, SleepPlace.Burrow, b);
+            }
+        }
+        if (Allows(SleepPlace.Cave))
+        {
+            foreach (var cv in allCaves)
+            {
+                if (cv.Species != c.Species || !cv.HasRoomToSleep) continue;
+                double d = Map.LoopDistance(c.X, c.Y, cv.X, cv.Y);
+                if (d >= best) continue;
+                (best, kind, cave) = (d, SleepPlace.Cave, cv);
+            }
+        }
+        switch (kind)
+        {
+            case SleepPlace.Bush:
+                bush!.Claims++;
+                c.Bush = bush;
+                c.TargetPoint = new Vec2(bush.X, bush.Y);
+                break;
+            case SleepPlace.Burrow:
+                Claim(c, burrow!);
+                c.TargetPoint = new Vec2(burrow!.X, burrow.Y);
+                break;
+            case SleepPlace.Cave:
+                cave!.NightClaims++;
+                c.SleepCave = cave;
+                c.TargetPoint = new Vec2(cave.X, cave.Y);
+                break;
+            default:
+                if (Allows(SleepPlace.Forest) && closestForest != null)
+                {
+                    var (tx, ty) = Map.TileOf(c.X, c.Y);
+                    var (fx, fy) = closestForest[tx, ty];
+                    var point = new Vec2((fx + 0.5) * Map.TileSize, (fy + 0.5) * Map.TileSize);
+                    if (forestTile![tx, ty] || Map.LoopDistance(c.X, c.Y, point.X, point.Y) < range)
+                    {
+                        kind = SleepPlace.Forest;
+                        c.TargetPoint = point;
+                        break;
+                    }
+                }
+                kind = SleepPlace.Open;
+                break;
+        }
+        c.SleepPlace = kind;
+    }
+
+    /// <summary>¿Llegó a su lugar de dormir?</summary>
+    public bool AtSleepPlace(Creature c) => c.SleepPlace switch
+    {
+        SleepPlace.Bush => Map.LoopDistance(c.X, c.Y, c.Bush!.X, c.Bush.Y) <= Config.World.Forest!.BushEnterTiles * Map.TileSize,
+        SleepPlace.Burrow => InBurrow(c),
+        SleepPlace.Forest => InForest(c.X, c.Y),
+        SleepPlace.Cave => Map.LoopDistance(c.X, c.Y, c.SleepCave!.X, c.SleepCave.Y) <= c.Def.Config.Hibernation!.EnterTiles * Map.TileSize,
+        SleepPlace.Open => true,
+        _ => false,
+    };
+
+    /// <summary>
+    /// Deja de dormir o de ir a dormir: suelta el arbusto o la cueva que reclamó, y la madriguera salvo con
+    /// <paramref name="keepBurrow"/> (se despertó asustado: se queda escondido en ella).
+    /// </summary>
+    static void StopSleeping(Creature c, bool keepBurrow)
+    {
+        if (c.Bush != null)
+        {
+            c.Bush.Claims--;
+            c.Bush = null;
+        }
+        if (c.SleepCave != null)
+        {
+            c.SleepCave.NightClaims--;
+            c.SleepCave = null;
+        }
+        if (c.SleepPlace == SleepPlace.Burrow && c.Burrow != null && !keepBurrow) LeaveBurrow(c);
+        c.SleepPlace = SleepPlace.None;
+        c.Asleep = false;
+    }
+
     // ------------------------------------------------------------------ el jugador (juego)
 
     /// <summary>
@@ -1643,6 +1874,7 @@ public sealed class Simulation
     public void Capture(Creature c)
     {
         if (!CanCapture(c)) throw new InvalidOperationException($"No se puede atrapar a {c.Name}.");
+        if (c.SleepPlace != SleepPlace.None) StopSleeping(c, keepBurrow: false);
         if (c.Burrow != null) LeaveBurrow(c);
         if (c.CoverPlant != null) LeaveCover(c);
         c.FleeDigging = false;
@@ -1717,7 +1949,8 @@ public sealed class Simulation
 
     /// <summary>
     /// Construye el corral con centro en la casilla (tx, ty) (ver <see cref="PenConfig"/>). Las madrigueras que quedan
-    /// adentro se tapan, y los animales que estaban adentro quedan afuera, junto a la cerca. Se llama entre ticks.
+    /// adentro se tapan, los arbustos se sacan, y los animales que estaban adentro quedan afuera, junto a la cerca. Se llama
+    /// entre ticks.
     /// </summary>
     public Pen BuildPen(int tx, int ty)
     {
@@ -1739,9 +1972,21 @@ public sealed class Simulation
                 var b = list[i];
                 if (!InPen(b.X, b.Y)) continue;
                 foreach (var c in creatures)
-                    if (c.Burrow == b) LeaveBurrow(c);
+                {
+                    if (c.Burrow != b) continue;
+                    if (c.SleepPlace == SleepPlace.Burrow) StopSleeping(c, keepBurrow: false);
+                    else LeaveBurrow(c);
+                }
                 RemoveBurrow(list, i);
             }
+        }
+        for (int i = bushes.Count - 1; i >= 0; i--)
+        {
+            var b = bushes[i];
+            if (!InPen(b.X, b.Y)) continue; // los arbustos que quedan adentro se sacan
+            foreach (var c in creatures)
+                if (c.Bush == b) StopSleeping(c, keepBurrow: false);
+            bushes.RemoveAt(i);
         }
         foreach (var c in creatures)
         {
@@ -1876,10 +2121,12 @@ public sealed class Simulation
         int skip = (IsDigesting(c) || IsHuntCooldown(c) ? 1 << Need.Food : 0) |
                    (c.TooCrowdedToBreed || !FedEnoughToBreed(c) || (pen != null && !CanBreedInPen(c)) ? 1 << Need.Mate : 0);
         int next = ArgMin(c.Needs, skip);
+        bool sleeps = sleepPlaces[c.Species] != 0 && next == Need.Rest && !(pen != null && InPen(c));
+        if (c.SleepPlace != SleepPlace.None && !sleeps) StopSleeping(c, keepBurrow: next == Need.Safety);
         if (next != Need.Safety)
         {
-            // El peligro ya no es lo más urgente: sale de donde estaba escondido.
-            if (c.Burrow != null) LeaveBurrow(c);
+            // El peligro ya no es lo más urgente: sale de donde estaba escondido (salvo que se quede a dormir en su madriguera).
+            if (c.Burrow != null && !(sleeps && SleepsInBurrow(c))) LeaveBurrow(c);
             if (c.CoverPlant != null) LeaveCover(c);
         }
         bool research = false;
@@ -1890,8 +2137,15 @@ public sealed class Simulation
             c.DigTicks = 0;
             research = true;
         }
-        if (IsBucketTick(c) || next != c.TopNeed || research) Search(c, next);
-        Pathfind(c, next);
+        if (sleeps)
+        {
+            Sleep(c, c.Def.Config.Sleep!);
+        }
+        else
+        {
+            if (IsBucketTick(c) || next != c.TopNeed || research) Search(c, next);
+            Pathfind(c, next);
+        }
         c.TopNeed = next;
         ApplyIntent(c);
         if (c.Def.Config.Burrows is { Dig: not null } dig) Dig(c, dig);
@@ -1902,10 +2156,12 @@ public sealed class Simulation
         var nc = Config.Needs;
         double[] needs = c.Needs;
         double[] rates = c.Def.Config.NeedRates!;
+        // Dormido en un lugar de sleep.noDrainIn: no le bajan la comida ni la sed.
+        bool restful = c.Asleep && (noDrainPlaces[c.Species] >> (int)c.SleepPlace & 1) != 0;
         for (int i = 0; i < Need.Count; i++)
         {
             double rate = rates[i] * nc.RateScale;
-            if (rate == 0) continue;
+            if (rate == 0 || restful && i <= Need.Water) continue;
             if (i == Need.Mate) rate *= nc.MateDrainMinFactor + (1 - nc.MateDrainMinFactor) * needs[Need.Food];
             // Se usa la intención del tick anterior, como el original.
             if (i == Need.Food && !IsExerting(c.Intent)) rate *= nc.IdleHungerFactor;
@@ -1922,13 +2178,15 @@ public sealed class Simulation
 
         if (IsBucketTick(c))
         {
-            c.Predator = FindNearest(c, predatorSpecies[c.Species], requireEdible: false, visionPx);
+            double sight = VisionOf(c);
+            c.Predator = FindNearest(c, predatorSpecies[c.Species], requireEdible: false, sight, bySight: true);
             c.ThreatIsPlayer = false;
             if (playerPresent && c.Def.Config.FearsPlayer && !c.Domesticated)
             {
                 // El jugador es la amenaza si está a la vista y más cerca que su depredador.
                 double toPlayer = Map.LoopDistance(c.X, c.Y, playerX, playerY);
-                c.ThreatIsPlayer = toPlayer < visionPx &&
+                if (forestTile != null && ForestAt(playerX, playerY)) sight = Math.Min(sight, forestVisionPx[c.Species]);
+                c.ThreatIsPlayer = toPlayer < sight &&
                     (c.Predator == null || toPlayer < Map.LoopDistance(c.X, c.Y, c.Predator.X, c.Predator.Y));
             }
             if (!HasThreat(c))
@@ -1970,7 +2228,7 @@ public sealed class Simulation
                     c.TargetPoint = pen.Feeder;
                     break;
                 }
-                SetTarget(c, FindNearest(c, foodSpecies[c.Species], requireEdible: true, visionPx));
+                SetTarget(c, FindNearest(c, foodSpecies[c.Species], requireEdible: true, VisionOf(c), bySight: true));
                 break;
             case Need.Water:
                 c.TargetKind = TargetKind.Water;
@@ -2171,10 +2429,13 @@ public sealed class Simulation
     /// El ser vivo más cercano (a menos de <paramref name="range"/> px) de las especies dadas.
     /// Revisa anillos de celdas de adentro hacia afuera y para cuando ningún anillo restante
     /// puede tener a alguien más cerca: el resultado es el mismo que revisar a todos.
+    /// Con <paramref name="bySight"/> y bosques, a los que están en el bosque solo los encuentra hasta su visión en el bosque
+    /// (forestVisionTiles de su especie, o world.forest.visionTiles).
     /// </summary>
-    Creature? FindNearest(Creature self, int[] speciesList, bool requireEdible, double range)
+    Creature? FindNearest(Creature self, int[] speciesList, bool requireEdible, double range, bool bySight = false)
     {
         if (speciesList.Length == 0) return null;
+        sightCutPx = bySight && forestTile != null ? forestVisionPx[self.Species] : double.PositiveInfinity;
         double best = range;
         Creature? result = null;
         int rings = grid.RingsFor(range);
@@ -2206,6 +2467,7 @@ public sealed class Simulation
                     if (pen != null && !SameSide(self, other)) continue; // al otro lado de la cerca: no lo ve
                     double d = Map.LoopDistance(self.X, self.Y, other.X, other.Y);
                     if (d >= best) continue;
+                    if (d > sightCutPx && ForestAt(other.X, other.Y)) continue; // en el bosque: de lejos no se lo ve
                     if (requireEdible && HiddenFrom(other, d)) continue; // escondido en una planta: no lo ve
                     if (requireEdible && BestMeal(self, other, out _) == MealKind.None) continue;
                     best = d;
@@ -2251,7 +2513,7 @@ public sealed class Simulation
         }
 
         Intent it = Intent.None;
-        if (need <= Need.Mate || need == Need.Care || c.TargetKind is TargetKind.Refuge or TargetKind.Cave)
+        if (need <= Need.Mate || need == Need.Care || c.TargetKind is TargetKind.Refuge or TargetKind.Cave or TargetKind.Sleep)
         {
             GetTargetPosition(c, m.LookAheadTicks, out double tx, out double ty);
             double sx = c.X + m.LookAheadTicks * c.Vx, sy = c.Y + m.LookAheadTicks * c.Vy;

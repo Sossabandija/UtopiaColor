@@ -28,6 +28,8 @@
 //   conejos y de las flores, y eso ayuda a comer o a no ser cazado.
 // - Con el fondo más blanco se ve un poco menos de variedad (los manchados muestran su color más pálido) y se notan más
 //   manchas (10% contra 8% al día 40), porque las manchas son siempre el color más saturado.
+// Ojo (2026-11-29, después): "coexisten" lo midió un programa aparte, que cuenta las semillas con las 3 especies vivas (al
+// menos 1) en el día de la muestra; --compare y los demás experimentos cuentan extinta una especie con menos de 2.
 {
   "base": "../ecosistema5.json",
   "days": 40,

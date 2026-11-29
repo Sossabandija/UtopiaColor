@@ -522,6 +522,8 @@ public partial class ConfigEditor : PanelContainer
             ArrayRow(obj, p, nullable, path, key, help, parent, into, reset);
         else if (vt == typeof(List<string>))
             StringListRow(obj, p, nullable, path, key, help, parent, into, reset);
+        else if (vt.IsGenericType && vt.GetGenericTypeDefinition() == typeof(List<>) && vt.GetGenericArguments()[0].IsEnum)
+            EnumListRow(obj, p, vt.GetGenericArguments()[0], path, key, help, parent, into, reset);
         else if (vt.IsGenericType && vt.GetGenericTypeDefinition() == typeof(Dictionary<,>))
             DictionarySection(obj, p, vt, path, key, help, presetOf, parent, into);
         else if (vt.IsGenericType && vt.GetGenericTypeDefinition() == typeof(List<>) && vt.GetGenericArguments()[0].GetProperty("Name") != null)
@@ -645,6 +647,39 @@ public partial class ConfigEditor : PanelContainer
             committed = edit.Text;
             var items = edit.Text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList();
             p.SetValue(obj, nullable && items.Count == 0 ? null : items);
+            OnChanged();
+        }
+        edit.TextSubmitted += _ => Commit();
+        edit.FocusExited += Commit;
+        line.AddChild(edit);
+    }
+
+    /// <summary>Una lista de valores de un enum (por ejemplo sleep.places): sus nombres separados por coma.</summary>
+    void EnumListRow(object obj, PropertyInfo p, Type itemType, string path, string key, string help, Section? parent, VBoxContainer into,
+                     Action? reset)
+    {
+        var names = Enum.GetNames(itemType).Select(Camel).ToList();
+        var (_, line) = MakeRow(path, key, help + $"\nVarios separados por coma, de: {string.Join(", ", names)}.", parent, into, reset);
+        var edit = Field(150);
+        edit.Text = p.GetValue(obj) is IList list ? string.Join(", ", list.Cast<object>().Select(v => Camel(v.ToString()!))) : "";
+        edit.PlaceholderText = "(ninguno)";
+        string committed = edit.Text;
+        void Commit()
+        {
+            if (edit.Text == committed) return;
+            var items = edit.Text.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            var list = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(itemType))!;
+            foreach (var item in items)
+            {
+                if (!Enum.TryParse(itemType, item, ignoreCase: true, out var value))
+                {
+                    edit.Text = committed; // un nombre que no existe: vuelve a lo de antes
+                    return;
+                }
+                list.Add(value);
+            }
+            committed = edit.Text;
+            p.SetValue(obj, list);
             OnChanged();
         }
         edit.TextSubmitted += _ => Commit();

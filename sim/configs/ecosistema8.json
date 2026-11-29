@@ -1,0 +1,33 @@
+// Ecosistema 8 (2026-11-29): ecosistema7.json con bosques, arbustos, lugares para dormir y semillas que llegan menos lejos.
+// Es la variante "semillas+bosque+madrigueras+zorros+sueno" de experimentos/bosques.json.
+//
+// - Semillas: salen disparadas a la mitad de velocidad (plant.seedRangeFactor 0,5), también las de viento.
+// - Bosques: 20% de la tierra, en manchas de unas 16 casillas. Adentro los conejos ven a 3 casillas y los zorros a 4,5 (en
+//   vez de 8,6), y a quien está adentro se lo ve desde afuera también solo a esa distancia. Hay ~100 arbustos (uno cada 10
+//   casillas de bosque y uno cada 100 afuera) donde duermen hasta 10; no protegen.
+// - Madrigueras de los conejos: a 9 casillas unas de otras fuera del bosque y a 5 en el bosque (en vez de 3).
+// - Sueño: los conejos van a dormir al arbusto o madriguera con cupo más cercano (a 8 casillas o menos) o, si no hay, al
+//   bosque; si no llegan antes de las ~21:20, duermen donde estén. Dormidos en un arbusto o madriguera no les baja la
+//   comida ni la sed. Los zorros van a dormir a una cueva con cupo a 12 casillas o menos (si no, donde estén).
+//
+// Coexistieron 12 de 16 semillas los 100 días, igual que ecosistema7 (con la regla de siempre: una especie con menos de 2
+// cuenta como extinta). Los conejos se extinguen, como en ecosistema7, en un invierno; los carnívoros, al comienzo. Hay
+// menos carnívoros (máximo ~270 contra ~420) y más conejos (~1.970 contra ~1.650). Con los zorros viendo a 3 en el bosque,
+// como los conejos, eran 11/16 y ~165 carnívoros.
+{
+  "extends": "ecosistema7.json",
+  "world": { "forest": { "fraction": 0.2, "noiseFrequency": 0.06, "visionTiles": 3, "bushesPerForestTile": 0.1, "bushesPerOpenTile": 0.01, "bushCapacity": 10 } },
+  "species": [
+    { "name": "planta", "plant": { "seedRangeFactor": 0.5 } },
+    {
+      "name": "herbivoro",
+      "burrows": { "minSpacingTiles": 9, "forestSpacingTiles": 5 },
+      "sleep": { "places": [ "bush", "burrow", "forest" ], "searchTiles": 8, "forceAt": 0.65, "noDrainIn": [ "bush", "burrow" ] }
+    },
+    {
+      "name": "carnivoro",
+      "forestVisionTiles": 4.5,
+      "sleep": { "places": [ "cave" ], "searchTiles": 12, "forceAt": 0.65, "noDrainIn": [ ] }
+    }
+  ]
+}

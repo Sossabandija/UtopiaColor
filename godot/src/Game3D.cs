@@ -80,6 +80,7 @@ public partial class Game3D : Node3D
         session.Update(delta);
         world.CameraDistance = distance;
         camera.Far = distance + World3D.ViewUnits + 5;
+        world.SeeThrough = (camera.GlobalPosition, PlayerPosition); // la cámara del cuadro anterior: los árboles no tapan al jugador
         world.Sync(session.X, session.Y, session.TickFraction);
         pen.Sync(session.Sim, world);
         caves.Sync(session.Sim, world);

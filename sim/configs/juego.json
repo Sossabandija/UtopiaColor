@@ -1,0 +1,10 @@
+// Para el juego (godot/Juego.tscn, 2026-11-28): ecosistema5.json con conejos (herbívoros) que le temen al jugador
+// (fearsPlayer). Lo notan como a un carnívoro, a movement.visionTiles y en su turno de re-buscar (cada tickBucketCount ticks),
+// y reaccionan igual: se meten en su madriguera (donde no se los puede atrapar), cavan una, se esconden en una planta o
+// huyen. Sin jugador (la consola, los experimentos) da exactamente lo mismo que ecosistema5.
+{
+  "extends": "ecosistema5.json",
+  "species": [
+    { "name": "herbivoro", "fearsPlayer": true }
+  ]
+}

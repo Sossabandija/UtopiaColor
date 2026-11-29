@@ -227,6 +227,7 @@ public partial class InspectorView : Control
                 : c.Burrow != null ? (sim.InBurrow(c) ? "escondido en su madriguera" : "huye a su madriguera")
                 : c.CoverPlant != null ? (sim.InCover(c) ? $"escondido en la planta #{c.CoverPlant.Id}" : $"corre a esconderse en la planta #{c.CoverPlant.Id}")
                 : c.TargetKind == TargetKind.Refuge ? "huye a su refugio"
+                : c.TargetKind == TargetKind.Player ? "huye del jugador"
                 : hasTarget ? $"huye de {target}" : "huye",
             Need.Care => hasTarget ? $"cuida a su cría {target}" : "cuida a su cría",
             _ => "recién nacido",

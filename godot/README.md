@@ -9,6 +9,7 @@ produce la consola (`UtopiaSim.Headless`).
 La forma más simple es con doble clic:
 
 - **`abrir_visor.bat`**: compila y abre el visor directamente.
+- **`abrir_juego.bat`**: compila y abre el prototipo del juego (ver [Juego](#juego-prototipo)).
 - **`abrir_editor.bat`**: abre el editor de Godot en este proyecto. En el editor no se ve nada porque la pantalla se arma por código; presiona **F5** (o ▶) para ejecutarlo.
 
 Ambos buscan Godot en `Documentos\Godot_v4.6.3-stable_mono_win64\...`. Si lo mueves, define la variable de entorno `GODOT` con la ruta al `.exe`.
@@ -152,13 +153,46 @@ Godot_v4.6.3-stable_mono_win64_console.exe --path godot -- \
 | `--save-as <nombre>` | Guarda los ajustes en `sim/configs/guardadas/<nombre>.json` |
 | `--screenshot <ruta.png>` | Guarda una captura a los ~1,5 s y cierra |
 
+## Juego (prototipo)
+
+La escena `Juego.tscn` es el comienzo del juego: un personaje recorre el mundo visto desde arriba y atrapa conejos (herbívoros) para llevarlos consigo. Se abre con `abrir_juego.bat`, o en el editor abriendo `Juego.tscn` y presionando **F6**. La simulación es la misma del visor, por defecto `juego.json` (`ecosistema5.json` con conejos que le temen al jugador), a 1×: 30 ticks por segundo, así que un día dura 2,5 minutos. Parte el día 3 a las 7 de la mañana, en tierra cerca del centro del mapa.
+
+| Tecla | Hace |
+|---|---|
+| WASD o flechas | Caminar (no entra al agua: se desliza por la orilla) |
+| E | Atrapar el conejo más cercano, a menos de ~media casilla (el anillo blanco lo marca; gris si está dentro de su madriguera y no se puede) |
+| Q | Soltar el último que atrapó, un poco adelante (si está en el corral, adentro) |
+| C | Construir el corral alrededor del jugador |
+| F | Llenar el comedero hasta arriba, en el corral o junto a él |
+| R | Elegir una pareja en el corral: R junto a un conejo lo elige y R junto a otro los empareja |
+| P | Pausa (se puede seguir caminando y eligiendo parejas) |
+| Rueda | Zoom |
+
+Los conejos le temen al jugador como a un carnívoro (`fearsPlayer`). Lo notan cuando les toca revisar su entorno (una vez cada 20 ticks, ~0,7 s), y el miedo empieza a pesarles a menos de ~4,5 casillas: cuando pesa más que su hambre o su sed (en general a 2 o 3 casillas) se meten en su madriguera, donde no se los puede atrapar, cavan una, se esconden en una planta grande o huyen saltando. Acercarse rápido y atraparlos antes de que reaccionen, o cortarles el paso a su madriguera, es parte del juego.
+
+Lleva hasta 5 conejos: se ven a su espalda y abajo a la izquierda, cada uno de su color. Un conejo atrapado sale del mundo: nadie lo ve ni se lo puede comer, no se mueve y no gasta sus necesidades. Al soltarlo vuelve donde se suelta y decide de nuevo qué hacer.
+
+**El corral.** Con C se construye un corral de 3 × 3 casillas centrado en el jugador. Tiene que ser en tierra, sin agua, y hay uno solo. Las madrigueras que quedan adentro se tapan, y los animales que estaban adentro quedan afuera, junto a la cerca. Ningún animal cruza la cerca; el jugador sí. Adentro hay un comedero (la caja amarilla, que se vacía a medida que comen) y un bebedero (azul, siempre con agua). Los de adentro y los de afuera no se ven: ni para comer, ni para criar, ni para huir, así que ningún carnívoro alcanza a los de adentro.
+
+Un conejo que sueltas en el corral queda **domesticado** (anillo dorado): ya no te teme y lo puedes volver a tomar cuando quieras. En el corral los conejos beben del bebedero y comen del comedero; si se vacía, comen las plantas que crezcan adentro. No cavan, y no crían si no tienen pareja. Abajo a la izquierda se ve cuántos hay, cuántas parejas y cuánta comida queda. El comedero parte con 50 porciones de 100; con el corral lleno (16 conejos) se comen ~100 al día, así que hay que llenarlo al menos una vez por día de juego (2,5 minutos). Si se vacía, los primeros en morir de hambre suelen ser los padres, porque cada cría les quita un tercio de su comida.
+
+**Parejas.** En el corral solo crían las parejas que eliges, para buscar los colores que quieras. R junto a un conejo del corral lo elige (un anillo cortado que gira) y R junto a otro los empareja: desde ahí los dos llevan un anillo y una línea del mismo color. Si alguno ya tenía pareja, esa pareja se deshace. R junto al elegido lo deja de elegir o, si tiene pareja, la separa. Una pareja cría cuando los dos están bien comidos (`pen.breedMinFood`, 0,8) y el corral no está lleno (16); una pareja bien alimentada tiene unas 4 crías por día de juego. Las crías son domesticadas, heredan los colores de sus padres y nacen sin pareja. Para sacar una cría del corral, atrápala (E) y suéltala afuera (Q). La pareja se deshace si uno muere o lo sueltas fuera del corral; si lo llevas contigo y lo vuelves a dejar adentro, sigue.
+
+La cámara sigue al jugador y solo se dibuja lo que se ve. El mundo es un toro: al cruzar un borde se sigue caminando sin costura, porque cada ser se dibuja en la copia del mapa más cercana a la cámara (`WorldView.GameMode`).
+
+Opciones de línea de comandos (después de `--`): `--config <archivo.json>`, `--seed <n>` (1), `--advance-days <d>` (2,3), `--at <x>,<y>` (casilla donde parte), `--auto-catch <n>` (atrapa los n conejos más cercanos, para pruebas), `--auto-pen` (construye el corral donde parte y suelta ahí los que atrapó), `--auto-pair` (con `--auto-pen`: empareja a dos y elige a un tercero) y `--screenshot <ruta.png>` (guarda una captura a los ~2,5 s, escribe cuántos conejos ven al jugador y cierra).
+
 ## Estructura
 
 ```
 godot/
   project.godot, Main.tscn   escena mínima: un nodo con Main.cs; el resto se arma por código
+  Juego.tscn                 el prototipo del juego: un nodo con Game.cs
+  src/Game.cs                juego: el jugador camina, atrapa y suelta conejos; hora y bolsa en pantalla
+  src/PlayerView.cs          el jugador, los conejos que lleva y el anillo del que puede atrapar
+  src/PenView.cs             el corral (cerca, comedero, bebedero) y el anillo de los domesticados
   src/Main.cs                interfaz, velocidad, configuración, línea de comandos
-  src/WorldView.cs           terreno, seres (MultiMesh: miles de seres en pocas llamadas), cámara, clic
+  src/WorldView.cs           terreno, seres (MultiMesh: miles de seres en pocas llamadas), cámara, clic; modo juego
   src/SelectionOverlay.cs    anillo, línea al objetivo y rango de visión del seleccionado
   src/TimeSeriesChart.cs     gráfico de curvas en el tiempo (población, comida, muertes, color)
   src/PopulationHistory.cs   poblaciones en el tiempo (cada 30 ticks)

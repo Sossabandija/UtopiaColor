@@ -62,6 +62,8 @@ public sealed class Creature
     public Creature? TargetCreature { get; internal set; }
     public Vec2 TargetPoint { get; internal set; }
     public Creature? Predator { get; internal set; }
+    /// <summary>Lo que lo amenaza es el jugador del juego (fearsPlayer), no un depredador: huye de él.</summary>
+    public bool ThreatIsPlayer { get; internal set; }
     public Creature? RecentChild { get; internal set; }
     /// <summary>Semillas que lleva en el estómago (pasarán intactas).</summary>
     public int SeedsInGut => Gut?.Sum(p => p.Seeds) ?? 0;
@@ -76,6 +78,15 @@ public sealed class Creature
 
     // --- Vida y ficha ---
     public bool Dead { get; internal set; }
+    /// <summary>Lo lleva el jugador (<see cref="Simulation.Capture"/>): está fuera del mundo hasta que lo suelte.</summary>
+    public bool Captured { get; internal set; }
+    /// <summary>Es del jugador: lo soltó en su corral o nació ahí. No le teme al jugador.</summary>
+    public bool Domesticated { get; internal set; }
+    /// <summary>
+    /// Su pareja en el corral, la que eligió el jugador (<see cref="Simulation.Pair"/>): dentro del corral solo cría con ella.
+    /// Null = ninguna. Se deshace si uno muere o lo sueltan fuera del corral.
+    /// </summary>
+    public Creature? Partner { get; internal set; }
     public DeathCause? CauseOfDeath { get; internal set; }
     public string Name { get; internal set; } = "";
     public int Generation { get; internal set; }

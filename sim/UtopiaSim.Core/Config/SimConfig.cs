@@ -36,6 +36,8 @@ public sealed class SimConfig
     public List<SpeciesConfig> Species { get; set; } = [];
     /// <summary>Estaciones del año (cuántas plantas caben por casilla, tierra revuelta que se pierde). Null = sin estaciones.</summary>
     public SeasonsConfig? Seasons { get; set; }
+    /// <summary>El corral que construye el jugador del juego (Simulation.BuildPen). Null = los valores por defecto.</summary>
+    public PenConfig? Pen { get; set; }
 
     static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -299,6 +301,11 @@ public sealed class SimConfig
                     $"{who}: refuge necesita 0 ≤ minHeight < maxHeight ≤ 1.");
         }
 
+        if (Pen is { } pen)
+            Check(pen.SizeTiles >= 1 && pen.Capacity >= 0 && pen.FeedCalories is > 0 and <= 1 && pen.MaxFeed >= 0 && pen.StartFeed >= 0 &&
+                pen.BreedMinFood is >= 0 and <= 1,
+                "pen: sizeTiles ≥ 1, capacity ≥ 0, feedCalories y breedMinFood entre 0 y 1, maxFeed ≥ 0 y startFeed ≥ 0.");
+
         if (Seasons is { } ss)
         {
             Check(ss.LengthDays > 0, "seasons.lengthDays debe ser positivo.");
@@ -407,6 +414,32 @@ public sealed class WorldConfig
 /// min(estación, suelo), también en los cerros. La tierra revuelta de los derrumbes se suma encima (también en las
 /// estériles) y las madrigueras restan su plantSlots, como siempre. La población inicial de plantas parte solo donde cabe alguna.
 /// </summary>
+/// <summary>
+/// El corral del juego (Simulation.BuildPen): un cuadrado de casillas cercado, con un comedero y un bebedero al centro. Ningún
+/// animal cruza la cerca, y los de adentro y los de afuera no se ven: ni para comer, ni para criar, ni para huir. Los de
+/// adentro beben del bebedero, comen del comedero (o las plantas de adentro si se vacía) y no cavan. Un animal que el jugador
+/// suelta adentro, o que nace ahí, queda domesticado.
+/// </summary>
+public sealed class PenConfig
+{
+    /// <summary>Lado del corral, en casillas.</summary>
+    public int SizeTiles { get; set; } = 3;
+    /// <summary>Con tantos animales adentro, ya no crían.</summary>
+    public int Capacity { get; set; } = 16;
+    /// <summary>
+    /// En el corral, una pareja cría solo si los dos tienen al menos esta comida (0-1). Cada cría le quita a cada padre un
+    /// tercio de su comida: así los padres no se quedan sin reservas si el comedero se vacía (con 0,8, la mitad de los padres
+    /// que morían de hambre al llenar el comedero una vez al día).
+    /// </summary>
+    public double BreedMinFood { get; set; } = 0.8;
+    /// <summary>Comida (0-1) que da una porción del comedero.</summary>
+    public double FeedCalories { get; set; } = 0.35;
+    /// <summary>Porciones que caben en el comedero (16 conejos comen ~100 al día).</summary>
+    public int MaxFeed { get; set; } = 100;
+    /// <summary>Porciones con que parte el comedero.</summary>
+    public int StartFeed { get; set; } = 50;
+}
+
 public sealed class FertilityConfig
 {
     /// <summary>Fracción de las casillas de tierra que son fértiles.</summary>
@@ -520,6 +553,12 @@ public sealed class SpeciesConfig
     /// 0 = siempre, como el original (tener una cría le quita a cada padre 1/3 de su comida).
     /// </summary>
     public double BreedMinFood { get; set; }
+    /// <summary>
+    /// Animales: le temen al jugador del juego (Simulation.SetPlayer). Lo notan como a un depredador (a movement.visionTiles,
+    /// en su turno de re-buscar, si está más cerca que su depredador) y reaccionan igual: se meten en su madriguera, cavan una,
+    /// se esconden en una planta o huyen. Sin jugador (la consola, los experimentos) no cambia nada.
+    /// </summary>
+    public bool FearsPlayer { get; set; }
     /// <summary>
     /// Animales: ancho propio de su ventana de presas (reemplaza a predation.halfWidth para esta especie). Más ancho = come
     /// presas de más pesos y, como la distancia de color angosta la ventana en proporción, también de colores más lejanos.

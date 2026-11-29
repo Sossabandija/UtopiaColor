@@ -62,6 +62,10 @@ public sealed class Simulation
     int[,]? keptPerTile;
     readonly List<int> touchCells = [];
     int activeBurrs;               // abrojos esperando en plantas: si es 0, nadie revisa si toca uno
+    bool playerPresent;            // el jugador del juego (SetPlayer); sin él, nadie le teme
+    Pen? pen;                      // el corral del jugador (BuildPen); sin él, nada cambia
+    bool penFull;                  // el corral está lleno (se cuenta al empezar cada tick)
+    double playerX, playerY;
     int nextId;
     double daylight;
     bool gridFresh; // ¿la grilla refleja las posiciones actuales?
@@ -223,6 +227,7 @@ public sealed class Simulation
             if (arrivalTick[sp.Index] == Tick) SpawnPopulation(sp); // llega una especie que empezaba más tarde
         grid.Rebuild(creatures);
         gridFresh = true;
+        if (pen != null) penFull = PenPopulation() >= pen.Config.Capacity;
 
         int count = creatures.Count;
         for (int i = 0; i < count; i++)
@@ -568,6 +573,7 @@ public sealed class Simulation
     /// </summary>
     bool BurrowSiteOk(int species, BurrowConfig cfg, List<Burrow> existing, double x, double y)
     {
+        if (pen != null && InPen(x, y)) return false; // en el corral no se cava
         double h = Map.NormalizedHeight(x, y);
         if (Map.GroundLevel(x, y) <= Map.WaterLevelPx || h < cfg.MinHeight || h > cfg.MaxHeight) return false;
         double spacing = cfg.MinSpacingTiles * Map.TileSize;
@@ -585,6 +591,7 @@ public sealed class Simulation
     /// </summary>
     void Dig(Creature c, BurrowConfig cfg)
     {
+        if (pen != null && InPen(c)) return; // en el corral no se cava
         if (c.FleeDigging)
         {
             if (++c.DigTicks < FleeDigTicksNeeded(cfg)) return;
@@ -654,7 +661,7 @@ public sealed class Simulation
 
     /// <summary>¿Está el depredador todavía a más de fleeSafeTiles?</summary>
     bool FleeDigSafe(Creature c, DigConfig dig) =>
-        c.Predator == null || Map.LoopDistance(c.X, c.Y, c.Predator.X, c.Predator.Y) > dig.FleeSafeTiles * Map.TileSize;
+        !HasThreat(c) || ThreatDistance(c) > dig.FleeSafeTiles * Map.TileSize;
 
     /// <summary>¿Puede seguir cavando de emergencia? Sigue con miedo, el depredador lejos y no se ha movido.</summary>
     bool KeepFleeDigging(Creature c, int next) =>
@@ -712,7 +719,7 @@ public sealed class Simulation
             {
                 if (c.Burrow != b) continue;
                 LeaveBurrow(c);
-                SetTarget(c, c.Predator); // a la intemperie: huye hasta decidir de nuevo
+                FleeFromThreat(c); // a la intemperie: huye hasta decidir de nuevo
             }
         }
         RemoveBurrow(list, index);
@@ -1261,6 +1268,7 @@ public sealed class Simulation
         baby.Needs[Need.Food] = food;
         baby.Needs[Need.Water] = water;
         Add(baby);
+        if (pen != null && InPen(baby)) baby.Domesticated = true; // nació en el corral
         Stats.Births[sp.Index]++;
         Raise(SimEventType.Born, baby, a);
         return baby;
@@ -1305,6 +1313,7 @@ public sealed class Simulation
         c.Dead = true;
         c.CauseOfDeath = cause;
         alive[c.Species]--;
+        if (c.Partner != null) Unpair(c);
         if (c.Burrow != null) LeaveBurrow(c);
         if (c.CoverPlant != null) LeaveCover(c); // si muere una planta con escondidos, ellos la sueltan al notarlo
         if (c.IsPlant)
@@ -1330,6 +1339,273 @@ public sealed class Simulation
     void Raise(SimEventType type, Creature subject, Creature? other = null, DeathCause cause = default) =>
         EventRaised?.Invoke(new SimEvent(type, subject, other, cause));
 
+    // ------------------------------------------------------------------ el jugador (juego)
+
+    /// <summary>
+    /// El jugador del juego está en (x, y): los animales con fearsPlayer le temen como a un depredador. Se llama entre ticks,
+    /// cada vez que se mueve. Sin llamarlo (la consola, los experimentos) no hay jugador y nada cambia.
+    /// </summary>
+    public void SetPlayer(double x, double y)
+    {
+        playerPresent = true;
+        playerX = Map.Wrap(x);
+        playerY = Map.Wrap(y);
+    }
+
+    /// <summary>Ya no hay jugador: quienes huían de él dejan de hacerlo cuando vuelvan a mirar.</summary>
+    public void ClearPlayer() => playerPresent = false;
+
+    /// <summary>Dónde está el jugador (null si no hay).</summary>
+    public Vec2? Player => playerPresent ? new Vec2(playerX, playerY) : null;
+
+    /// <summary>¿Tiene de qué huir? Su depredador más cercano a la vista o, con fearsPlayer, el jugador.</summary>
+    bool HasThreat(Creature c) => c.ThreatIsPlayer || c.Predator != null;
+
+    /// <summary>Distancia (px) a lo que lo amenaza (con <see cref="HasThreat"/>).</summary>
+    double ThreatDistance(Creature c) => c.ThreatIsPlayer
+        ? Map.LoopDistance(c.X, c.Y, playerX, playerY)
+        : Map.LoopDistance(c.X, c.Y, c.Predator!.X, c.Predator.Y);
+
+    /// <summary>Huye de lo que lo amenaza: su depredador o el jugador (sin amenaza, queda sin objetivo).</summary>
+    void FleeFromThreat(Creature c)
+    {
+        if (!c.ThreatIsPlayer)
+        {
+            SetTarget(c, c.Predator);
+            return;
+        }
+        c.TargetKind = TargetKind.Player;
+        c.TargetCreature = null;
+        c.TargetPoint = new Vec2(playerX, playerY); // por si el jugador se va
+    }
+
+    /// <summary>¿Lo puede atrapar el jugador? Un animal vivo, en el mundo y no dentro de su madriguera.</summary>
+    public bool CanCapture(Creature c) => !c.IsPlant && !c.Dead && !c.Captured && !InBurrow(c);
+
+    /// <summary>
+    /// El jugador atrapa a <paramref name="c"/> y se lo lleva: sale del mundo (nadie lo ve, no se mueve ni gasta sus
+    /// necesidades) y deja de contar en <see cref="Population"/> hasta que lo suelte con <see cref="Release"/>.
+    /// Se llama entre ticks.
+    /// </summary>
+    public void Capture(Creature c)
+    {
+        if (!CanCapture(c)) throw new InvalidOperationException($"No se puede atrapar a {c.Name}.");
+        if (c.Burrow != null) LeaveBurrow(c);
+        if (c.CoverPlant != null) LeaveCover(c);
+        c.FleeDigging = false;
+        c.DigTicks = 0;
+        (c.Vx, c.Vy, c.Vz) = (0, 0, 0);
+        c.Captured = true;
+        creatures.Remove(c);
+        alive[c.Species]--;
+        gridFresh = false;
+    }
+
+    /// <summary>
+    /// El jugador suelta en (x, y) a un animal que había atrapado: vuelve al mundo, quieto en el suelo y sin objetivo (en su
+    /// próxima decisión busca uno). Se llama entre ticks.
+    /// </summary>
+    public void Release(Creature c, double x, double y)
+    {
+        if (!c.Captured) throw new InvalidOperationException($"{c.Name} no está atrapado.");
+        c.Captured = false;
+        c.X = Map.Wrap(x);
+        c.Y = Map.Wrap(y);
+        c.Z = Map.GroundLevel(c.X, c.Y);
+        (c.Vx, c.Vy, c.Vz) = (0, 0, 0);
+        c.Intent = Intent.None;
+        SetTarget(c, null);
+        c.Predator = null;
+        c.ThreatIsPlayer = false;
+        c.TopNeed = -1; // así decide de nuevo qué hacer
+        if (InPen(c.X, c.Y)) c.Domesticated = true; // soltado en el corral: ahora es del jugador
+        else if (c.Partner != null) Unpair(c);     // las parejas son del corral
+        Add(c);
+        gridFresh = false;
+    }
+
+    // ------------------------------------------------------------------ el corral (juego)
+
+    /// <summary>El corral del jugador (null si no construyó uno).</summary>
+    public Pen? Pen => pen;
+
+    /// <summary>A qué distancia (px) del comedero o del bebedero se alcanza a comer o a beber.</summary>
+    double PenReachPx => 0.4 * Map.TileSize;
+
+    /// <summary>¿Está (x, y) dentro del corral? (Falso si no hay corral.)</summary>
+    public bool InPen(double x, double y) =>
+        pen != null && Math.Abs(Map.Delta(x - pen.CenterX)) < pen.HalfSide && Math.Abs(Map.Delta(y - pen.CenterY)) < pen.HalfSide;
+
+    bool InPen(Creature c) => InPen(c.X, c.Y);
+
+    /// <summary>¿Están del mismo lado de la cerca? (Siempre, si no hay corral.)</summary>
+    bool SameSide(Creature a, Creature b) => pen == null || InPen(a) == InPen(b);
+
+    /// <summary>
+    /// Por qué no se puede construir el corral con centro en la casilla (tx, ty), o null si se puede: tiene que ser en tierra
+    /// (sin agua en ninguna de sus casillas) y hay uno solo.
+    /// </summary>
+    public string? PenProblem(int tx, int ty)
+    {
+        if (pen != null) return "Ya tienes un corral.";
+        int side = (Config.Pen ?? new PenConfig()).SizeTiles;
+        int x0 = tx - side / 2, y0 = ty - side / 2;
+        const int samples = 4; // por lado de cada casilla
+        for (int i = 0; i < side * samples; i++)
+        {
+            for (int j = 0; j < side * samples; j++)
+            {
+                double x = (x0 + (i + 0.5) / samples) * Map.TileSize, y = (y0 + (j + 0.5) / samples) * Map.TileSize;
+                if (Map.GroundLevel(x, y) <= Map.WaterLevelPx) return "Hay agua donde iría el corral.";
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Construye el corral con centro en la casilla (tx, ty) (ver <see cref="PenConfig"/>). Las madrigueras que quedan
+    /// adentro se tapan, y los animales que estaban adentro quedan afuera, junto a la cerca. Se llama entre ticks.
+    /// </summary>
+    public Pen BuildPen(int tx, int ty)
+    {
+        if (PenProblem(tx, ty) is { } problem) throw new InvalidOperationException(problem);
+        var cfg = Config.Pen ?? new PenConfig();
+        int side = cfg.SizeTiles;
+        double t = Map.TileSize;
+        double cx = Map.Wrap((tx - side / 2 + side / 2.0) * t), cy = Map.Wrap((ty - side / 2 + side / 2.0) * t);
+        pen = new Pen(cx, cy, side * t / 2, new Vec2(Map.Wrap(cx - 0.5 * t), cy), new Vec2(Map.Wrap(cx + 0.5 * t), cy), cfg)
+        {
+            Feed = Math.Min(cfg.StartFeed, cfg.MaxFeed),
+        };
+
+        foreach (var list in burrows)
+        {
+            if (list == null) continue;
+            for (int i = list.Count - 1; i >= 0; i--)
+            {
+                var b = list[i];
+                if (!InPen(b.X, b.Y)) continue;
+                foreach (var c in creatures)
+                    if (c.Burrow == b) LeaveBurrow(c);
+                RemoveBurrow(list, i);
+            }
+        }
+        foreach (var c in creatures)
+        {
+            if (c.IsPlant || c.Dead || !InPen(c)) continue;
+            // Afuera por el lado más cercano, a un cuarto de casilla de la cerca.
+            double dx = Map.Delta(c.X - cx), dy = Map.Delta(c.Y - cy), margin = pen.HalfSide + 0.25 * t;
+            if (pen.HalfSide - Math.Abs(dx) < pen.HalfSide - Math.Abs(dy)) c.X = Map.Wrap(cx + (dx < 0 ? -margin : margin));
+            else c.Y = Map.Wrap(cy + (dy < 0 ? -margin : margin));
+            c.Z = Map.GroundLevel(c.X, c.Y);
+            (c.Vx, c.Vy) = (0, 0);
+        }
+        gridFresh = false;
+        return pen;
+    }
+
+    /// <summary>Animales vivos dentro del corral.</summary>
+    public int PenPopulation()
+    {
+        if (pen == null) return 0;
+        int n = 0;
+        foreach (var c in creatures)
+            if (!c.IsPlant && !c.Dead && InPen(c)) n++;
+        return n;
+    }
+
+    /// <summary>El jugador echa <paramref name="portions"/> porciones al comedero (hasta pen.maxFeed).</summary>
+    public void AddFeed(int portions)
+    {
+        if (pen == null) throw new InvalidOperationException("No hay corral.");
+        pen.Feed = Math.Clamp(pen.Feed + portions, 0, pen.Config.MaxFeed);
+    }
+
+    /// <summary>¿Por qué no se puede emparejar a <paramref name="a"/> con <paramref name="b"/>? Null = sí se puede.</summary>
+    public string? PairProblem(Creature a, Creature b)
+    {
+        if (pen == null) return "Primero construye un corral.";
+        if (a == b) return "Es el mismo animal.";
+        if (a.IsPlant || b.IsPlant || a.Species != b.Species) return "Tienen que ser de la misma especie.";
+        if (a.Dead || b.Dead || a.Captured || b.Captured || !InPen(a) || !InPen(b)) return "Los dos tienen que estar en el corral.";
+        return null;
+    }
+
+    /// <summary>
+    /// El jugador elige que <paramref name="a"/> y <paramref name="b"/> (los dos en el corral) sean pareja: dentro del corral
+    /// solo crían con su pareja, y quien no tiene no cría. Las parejas que tenían antes se deshacen. Se llama entre ticks.
+    /// </summary>
+    public void Pair(Creature a, Creature b)
+    {
+        if (PairProblem(a, b) is { } problem) throw new InvalidOperationException(problem);
+        if (a.Partner == b) return;
+        Unpair(a);
+        Unpair(b);
+        a.Partner = b;
+        b.Partner = a;
+    }
+
+    /// <summary>Deshace la pareja de <paramref name="c"/> (si tiene): ninguno de los dos cría en el corral.</summary>
+    public void Unpair(Creature c)
+    {
+        if (c.Partner is not { } p) return;
+        p.Partner = null;
+        c.Partner = null;
+    }
+
+    /// <summary>
+    /// ¿Puede criar? Afuera, sí; en el corral, solo si su pareja también está, el corral no está lleno y tiene la comida que
+    /// pide pen.breedMinFood.
+    /// </summary>
+    bool CanBreedInPen(Creature c) =>
+        !InPen(c) || (!penFull && PartnerHere(c) && c.Needs[Need.Food] >= pen!.Config.BreedMinFood);
+
+    /// <summary>¿Su pareja está en el corral (viva y no la lleva el jugador)?</summary>
+    bool PartnerHere(Creature c) => c.Partner is { Dead: false, Captured: false } p && InPen(p);
+
+    /// <summary>¿Come del comedero? Los que comen plantas.</summary>
+    bool EatsFeed(Creature c)
+    {
+        foreach (int s in foodSpecies[c.Species])
+            if (Species[s].IsPlant) return true;
+        return false;
+    }
+
+    /// <summary>Junto al comedero, come una porción (como una comida: puede quedar digiriendo).</summary>
+    void EatFeed(Creature c)
+    {
+        if (pen == null || pen.Feed <= 0 || !InPen(c) || Map.LoopDistance(c.X, c.Y, pen.Feeder.X, pen.Feeder.Y) > PenReachPx) return;
+        double calories = pen.Config.FeedCalories;
+        pen.Feed--;
+        c.Needs[Need.Food] = Math.Min(1, c.Needs[Need.Food] + calories);
+        c.LastMealTick = Tick;
+        c.Meals++;
+        double digest = c.Def.Config.DigestDays;
+        if (digest > 0) c.DigestUntil = Tick + (long)Math.Round(digest * calories * Config.World.TicksPerDay);
+    }
+
+    /// <summary>La cerca: un animal no la cruza (se desliza a lo largo de ella si puede).</summary>
+    void KeepFence(Creature c, double oldX, double oldY)
+    {
+        bool inside = InPen(oldX, oldY);
+        if (InPen(c.X, c.Y) == inside) return;
+        if (InPen(c.X, oldY) == inside)
+        {
+            c.Y = oldY;
+            c.Vy = 0;
+        }
+        else if (InPen(oldX, c.Y) == inside)
+        {
+            c.X = oldX;
+            c.Vx = 0;
+        }
+        else
+        {
+            (c.X, c.Y) = (oldX, oldY);
+            (c.Vx, c.Vy) = (0, 0);
+        }
+    }
+
     // ------------------------------------------------------------------ decisiones (animales)
 
     bool IsBucketTick(Creature c) => Tick % Config.Movement.TickBucketCount == c.TickBucket;
@@ -1340,11 +1616,11 @@ public sealed class Simulation
         if (c.Dead) return;
 
         // Saciado o tras una caza fallida: la comida no compite por su atención (aunque el hambre sigue corriendo).
-        // Con demasiados rivales cerca (territorio), tampoco busca pareja.
+        // Con demasiados rivales cerca (territorio), tampoco busca pareja; en el corral, solo si tiene la suya y hay lugar.
         if (IsBucketTick(c) && c.Def.Config.Territory is { MaxRivalsToBreed: int maxRivals } t)
             c.TooCrowdedToBreed = CountNearby(c, t.RadiusTiles * Map.TileSize) > maxRivals;
         int skip = (IsDigesting(c) || IsHuntCooldown(c) ? 1 << Need.Food : 0) |
-                   (c.TooCrowdedToBreed || !FedEnoughToBreed(c) ? 1 << Need.Mate : 0);
+                   (c.TooCrowdedToBreed || !FedEnoughToBreed(c) || (pen != null && !CanBreedInPen(c)) ? 1 << Need.Mate : 0);
         int next = ArgMin(c.Needs, skip);
         if (next != Need.Safety)
         {
@@ -1393,13 +1669,21 @@ public sealed class Simulation
         if (IsBucketTick(c))
         {
             c.Predator = FindNearest(c, predatorSpecies[c.Species], requireEdible: false, visionPx);
-            if (c.Predator == null)
+            c.ThreatIsPlayer = false;
+            if (playerPresent && c.Def.Config.FearsPlayer && !c.Domesticated)
+            {
+                // El jugador es la amenaza si está a la vista y más cerca que su depredador.
+                double toPlayer = Map.LoopDistance(c.X, c.Y, playerX, playerY);
+                c.ThreatIsPlayer = toPlayer < visionPx &&
+                    (c.Predator == null || toPlayer < Map.LoopDistance(c.X, c.Y, c.Predator.X, c.Predator.Y));
+            }
+            if (!HasThreat(c))
             {
                 needs[Need.Safety] = 1;
             }
             else
             {
-                double d = Map.LoopDistance(c.X, c.Y, c.Predator.X, c.Predator.Y) / Map.TileSize;
+                double d = ThreatDistance(c) / Map.TileSize;
                 needs[Need.Safety] = MathUtil.Clamp((d - nc.FleeNearTiles) / nc.FleeRangeTiles, 0, 1);
             }
         }
@@ -1425,14 +1709,26 @@ public sealed class Simulation
         switch (need)
         {
             case Need.Food:
+                if (pen != null && pen.Feed > 0 && InPen(c) && EatsFeed(c))
+                {
+                    c.TargetKind = TargetKind.Feeder; // en el corral, primero el comedero
+                    c.TargetCreature = null;
+                    c.TargetPoint = pen.Feeder;
+                    break;
+                }
                 SetTarget(c, FindNearest(c, foodSpecies[c.Species], requireEdible: true, visionPx));
                 break;
             case Need.Water:
                 c.TargetKind = TargetKind.Water;
                 c.TargetCreature = null;
-                c.TargetPoint = Map.ClosestWaterPoint(c.X, c.Y);
+                c.TargetPoint = pen != null && InPen(c) ? pen.Trough : Map.ClosestWaterPoint(c.X, c.Y);
                 break;
             case Need.Mate:
+                if (pen != null && InPen(c))
+                {
+                    SetTarget(c, PartnerHere(c) ? c.Partner : null); // en el corral, solo su pareja
+                    break;
+                }
                 SetTarget(c, FindNearest(c, ownSpecies[c.Species], requireEdible: false, mateRangePx[c.Species]));
                 break;
             case Need.Safety:
@@ -1441,11 +1737,11 @@ public sealed class Simulation
                 // Esconderse en una planta solo sirve si el depredador todavía no lo puede ver ahí: si ya está a
                 // cover.visibleTiles o menos, sale arrancando (si no, se quedaría quieto al lado del que lo caza).
                 bool coverUseful = c.Def.Config.Cover is { } cover &&
-                    (c.Predator == null || Map.LoopDistance(c.X, c.Y, c.Predator.X, c.Predator.Y) > cover.VisibleTiles * Map.TileSize);
+                    (!HasThreat(c) || ThreatDistance(c) > cover.VisibleTiles * Map.TileSize);
                 if (c.CoverPlant != null && (!coverUseful || !CoverStillThere(c))) LeaveCover(c);
                 if (c.FleeDigging)
                 {
-                    SetTarget(c, c.Predator); // sigue cavando; si el depredador se acerca, DoActions lo hace arrancar
+                    FleeFromThreat(c); // sigue cavando; si el depredador se acerca, DoActions lo hace arrancar
                 }
                 else if (c.Burrow != null || (c.CoverPlant == null && burrows[c.Species] != null && ClaimBurrow(c) != null))
                 {
@@ -1455,7 +1751,7 @@ public sealed class Simulation
                 }
                 else if (c.CoverPlant == null && burrows[c.Species] != null && StartFleeDig(c))
                 {
-                    SetTarget(c, c.Predator); // se queda quieto cavando (Pathfind)
+                    FleeFromThreat(c); // se queda quieto cavando (Pathfind)
                 }
                 else if (coverUseful && (c.CoverPlant != null || ClaimCover(c) != null))
                 {
@@ -1471,7 +1767,7 @@ public sealed class Simulation
                 }
                 else
                 {
-                    SetTarget(c, c.Predator);
+                    FleeFromThreat(c);
                 }
                 break;
             case Need.Care:
@@ -1493,6 +1789,7 @@ public sealed class Simulation
         foreach (var b in burrows[c.Species]!)
         {
             if (!b.HasRoom || !ColorAdmitted(c, b, cfg)) continue;
+            if (pen != null && InPen(b.X, b.Y) != InPen(c)) continue; // al otro lado de la cerca
             double d = Map.LoopDistance(c.X, c.Y, b.X, b.Y);
             if (d < best)
             {
@@ -1594,6 +1891,7 @@ public sealed class Simulation
                 foreach (var p in grid.Cell(s, cell))
                 {
                     if (p.Dead || !p.Landed) continue;
+                    if (pen != null && InPen(p) != InPen(x, y)) continue; // al otro lado de la cerca
                     double d = Map.LoopDistance(x, y, p.X, p.Y);
                     if (d >= best || !ok(p)) continue;
                     best = d;
@@ -1651,6 +1949,7 @@ public sealed class Simulation
                 foreach (var other in grid.Cell(s, cell))
                 {
                     if (other == self || other.Dead) continue;
+                    if (pen != null && !SameSide(self, other)) continue; // al otro lado de la cerca: no lo ve
                     double d = Map.LoopDistance(self.X, self.Y, other.X, other.Y);
                     if (d >= best) continue;
                     if (requireEdible && HiddenFrom(other, d)) continue; // escondido en una planta: no lo ve
@@ -1669,6 +1968,11 @@ public sealed class Simulation
             var t = c.TargetCreature!;
             x = t.X + lookAhead * t.Vx;
             y = t.Y + lookAhead * t.Vy;
+        }
+        else if (c.TargetKind == TargetKind.Player && playerPresent)
+        {
+            x = playerX; // donde está ahora
+            y = playerY;
         }
         else
         {
@@ -1790,8 +2094,10 @@ public sealed class Simulation
         }
 
         bool startedOnGround = OnGround(c);
+        double oldX = c.X, oldY = c.Y;
         c.X = Map.Wrap(c.X + c.Vx);
         c.Y = Map.Wrap(c.Y + c.Vy);
+        if (pen != null && !c.IsPlant) KeepFence(c, oldX, oldY);
         c.Z += c.Vz;
         if (c.IsPlant)
         {
@@ -1917,11 +2223,17 @@ public sealed class Simulation
 
     void TryEat(Creature c)
     {
+        if (c.TargetKind == TargetKind.Feeder)
+        {
+            if (c.TopNeed == Need.Food) EatFeed(c);
+            return;
+        }
         if (c.TopNeed != Need.Food || c.TargetKind != TargetKind.Creature) return;
         var prey = c.TargetCreature!;
-        if (prey.Dead) return;
+        if (prey.Dead || prey.Captured) return; // se murió o se lo llevó el jugador
         // Primero la distancia: casi siempre está lejos, y ver qué le conviene comer (BestMeal) es más caro.
         if (Distance3(c, prey) >= Config.Movement.CollisionDistancePx) return;
+        if (pen != null && !SameSide(c, prey)) return; // la cerca está entre los dos
         var meal = BestMeal(c, prey, out double calories);
         if (meal == MealKind.None) return;
         if (meal == MealKind.Whole && c.Def.Config.Territory is { Interference: > 0 } territory && HuntFails(c, territory)) return;
@@ -1976,13 +2288,18 @@ public sealed class Simulation
     {
         int n = 0;
         foreach (var o in cell)
-            if (o != self && !o.Dead && Map.LoopDistance(self.X, self.Y, o.X, o.Y) < radius) n++;
+            if (o != self && !o.Dead && SameSide(self, o) && Map.LoopDistance(self.X, self.Y, o.X, o.Y) < radius) n++;
         return n;
     }
 
     void TryDrink(Creature c)
     {
-        if (c.TopNeed != Need.Water || c.Z >= Map.WaterLevel(c.X, c.Y, Tick)) return;
+        if (c.TopNeed != Need.Water) return;
+        if (pen != null && InPen(c))
+        {
+            if (Map.LoopDistance(c.X, c.Y, pen.Trough.X, pen.Trough.Y) > PenReachPx) return; // en el corral, del bebedero
+        }
+        else if (c.Z >= Map.WaterLevel(c.X, c.Y, Tick)) return;
         c.Needs[Need.Water] = Math.Min(1, c.Needs[Need.Water] + Config.Needs.WaterGain);
         c.Drinks++;
         Raise(SimEventType.Drank, c);
@@ -1995,10 +2312,18 @@ public sealed class Simulation
     {
         if (c.TopNeed != Need.Mate || c.TargetKind != TargetKind.Creature) return;
         var partner = c.TargetCreature!;
-        if (partner.Dead || partner == c || partner.Species != c.Species) return;
+        if (partner.Dead || partner.Captured || partner == c || partner.Species != c.Species) return;
         if (c.TooCrowdedToBreed || partner.TooCrowdedToBreed) return; // territorio: con demasiados rivales cerca no se cría
         if (!FedEnoughToBreed(c) || !FedEnoughToBreed(partner)) return; // breedMinFood: con hambre no se cría
         if (Distance3(c, partner) >= Config.Movement.CollisionDistancePx) return;
+        if (pen != null)
+        {
+            if (!SameSide(c, partner)) return; // la cerca está entre los dos
+            // En el corral, solo con la pareja que eligió el jugador y los dos bien comidos.
+            if (InPen(c) && (partner != c.Partner || Math.Min(c.Needs[Need.Food], partner.Needs[Need.Food]) < pen.Config.BreedMinFood))
+                return;
+            if (InPen(c) && PenPopulation() >= pen.Config.Capacity) return; // el corral está lleno
+        }
 
         // Tener una cría cansa: cada padre pierde 1/3 de su comida, y la cría recibe 1/3 de la suma.
         double childFood = (c.Needs[Need.Food] + partner.Needs[Need.Food]) / 3.0;

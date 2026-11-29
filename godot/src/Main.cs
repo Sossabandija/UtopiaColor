@@ -869,7 +869,7 @@ public partial class Main : Node
     // ------------------------------------------------------------------ archivos y línea de comandos
 
     /// <summary>Busca sim/configs junto al proyecto (o una carpeta configs junto al ejecutable exportado).</summary>
-    static string FindConfigDir()
+    internal static string FindConfigDir()
     {
         string res = ProjectSettings.GlobalizePath("res://");
         string[] candidates =

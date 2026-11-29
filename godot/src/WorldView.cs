@@ -21,6 +21,10 @@ public partial class WorldView : Node2D
     const float MinBurrowScreenPx = 7f;
     const float TerrainSaturation = 0.6f;
     const float TerrainBrightness = 0.55f;
+    const float GameMinZoom = 0.3f;
+    const float GameMaxZoom = 2f;
+    /// <summary>En modo juego, cuánto más allá del borde de la pantalla se sigue dibujando (px del mundo).</summary>
+    const float CullMarginPx = 200;
 
     // Colores del terreno del original, de lo más bajo a lo más alto.
     static readonly Color[] GroundColors =
@@ -60,6 +64,12 @@ public partial class WorldView : Node2D
     public bool NightTint { get; set; } = true;
     /// <summary>Con world.fertility: teñir el terreno según el suelo de cada casilla (cambiarlo requiere RebuildTerrain).</summary>
     public bool ShowSoil { get; set; } = true;
+    /// <summary>
+    /// Modo juego (fijarlo antes de SetSimulation): la cámara la mueve el juego, solo se dibuja lo que se ve y cada ser se
+    /// dibuja en la copia del toro más cercana a la cámara, así que cruzar el borde del mapa no se nota. El mouse solo hace
+    /// zoom (no arrastra ni selecciona).
+    /// </summary>
+    public bool GameMode { get; set; }
 
     public event Action<Creature?>? SelectionChanged;
 
@@ -103,25 +113,27 @@ public partial class WorldView : Node2D
         // Plantas primero para que queden debajo de los animales; entre medio, sus frutos y abrojos y las madrigueras.
         // Debajo de todo, la tierra revuelta.
         float width = (float)s.Map.Width;
+        // En modo juego cada ser ya se ubica cerca de la cámara: no hacen falta copias alrededor.
+        IEnumerable<Vector2> Copies() => GameMode ? Enumerable.Empty<Vector2>() : CopyOffsets(width);
         tilledLayer = s.Species.Any(sp => sp.Config.Burrows?.Collapse is { TilledSlots: > 0 })
-            ? new SpeciesLayer(creatureRoot, -1, Meshes.Square, withBorder: false, default, CopyOffsets(width))
+            ? new SpeciesLayer(creatureRoot, -1, Meshes.Square, withBorder: false, default, Copies())
             : null;
         layers = new SpeciesLayer[s.Species.Count];
         foreach (var sp in s.Species.Where(sp => sp.IsPlant))
-            layers[sp.Index] = new SpeciesLayer(creatureRoot, sp, Palette.ForSpecies(sp.Index), CopyOffsets(width));
+            layers[sp.Index] = new SpeciesLayer(creatureRoot, sp, Palette.ForSpecies(sp.Index), Copies());
         markers = s.Species.Any(sp => sp.IsPlant && sp.Plant.Dispersal != null)
-            ? new SpeciesLayer(creatureRoot, -1, Meshes.Circle, withBorder: false, default, CopyOffsets(width))
+            ? new SpeciesLayer(creatureRoot, -1, Meshes.Circle, withBorder: false, default, Copies())
             : null;
         ruinLayer = s.Species.Any(sp => sp.Config.Burrows?.Collapse is { RuinDays: > 0 })
-            ? new SpeciesLayer(creatureRoot, -1, Meshes.Circle, withBorder: false, default, CopyOffsets(width))
+            ? new SpeciesLayer(creatureRoot, -1, Meshes.Circle, withBorder: false, default, Copies())
             : null;
         burrowLayer = s.Species.Any(sp => s.HasBurrows(sp.Index)) // también si parten en 0 y las cavan
-            ? new SpeciesLayer(creatureRoot, -1, Meshes.Circle, withBorder: true, Palette.BurrowRim, CopyOffsets(width))
+            ? new SpeciesLayer(creatureRoot, -1, Meshes.Circle, withBorder: true, Palette.BurrowRim, Copies())
             : null;
         foreach (var sp in s.Species.Where(sp => !sp.IsPlant))
-            layers[sp.Index] = new SpeciesLayer(creatureRoot, sp, Palette.ForSpecies(sp.Index), CopyOffsets(width));
+            layers[sp.Index] = new SpeciesLayer(creatureRoot, sp, Palette.ForSpecies(sp.Index), Copies());
 
-        FitView();
+        if (!GameMode) FitView();
     }
 
     /// <summary>Encuadra el mundo completo en el espacio a la izquierda del panel.</summary>
@@ -151,12 +163,13 @@ public partial class WorldView : Node2D
         // Tamaño real en el mundo, pero nunca menos que unos pocos pixeles en pantalla.
         float zoom = Camera.Zoom.X;
         float minPlant = MinPlantScreenPx / zoom, minSeed = MinSeedScreenPx / zoom, minAnimal = MinAnimalScreenPx / zoom;
+        var view = GetViewportRect().Size / (2 * zoom) + new Vector2(CullMarginPx, CullMarginPx); // mitad de lo visible
 
         foreach (var l in layers) l.Begin(sim.Population(l.Species));
         markers?.Begin(2 * sim.Species.Where(sp => sp.IsPlant).Sum(sp => sim.Population(sp.Index)));
         foreach (var c in sim.Creatures)
         {
-            var pos = new Vector2((float)c.X, (float)c.Y);
+            if (!Place(c.X, c.Y, view, out var pos)) continue;
             var color = Palette.ForCreature(c, colorGene);
             if (c.IsPlant)
             {
@@ -191,10 +204,10 @@ public partial class WorldView : Node2D
                 for (int ty = 0; ty < map.Size; ty++)
                 {
                     int extra = sim.TilledSlots(tx, ty);
-                    if (extra == 0) continue;
+                    if (extra == 0 || !Place((tx + 0.5) * 2 * half, (ty + 0.5) * 2 * half, view, out var tile)) continue;
                     var tint = Palette.Tilled;
                     tint.A = Math.Min(0.75f, 0.2f + 0.15f * extra);
-                    tilledLayer.Add(new Vector2((tx + 0.5f) * 2 * half, (ty + 0.5f) * 2 * half), 0, half, tint);
+                    tilledLayer.Add(tile, 0, half, tint);
                 }
             }
             tilledLayer.End();
@@ -208,7 +221,7 @@ public partial class WorldView : Node2D
             ruinLayer.Begin(n);
             foreach (var sp in sim.Species)
                 foreach (var ruin in sim.RuinsOf(sp.Index))
-                    ruinLayer.Add(new Vector2((float)ruin.X, (float)ruin.Y), 0, r, Palette.Ruin);
+                    if (Place(ruin.X, ruin.Y, view, out var at)) ruinLayer.Add(at, 0, r, Palette.Ruin);
             ruinLayer.End();
         }
 
@@ -221,11 +234,12 @@ public partial class WorldView : Node2D
             float r = Math.Max(MinBurrowScreenPx / zoom, 0.4f * (float)sim.Map.TileSize);
             foreach (var b in sim.Burrows)
             {
+                if (!Place(b.X, b.Y, view, out var at)) continue;
                 float used = (float)b.Claims / b.Capacity;
                 var fill = b.Color is { } bc && colorGene != null && sim.Species[b.Species].BurrowColorGeneIndex == colorGene.Index
                     ? Palette.BurrowHole.Lerp(Palette.FromDisk(bc), 0.7f + 0.3f * used)
                     : Palette.BurrowHole.Lerp(Palette.ForSpecies(b.Species), used);
-                burrowLayer.Add(new Vector2((float)b.X, (float)b.Y), 0, r, fill);
+                burrowLayer.Add(at, 0, r, fill);
             }
             burrowLayer.End();
         }
@@ -239,8 +253,36 @@ public partial class WorldView : Node2D
         overlay.QueueRedraw();
     }
 
+    /// <summary>
+    /// Dónde dibujar lo que está en (x, y): tal cual, o en modo juego en la copia del toro más cercana a la cámara y solo si
+    /// cae a menos de <paramref name="view"/> de ella.
+    /// </summary>
+    bool Place(double x, double y, Vector2 view, out Vector2 pos)
+    {
+        if (!GameMode)
+        {
+            pos = new Vector2((float)x, (float)y);
+            return true;
+        }
+        pos = NearCamera(x, y);
+        var d = pos - Camera.Position;
+        return Math.Abs(d.X) <= view.X && Math.Abs(d.Y) <= view.Y;
+    }
+
     public override void _UnhandledInput(InputEvent e)
     {
+        if (GameMode)
+        {
+            // En el juego la cámara sigue al jugador: el mouse solo acerca y aleja.
+            if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } wheel)
+            {
+                float factor = wheel.ButtonIndex == MouseButton.WheelUp ? 1.15f : 1 / 1.15f;
+                float z = Math.Clamp(Camera.Zoom.X * factor, GameMinZoom, GameMaxZoom);
+                Camera.Zoom = new Vector2(z, z);
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
         switch (e)
         {
             case InputEventMouseButton { ButtonIndex: MouseButton.WheelUp, Pressed: true } wheelUp:
@@ -360,6 +402,7 @@ public partial class WorldView : Node2D
             copy.Texture = texture;
             copy.Scale = scale;
             copy.Position = offset;
+            copy.Modulate = GameMode ? Colors.White : CopyModulate; // en el juego el mundo sigue sin costura
         }
     }
 

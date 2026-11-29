@@ -38,7 +38,8 @@ public enum Intent
 }
 
 /// <summary>Refuge: un punto de su zona de refugio, hacia donde huye.</summary>
-public enum TargetKind { None, Creature, Water, Refuge }
+/// <summary>Player: huye del jugador del juego (ver <see cref="Simulation.SetPlayer"/>). Feeder: va al comedero del corral.</summary>
+public enum TargetKind { None, Creature, Water, Refuge, Player, Feeder }
 
 /// <summary>
 /// Starved hambre, Dehydrated sed, Eaten comido, Crowded semilla que cayó en una casilla llena,

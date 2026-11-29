@@ -1,0 +1,115 @@
+using System.Text.Json.Nodes;
+using static UtopiaSim.Tests.SimulationTests;
+
+namespace UtopiaSim.Tests;
+
+/// <summary>Animales que le temen al jugador del juego (species.fearsPlayer, Simulation.SetPlayer).</summary>
+public class PlayerFearTests
+{
+    static SimConfig OriginalWith(string patch) =>
+        SimConfig.FromJson((JsonObject)JsonMerge.Apply(SimConfig.LoadJson(ConfigPath("original.json")),
+            SimConfig.ParseObject(patch, "parche"))!, "parche");
+
+    /// <summary>Un conejo solo, sin hambre ni sed, que mira hacia el este y revisa su entorno en el próximo tick.</summary>
+    static (Simulation Sim, Creature Rabbit) OneRabbit(bool fears)
+    {
+        var sim = new Simulation(OriginalWith($$"""
+            { "species": [ { "name": "planta", "initialCount": 0 },
+                           { "name": "herbivoro", "initialCount": 1, "fearsPlayer": {{(fears ? "true" : "false")}} },
+                           { "name": "carnivoro", "initialCount": 0 } ] }
+            """), seed: 1);
+        var rabbit = sim.Creatures.Single();
+        double tile = sim.Map.TileSize;
+        (rabbit.X, rabbit.Y, rabbit.Angle) = (10 * tile, 10 * tile, 0);
+        Array.Fill(rabbit.Needs, 1.0);
+        LookNextTick(sim, rabbit);
+        return (sim, rabbit);
+    }
+
+    static void LookNextTick(Simulation sim, Creature c) =>
+        c.TickBucket = (int)((sim.Tick + 1) % sim.Config.Movement.TickBucketCount);
+
+    [Fact]
+    public void FearsPlayer_RabbitFleesFromThePlayer()
+    {
+        var (sim, rabbit) = OneRabbit(fears: true);
+        double tile = sim.Map.TileSize;
+        sim.SetPlayer(rabbit.X + 2 * tile, rabbit.Y); // a 2 casillas, al este
+        sim.Step();
+        Assert.True(rabbit.ThreatIsPlayer);
+        Assert.Equal(Need.Safety, rabbit.TopNeed);
+        Assert.Equal(TargetKind.Player, rabbit.TargetKind);
+
+        var player = sim.Player!.Value;
+        double before = sim.Map.LoopDistance(rabbit.X, rabbit.Y, player.X, player.Y);
+        for (int i = 0; i < 120; i++) sim.Step();
+        double after = sim.Map.LoopDistance(rabbit.X, rabbit.Y, player.X, player.Y);
+        Assert.True(after > before + tile, $"no se alejó: de {before:0} a {after:0} px");
+    }
+
+    [Fact]
+    public void WithoutFearsPlayer_ThePlayerIsIgnored()
+    {
+        var (sim, rabbit) = OneRabbit(fears: false);
+        sim.SetPlayer(rabbit.X + 2 * sim.Map.TileSize, rabbit.Y);
+        sim.Step();
+        Assert.False(rabbit.ThreatIsPlayer);
+        Assert.Equal(1, rabbit.Needs[Need.Safety]);
+        Assert.NotEqual(Need.Safety, rabbit.TopNeed);
+    }
+
+    [Fact]
+    public void FarPlayer_OrNoPlayer_IsIgnored()
+    {
+        var (sim, rabbit) = OneRabbit(fears: true);
+        sim.Step(); // sin jugador
+        Assert.False(rabbit.ThreatIsPlayer);
+        Assert.Equal(1, rabbit.Needs[Need.Safety]);
+
+        LookNextTick(sim, rabbit);
+        sim.SetPlayer(rabbit.X + 1.01 * sim.Config.Movement.VisionTiles * sim.Map.TileSize, rabbit.Y); // fuera de su vista
+        sim.Step();
+        Assert.False(rabbit.ThreatIsPlayer);
+
+        LookNextTick(sim, rabbit);
+        sim.SetPlayer(rabbit.X + sim.Map.TileSize, rabbit.Y);
+        sim.ClearPlayer(); // se fue
+        sim.Step();
+        Assert.False(rabbit.ThreatIsPlayer);
+        Assert.Null(sim.Player);
+    }
+
+    [Fact]
+    public void NearItsBurrow_ARabbitHidesThereAndCannotBeCaught()
+    {
+        var sim = new Simulation(SimConfig.Load(ConfigPath("juego.json")), seed: 1);
+        double tile = sim.Map.TileSize;
+        var burrow = sim.Burrows.First(b => b.HasRoom && b.Claims == 0);
+        var rabbit = sim.Creatures.First(c => c.Species == burrow.Species);
+        (rabbit.X, rabbit.Y, rabbit.Angle) = (burrow.X + tile, burrow.Y, 0);
+        Array.Fill(rabbit.Needs, 1.0);
+        LookNextTick(sim, rabbit);
+        sim.SetPlayer(rabbit.X + 2 * tile, rabbit.Y); // del otro lado
+
+        sim.Step();
+        Assert.Equal(Need.Safety, rabbit.TopNeed);
+        Assert.Same(burrow, rabbit.Burrow);
+        Assert.Equal(TargetKind.Refuge, rabbit.TargetKind);
+        for (int i = 0; i < 90 && !sim.InBurrow(rabbit); i++) sim.Step();
+        Assert.True(sim.InBurrow(rabbit), "no llegó a su madriguera");
+        Assert.False(sim.CanCapture(rabbit));
+    }
+
+    [Fact]
+    public void Juego_WithoutPlayer_IsExactlyEcosistema5()
+    {
+        var juego = new Simulation(SimConfig.Load(ConfigPath("juego.json")), seed: 2);
+        var eco = new Simulation(SimConfig.Load(ConfigPath("ecosistema5.json")), seed: 2);
+        for (int i = 0; i < 600; i++)
+        {
+            juego.Step();
+            eco.Step();
+        }
+        Assert.Equal(eco.Creatures.Select(c => (c.X, c.Y)), juego.Creatures.Select(c => (c.X, c.Y)));
+    }
+}

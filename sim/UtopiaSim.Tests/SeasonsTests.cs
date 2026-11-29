@@ -187,6 +187,7 @@ public class SeasonsTests
     [InlineData("mundo_grande.json", "grande+suave+esteril", "ecosistema6.json")]
     [InlineData("hibernacion.json", "primavera", "ecosistema7.json")]
     [InlineData("bosques.json", "semillas+bosque+madrigueras+zorros+sueno", "ecosistema8.json")]
+    [InlineData("hambre_refugios.json", "cueva70", "ecosistema9.json")]
     public void EachEcosystem_IsTheVariantOfItsExperiment(string experiment, string variantName, string ecosystem)
     {
         var exp = Experiment.Load(ConfigPath(Path.Combine("experimentos", experiment)));

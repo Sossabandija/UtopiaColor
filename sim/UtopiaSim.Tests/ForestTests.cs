@@ -213,6 +213,32 @@ public class ForestTests
     }
 
     [Fact]
+    public void SleepingInABush_WithDrainFactor_FoodAndWaterDropSlower()
+    {
+        var sim = Sleepers("""{ "drainFactor": 0.25 }""");
+        RunUntilDay(sim, 0.95);
+        var rates = sim.FindSpecies("herbivoro")!.Config.NeedRates!;
+        var nc = sim.Config.Needs;
+        var before = sim.Creatures.ToDictionary(c => c, c => (Food: c.Needs[Need.Food], Water: c.Needs[Need.Water]));
+        var stayed = sim.Creatures.Where(c => c.Asleep && c.SleepPlace == SleepPlace.Bush).ToHashSet();
+        const int ticks = 20;
+        for (int i = 0; i < ticks; i++)
+        {
+            sim.Step();
+            stayed.RemoveWhere(c => !c.Asleep || c.SleepPlace != SleepPlace.Bush);
+        }
+        Assert.NotEmpty(stayed);
+        // Dormidos no hacen esfuerzo: el hambre ya corre a idleHungerFactor, y en el arbusto además a drainFactor.
+        double food = ticks * 0.25 * rates[Need.Food] * nc.RateScale * nc.IdleHungerFactor;
+        double water = ticks * 0.25 * rates[Need.Water] * nc.RateScale;
+        foreach (var c in stayed)
+        {
+            Assert.Equal(food, before[c].Food - c.Needs[Need.Food], 9);
+            Assert.Equal(water, before[c].Water - c.Needs[Need.Water], 9);
+        }
+    }
+
+    [Fact]
     public void TooSleepy_TheySleepWhereTheyAre()
     {
         var sim = Sleepers("""{ "forceAt": 1 }""");
@@ -345,6 +371,8 @@ public class ForestTests
     [InlineData("""{ "species": [ { "name": "herbivoro", "sleep": { "places": [] } } ] }""")]
     [InlineData("""{ "species": [ { "name": "herbivoro", "sleep": { "places": [ "open" ] } } ] }""")]
     [InlineData("""{ "species": [ { "name": "herbivoro", "sleep": { "forceAt": 2 } } ] }""")]
+    [InlineData("""{ "species": [ { "name": "herbivoro", "sleep": { "drainFactor": -0.5 } } ] }""")]
+    [InlineData("""{ "species": [ { "name": "herbivoro", "sleep": { "drainFactor": 1.5 } } ] }""")]
     [InlineData("""{ "species": [ { "name": "planta", "sleep": {} } ] }""")]
     [InlineData("""{ "species": [ { "name": "planta", "plant": { "seedRangeFactor": 0 } } ] }""")]
     [InlineData("""{ "species": [ { "name": "herbivoro", "burrows": { "forestSpacingTiles": -1 } } ] }""")]

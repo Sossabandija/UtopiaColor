@@ -1,0 +1,70 @@
+// Zorros que hibernan solo con poca hambre, y conejos a los que la comida y la sed les bajan más lento (en vez de nada)
+// durmiendo en un arbusto o madriguera (2026-11-29). Base: ecosistema8.json.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/hambre_refugios.json --variants base,cueva50,cueva70,refugio25,refugio50,cueva70+refugio50
+//   (para confirmar: -s 17 --variants base,cueva70,cueva70+refugio25)
+//
+// Variantes (cueva50 y cueva70 son la misma opción con distinto valor, igual refugio25 y refugio50: juntas no tienen sentido):
+//   cueva50     los carnívoros solo van a hibernar con la comida en 0,5 o más (hibernation.minFood); con más hambre siguen
+//               como siempre (cazan) hasta comer, y si les da hambre en el camino sueltan la cueva.
+//   cueva70     lo mismo con 0,7.
+//   refugio25   los conejos dormidos en un arbusto o madriguera gastan comida y sed a un 25% de lo normal (sleep.drainFactor;
+//               en ecosistema8, nada).
+//   refugio50   lo mismo al 50%.
+//
+// Resultado (2026-11-29, 100 días; una especie con menos de 2 cuenta como extinta). Extinciones: s = semilla, h = conejos,
+// c = carnívoros, con el día.
+//
+//   semillas 1-16                coexisten  conejos máx.  carnívoros máx.  extinciones
+//   base (ecosistema8)             12/16       1.969          269          s6 h35, s7 h76, s12 h77, s16 c9
+//   cueva50                        12/16       1.980          238          s2 h36, s4 h34, s12 h77, s16 c9
+//   cueva70                        15/16       1.716          294          s16 c9
+//   refugio25                      12/16       1.875          138          s1 c9, s5 h29, s8 h27, s11 h51
+//   refugio50                      10/16       1.681          226          s5 h76, s6 c8, s9 h29, s11 h72, s13 c8, s16 c22
+//   cueva70+refugio50              11/16       1.713          191          s6 c8, s9 h29, s11 h30, s13 c8, s16 c22
+//
+//   semillas 17-32 (para confirmar)
+//   base (ecosistema8)             13/16       2.007          294          s22 h33, s28 h35, s30 h31
+//   cueva70                        16/16       1.841          304          -
+//   cueva70+refugio25              11/16       1.818          237          s18 c5, s22 h74, s24 h77, s25 h30, s26 h35
+//
+// - cueva70: 31/32 contra 25/32. Ningún conejo se extinguió en un invierno (en la base, 6); la que falla (16) pierde los
+//   carnívoros el día 9, antes del primer invierno, en todas las variantes. En el primer invierno los conejos bajaron de 2
+//   en 4 de 31 semillas de la base y en 0 con cueva70; de 10, en 10 contra 5.
+// - Por qué: al empezar el invierno ~70% de los carnívoros tiene la comida bajo 0,7 (semillas 1-6). Sin minFood van igual a la cueva (y
+//   ~10 mueren de hambre en el camino) y despiertan en primavera con hambre (mediana 0,4). Con minFood 0,7 siguen cazando:
+//   en los días 24-26 cazan ~47 conejos (contra ~5) y ~28 mueren de hambre (contra ~11), y al segundo día casi todos ya
+//   están en su cueva. Con menos conejos, las pocas plantas del invierno duran más y los conejos bajan más lento
+//   (medianas de 32 semillas).
+// - cueva50: no cambia nada (12/16): con 0,5 ya pasan ~2/3 de los carnívoros al empezar el invierno.
+// - refugio (comida y sed bajando más lento en vez de nada): nunca mejora y a veces empeora (refugio25 12/16, refugio50
+//   10/16, y combinado con cueva70 11/16 en las dos tandas). Los conejos llegan con más hambre al invierno y más mueren
+//   de hambre en él (h27-h36), y con refugio50 los carnívoros se extinguen más al comienzo (c8, c8, c22).
+// - Costo (semilla 1, 40 días, un hilo, dos veces cada una): ninguna de las dos opciones cuesta tiempo por sí misma (es
+//   una comparación por animal en cada tick). Con minFood 0 y con drainFactor 1e-300, que no cambian nada (sale la misma
+//   huella), tarda lo mismo que ecosistema8: 0,81-0,82 s por día en los tres, la diferencia entre repeticiones. cueva70
+//   tarda 0,79 s por día (hay algo menos de animales): 81 ns por ser y tick, igual que ecosistema8. Como referencia,
+//   ecosistema7 (sin bosques ni sueño) 0,76 s por día y 77 ns por ser y tick: los bosques y el sueño cuestan ~5% por ser.
+// Adoptado cueva70 como ecosistema9.json; refugio no (en ecosistema9, drainFactor 0: durmiendo en un arbusto o madriguera
+// no les baja nada).
+{
+  "base": "../ecosistema8.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "cueva50": {
+      "species": [ { "name": "carnivoro", "hibernation": { "minFood": 0.5 } } ]
+    },
+    "cueva70": {
+      "species": [ { "name": "carnivoro", "hibernation": { "minFood": 0.7 } } ]
+    },
+    "refugio25": {
+      "species": [ { "name": "herbivoro", "sleep": { "drainFactor": 0.25 } } ]
+    },
+    "refugio50": {
+      "species": [ { "name": "herbivoro", "sleep": { "drainFactor": 0.5 } } ]
+    }
+  }
+}

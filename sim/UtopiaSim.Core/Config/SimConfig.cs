@@ -271,6 +271,7 @@ public sealed class SimConfig
                     Check(sl.Places.Count > 0 && sl.Places.All(IsPlace) && sl.NoDrainIn.All(IsPlace),
                         $"{who}: sleep.places (al menos uno) y sleep.noDrainIn solo pueden tener bush, burrow, forest o cave.");
                     Check(sl.SearchTiles > 0 && sl.ForceAt is >= 0 and <= 1, $"{who}: sleep.searchTiles debe ser positivo y forceAt estar entre 0 y 1.");
+                    Check(sl.DrainFactor is >= 0 and <= 1, $"{who}: sleep.drainFactor debe estar entre 0 y 1.");
                 }
                 if (s.Cover is { } cv)
                     Check(cv.Capacity >= 1 && cv.SearchTiles > 0 && cv.EnterTiles > 0 && cv.VisibleTiles >= 0 && cv.MinPlantSize >= 0,
@@ -330,6 +331,7 @@ public sealed class SimConfig
                     $"{who}: hibernation.wakeDay debe estar entre 1 y el largo de la estación.");
                 Check(hib.Caves >= 1 && hib.Capacity >= 1 && hib.EnterTiles > 0,
                     $"{who}: hibernation necesita caves ≥ 1, capacity ≥ 1 y enterTiles > 0.");
+                Check(hib.MinFood is null or (>= 0 and <= 1), $"{who}: hibernation.minFood debe estar entre 0 y 1.");
             }
             if (s.Refuge is { } r)
                 Check(r.MinHeight >= 0 && r.MaxHeight <= 1 && r.MinHeight < r.MaxHeight,
@@ -877,6 +879,11 @@ public sealed class HibernationConfig
     public int Capacity { get; set; } = 20;
     /// <summary>A qué distancia de la cueva (casillas) se entra.</summary>
     public double EnterTiles { get; set; } = 0.5;
+    /// <summary>
+    /// Solo va a hibernar (reclama la cueva, va hacia ella y entra) con la comida en esto o más (la necesidad va de 1,
+    /// saciado, a 0): con más hambre, suelta la cueva si la tenía y sigue como siempre hasta comer. Null = con cualquier hambre.
+    /// </summary>
+    public double? MinFood { get; set; }
 }
 
 /// <summary>
@@ -891,8 +898,9 @@ public enum SleepPlace { None, Bush, Burrow, Forest, Cave, Open }
 /// cupo más cercano de los de places, a menos de searchTiles (reclamarlo ocupa su cupo); si no hay, al bosque más cercano a
 /// esa distancia, si el bosque está en places. Al llegar se duerme y no se mueve hasta que otra necesidad pese más. Si no
 /// hay ningún lugar a su alcance, o si el sueño llega a forceAt o menos antes de llegar, duerme donde está.
-/// Mientras duerme en un lugar de noDrainIn no le bajan la comida ni la sed. Dormir en una madriguera protege como
-/// siempre; en un arbusto o en el bosque, no (en el bosque solo se lo ve de cerca). En el corral duerme donde está.
+/// Mientras duerme en un lugar de noDrainIn, la comida y la sed le bajan a drainFactor de lo normal (0 = no le bajan).
+/// Dormir en una madriguera protege como siempre; en un arbusto o en el bosque, no (en el bosque solo se lo ve de cerca).
+/// En el corral duerme donde está.
 /// </summary>
 public sealed class SleepConfig
 {
@@ -905,8 +913,13 @@ public sealed class SleepConfig
     /// esté aunque no haya llegado. Con caps 0,6, 0,65 es hacia las 21:20.
     /// </summary>
     public double ForceAt { get; set; } = 0.65;
-    /// <summary>Dónde no le bajan la comida ni la sed mientras duerme: bush, burrow, forest, cave.</summary>
+    /// <summary>Dónde no le bajan (o le bajan menos, con drainFactor) la comida y la sed mientras duerme: bush, burrow, forest, cave.</summary>
     public List<SleepPlace> NoDrainIn { get; set; } = [SleepPlace.Bush, SleepPlace.Burrow];
+    /// <summary>
+    /// Durmiendo en un lugar de noDrainIn, la comida y la sed le bajan a esta fracción de lo normal (0 = no le bajan; 0,5 =
+    /// a la mitad).
+    /// </summary>
+    public double DrainFactor { get; set; }
 }
 
 public sealed class BurrowConfig

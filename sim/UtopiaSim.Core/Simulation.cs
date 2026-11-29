@@ -1487,11 +1487,22 @@ public sealed class Simulation
 
     /// <summary>
     /// Hibernación: reclama la cueva más cercana con cupo (en su turno de re-buscar) y va hacia ella antes que cualquier
-    /// necesidad; al llegar se duerme. Devuelve false si sigue como siempre: no hay cupo, o es del jugador.
+    /// necesidad; al llegar se duerme. Devuelve false si sigue como siempre: no hay cupo, es del jugador, o tiene más hambre
+    /// que hibernation.minFood (entonces suelta la cueva que tenía).
     /// </summary>
     bool GoToCave(Creature c)
     {
         if (c.Domesticated || InPen(c)) return false;
+        if (c.Def.Config.Hibernation!.MinFood is { } minFood && c.Needs[Need.Food] < minFood)
+        {
+            if (c.Cave != null)
+            {
+                LeaveCave(c);
+                SetTarget(c, null);
+                c.TopNeed = -1; // decide de nuevo: va a comer
+            }
+            return false;
+        }
         if (c.Cave == null)
         {
             if (!IsBucketTick(c)) return false;
@@ -2156,12 +2167,18 @@ public sealed class Simulation
         var nc = Config.Needs;
         double[] needs = c.Needs;
         double[] rates = c.Def.Config.NeedRates!;
-        // Dormido en un lugar de sleep.noDrainIn: no le bajan la comida ni la sed.
+        // Dormido en un lugar de sleep.noDrainIn: la comida y la sed le bajan a sleep.drainFactor de lo normal (0 = nada).
         bool restful = c.Asleep && (noDrainPlaces[c.Species] >> (int)c.SleepPlace & 1) != 0;
+        double restfulDrain = restful ? c.Def.Config.Sleep!.DrainFactor : 1;
         for (int i = 0; i < Need.Count; i++)
         {
             double rate = rates[i] * nc.RateScale;
-            if (rate == 0 || restful && i <= Need.Water) continue;
+            if (restful && i <= Need.Water)
+            {
+                if (restfulDrain == 0) continue;
+                rate *= restfulDrain;
+            }
+            if (rate == 0) continue;
             if (i == Need.Mate) rate *= nc.MateDrainMinFactor + (1 - nc.MateDrainMinFactor) * needs[Need.Food];
             // Se usa la intención del tick anterior, como el original.
             if (i == Need.Food && !IsExerting(c.Intent)) rate *= nc.IdleHungerFactor;

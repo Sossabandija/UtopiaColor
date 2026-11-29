@@ -1,0 +1,16 @@
+// Ecosistema 9 (2026-11-29): ecosistema8.json con carnívoros que solo van a hibernar con poca hambre (la comida en 0,7 o
+// más: hibernation.minFood). Es la variante "cueva70" de experimentos/hambre_refugios.json.
+//
+// Al empezar el invierno, los que tienen hambre siguen cazando hasta comer (y si les da hambre camino a la cueva, la
+// sueltan y vuelven a cazar); casi todos están en su cueva al segundo día del invierno.
+//
+// Coexistieron 31 de 32 semillas los 100 días (ecosistema8, 25/32; una especie con menos de 2 cuenta como extinta). Los
+// conejos no se extinguieron en ningún invierno (en ecosistema8, en 6); la que falla pierde los carnívoros el día 9, antes
+// del primer invierno. El primer día del invierno los carnívoros con hambre cazan ~45 conejos más y ~17 más mueren de
+// hambre; con menos conejos, las pocas plantas del invierno duran más y los conejos bajan más lento.
+{
+  "extends": "ecosistema8.json",
+  "species": [
+    { "name": "carnivoro", "hibernation": { "minFood": 0.7 } }
+  ]
+}

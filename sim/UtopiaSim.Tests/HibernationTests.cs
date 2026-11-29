@@ -14,10 +14,11 @@ public class HibernationTests
     /// original.json con estaciones de 1 día (verano, invierno, primavera) y los 6 carnívoros hibernando en invierno, hasta
     /// el día <paramref name="wakeDay"/> de primavera, en <paramref name="caves"/> cuevas de <paramref name="capacity"/>.
     /// </summary>
-    static Simulation Sleepy(int caves = 2, int capacity = 3, int wakeDay = 1, ulong seed = 1) => new(OriginalWith($$"""
+    static Simulation Sleepy(int caves = 2, int capacity = 3, int wakeDay = 1, ulong seed = 1, double? minFood = null) => new(OriginalWith($$"""
         { "seasons": { "lengthDays": 1, "list": [ { "name": "verano" }, { "name": "invierno" }, { "name": "primavera" } ] },
           "species": [ { "name": "carnivoro", "hibernation": { "season": "invierno", "wakeSeason": "primavera",
-                         "wakeDay": {{wakeDay}}, "caves": {{caves}}, "capacity": {{capacity}} } } ] }
+                         "wakeDay": {{wakeDay}}, "caves": {{caves}}, "capacity": {{capacity}}
+                         {{(minFood is { } m ? $", \"minFood\": {m.ToString(System.Globalization.CultureInfo.InvariantCulture)}" : "")}} } } ] }
         """), seed);
 
     static void RunUntilDay(Simulation sim, double day)
@@ -128,12 +129,54 @@ public class HibernationTests
         Assert.All(awake, x => Assert.Null(x.Cave));
     }
 
+    static void AssertClaimsMatch(Simulation sim)
+    {
+        foreach (var cv in sim.Caves)
+            Assert.Equal(sim.Creatures.Count(x => x.Cave == cv) + cv.Sleepers.Count, cv.Claims);
+    }
+
+    [Fact]
+    public void WithMinFood_OnlyTheFedGoToTheirCaves_AndTheHungryLetGo()
+    {
+        var sim = Sleepy(caves: 2, capacity: 3, minFood: 0.5);
+        int c = Carnivore(sim);
+        RunUntilDay(sim, 0.999); // justo antes del invierno
+        var foxes = sim.Creatures.Where(x => x.Species == c).ToList();
+        Assert.True(foxes.Count >= 4);
+        var fed = foxes.Where((_, i) => i % 2 == 0).ToList();
+        var hungry = foxes.Where((_, i) => i % 2 == 1).ToList();
+        fed.ForEach(x => x.Needs[Need.Food] = 0.95);
+        hungry.ForEach(x => x.Needs[Need.Food] = 0.2);
+
+        // Al empezar el invierno, en su turno de re-buscar, los saciados reclaman su cueva y los con hambre no.
+        long end = sim.Config.World.TicksPerDay + sim.Config.Movement.TickBucketCount + 1;
+        while (sim.Tick < end) sim.Step();
+        Assert.True(sim.HibernationTime(c));
+        Assert.All(fed, x => Assert.True(x.Cave != null || x.Dead, $"{x} no fue a hibernar"));
+        var stillHungry = hungry.Where(x => !x.Dead && x.Needs[Need.Food] < 0.5).ToList();
+        Assert.NotEmpty(stillHungry);
+        Assert.All(stillHungry, x => Assert.Null(x.Cave)); // siguen como siempre (van a comer)
+        AssertClaimsMatch(sim);
+
+        // Uno que iba en camino y le da hambre suelta la cueva.
+        var onTheWay = fed.First(x => x.Cave != null && !x.Hibernating);
+        var cave = onTheWay.Cave!;
+        onTheWay.Needs[Need.Food] = 0.3;
+        sim.Step();
+        Assert.Null(onTheWay.Cave);
+        Assert.False(onTheWay.Hibernating);
+        AssertClaimsMatch(sim);
+        Assert.Contains(cave, sim.Caves);
+    }
+
     [Theory]
     [InlineData("""{ "species": [ { "name": "carnivoro", "hibernation": {} } ] }""")] // sin estaciones
     [InlineData("""{ "seasons": { "list": [ { "name": "verano" }, { "name": "invierno" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "wakeSeason": "otoño" } } ] }""")]
     [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "capacity": 0 } } ] }""")]
     [InlineData("""{ "seasons": { "lengthDays": 12, "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "wakeDay": 13 } } ] }""")]
     [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "planta", "hibernation": {} } ] }""")]
+    [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "minFood": 1.5 } } ] }""")]
+    [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "minFood": -0.1 } } ] }""")]
     public void Hibernation_Validation(string patch)
     {
         Assert.Throws<ConfigException>(() => OriginalWith(patch));

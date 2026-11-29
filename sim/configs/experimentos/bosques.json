@@ -48,6 +48,29 @@
 //   ~165 con todo junto), más cerca de ecosistema7 (~420).
 // Adoptado semillas+bosque+madrigueras+zorros+sueno como ecosistema8.json (es lo que se pidió para el juego; 12/16, igual que
 // ecosistema7).
+//
+// Corrección (2026-11-29, más tarde): al salir de la cueva, Simulation.WakeUp los volvía a sumar a la población, así que
+// desde el día 39 los carnívoros se contaban de más y no se notaba si se extinguían (y los máximos de carnívoros de arriba
+// están inflados). La simulación era la misma. Corriendo de nuevo:
+//
+//                                      coexisten  conejos máx.  carnívoros máx.  extinciones
+//   base (ecosistema7)                   12/16       1.655          302          c41 h85 h28 c16
+//   semillas                              7/16       1.277          213          c11 h76 h74 c40 h37 h76 c9 h33 h75
+//   bosque                                9/16       1.533          214          c89 h76 c12 c50 h75 c49 c40
+//   bosque+madrigueras                    6/16         913          124          c8 h32 c40 c14 c40 h31 c88 c6 c59 c3
+//   bosque+sueno                          8/16       1.488          258          h32 c54 c18 c67 h76 c66 c58 h75
+//   semillas+bosque+sueno                 7/16       1.328          162          h79 c6 h30 h31 c48 c10 c40 c41 c11
+//   semillas+bosque+madrigueras+sueno     7/16       1.479          146          c53 h34 c40 h32 c40 h81 c89 c6 c5
+//   bosque+zorros                        13/16       1.653          274          h78 c6 h75
+//   semillas+bosque+madrigueras+zorros+sueno
+//                                         9/16       1.818          226          c41 c40 h35 h76 c88 h77 c9
+//
+// - Aparece un tercer modo de falla: los carnívoros se extinguen justo después de salir de la cueva (días 40-50 y 88-89)
+//   o en la primavera y el verano (días 53-67).
+// - Lo que más cambia es "zorros" (verlos a 4,5 en el bosque en vez de 3): bosque 9/16 → bosque+zorros 13/16, y
+//   todo junto sin y con zorros 7/16 → 9/16. Con el bosque a 3 para todos, los carnívoros cazan poco y se extinguen.
+// - Empeoran: las semillas a la mitad (base 12/16 → semillas 7/16) y las madrigueras más separadas (bosque 9/16 →
+//   bosque+madrigueras 6/16). El sueño casi no cambia (bosque 9/16 → bosque+sueno 8/16: ruido).
 {
   "base": "../ecosistema7.json",
   "days": 100,

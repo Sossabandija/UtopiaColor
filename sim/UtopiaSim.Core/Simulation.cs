@@ -1583,7 +1583,7 @@ public sealed class Simulation
                 c.Z = Map.GroundLevel(c.X, c.Y);
                 c.Angle = a;
                 c.TopNeed = -1; // decide de nuevo qué hacer
-                Add(c);
+                creatures.Add(c); // solo vuelve al mundo: en la población (alive) siguió contando mientras dormía
             }
             cave.sleepers.Clear();
             cave.Claims = 0;

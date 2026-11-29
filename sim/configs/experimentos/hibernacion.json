@@ -42,6 +42,21 @@
 // - Hibernar no salva semillas: en las 4, 5 y 8 los carnívoros ya no se extinguen en invierno, pero los conejos bajan a 1
 //   (la regla anterior las contaba como salvadas porque ese último conejo seguía vivo). Lo que cambia es quién cae.
 // - La 14 pierde los carnívoros el día 15, antes del primer invierno, en las tres.
+//
+// Segunda corrección (2026-11-29, más tarde): al salir de la cueva, Simulation.WakeUp los volvía a sumar a la población,
+// así que desde el primer despertar los carnívoros se contaban de más y no se notaba si se extinguían. La simulación era
+// la misma; solo estaba mal la cuenta. Corriendo de nuevo (la base no hiberna: sigue igual):
+//
+//                 coexisten   extinciones (s = semilla, h = conejos, c = carnívoros, día)
+//   primavera       12/16     s4 c41, s5 h85, s8 h28, s14 c16
+//   verano          13/16     s4 h76, s8 h28, s14 c16
+//   tres_cuevas     13/16     s4 c49, s8 h28, s14 c16
+//
+// - Lo mismo que antes, salvo la semilla 4: con primavera y tres_cuevas los carnívoros se extinguen justo al salir de la
+//   cueva (días 41 y 49), antes que los conejos. Con verano salen el día 51, después de la primera extinción.
+// - No hay el doble de carnívoros después del primer invierno: eso era la cuenta. En las que coexisten, en promedio,
+//   carnívoros al día 40 / 100: primavera 85 / 108, verano 79 / 101, tres_cuevas 98 / 104 (base 92 / 102); conejos:
+//   primavera 536 / 701, verano 942 / 549, tres_cuevas 614 / 831 (base 784 / 771).
 {
   "base": "../ecosistema6.json",
   "days": 100,

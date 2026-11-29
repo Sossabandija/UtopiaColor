@@ -4,10 +4,11 @@
 // Al empezar el invierno, los que tienen hambre siguen cazando hasta comer (y si les da hambre camino a la cueva, la
 // sueltan y vuelven a cazar); casi todos están en su cueva al segundo día del invierno.
 //
-// Coexistieron 31 de 32 semillas los 100 días (ecosistema8, 25/32; una especie con menos de 2 cuenta como extinta). Los
-// conejos no se extinguieron en ningún invierno (en ecosistema8, en 6); la que falla pierde los carnívoros el día 9, antes
-// del primer invierno. El primer día del invierno los carnívoros con hambre cazan ~45 conejos más y ~17 más mueren de
-// hambre; con menos conejos, las pocas plantas del invierno duran más y los conejos bajan más lento.
+// Coexistieron 28 de 32 semillas los 100 días (ecosistema8, 19/32; una especie con menos de 2 cuenta como extinta). Los
+// conejos no se extinguieron en ningún invierno (en ecosistema8, en 6), y los carnívoros se extinguieron justo después de
+// salir de la cueva en 3 semillas (en ecosistema8, en 6); otra pierde los carnívoros el día 9, antes del primer invierno.
+// El primer día del invierno los carnívoros con hambre cazan ~45 conejos más y ~17 más mueren de hambre; con menos
+// conejos, las pocas plantas del invierno duran más y los conejos bajan más lento, y los carnívoros despiertan comidos.
 {
   "extends": "ecosistema8.json",
   "species": [

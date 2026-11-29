@@ -114,6 +114,28 @@ public class HibernationTests
             Assert.Contains(x, sim.Creatures);
             Assert.True(sim.Map.LoopDistance(x.X, x.Y, cave.X, cave.Y) <= 2 * sim.Map.TileSize);
         }
+        Assert.Equal(sim.Creatures.Count(x => x.Species == c), sim.Population(c)); // al salir no se cuentan dos veces
+    }
+
+    [Fact]
+    public void Population_IsWhoIsInTheWorldPlusWhoSleeps_InEveryWinter()
+    {
+        // Estaciones de 1 día: tres inviernos en 9 días. La población es siempre los del mundo más los de las cuevas.
+        var sim = Sleepy(caves: 2, capacity: 3);
+        int c = Carnivore(sim);
+        bool sawSleepers = false, sawWakeUp = false;
+        int sleepingBefore = 0;
+        while (sim.Tick < 9 * sim.Config.World.TicksPerDay)
+        {
+            for (int i = 0; i < 50; i++) sim.Step();
+            int sleeping = sim.Hibernating(c);
+            sawSleepers |= sleeping > 0;
+            sawWakeUp |= sleepingBefore > 0 && sleeping == 0;
+            sleepingBefore = sleeping;
+            for (int s = 0; s < sim.Species.Count; s++)
+                Assert.Equal(sim.Creatures.Count(x => x.Species == s) + sim.Hibernating(s), sim.Population(s));
+        }
+        Assert.True(sawSleepers && sawWakeUp);
     }
 
     [Fact]

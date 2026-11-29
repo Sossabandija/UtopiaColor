@@ -124,6 +124,9 @@ public partial class InspectorView : Control
             if (c.DigTicks > 0)
                 status += $" · cavando {100.0 * sim.DigProgress(c):0}%";
             if (c.TooCrowdedToBreed) status += " · demasiados rivales para criar";
+            if (!c.Hibernating && c.Cave == null && !c.Domesticated && sim.HibernationTime(c.Species) &&
+                c.Def.Config.Hibernation?.MinFood is { } minFood && c.Needs[Need.Food] < minFood)
+                status += $" · con hambre para hibernar (necesita comida {minFood:0.00})";
             if (!c.Dead) Line($"Ahora: {Doing(sim, c)}{status}", Colors.White);
             if (c.Def.StageGeneIndex >= 0) Line($"Prefiere presas en etapa {sim.PreferredStage(c):0.00} (0 = temprano, 1 = tardío)");
             bool seedsWorld = sim.Species.Any(sp => sp.IsPlant && sp.Plant.Dispersal != null);

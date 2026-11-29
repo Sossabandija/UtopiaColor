@@ -10,10 +10,10 @@
 //   bosque; si no llegan antes de las ~21:20, duermen donde estén. Dormidos en un arbusto o madriguera no les baja la
 //   comida ni la sed. Los zorros van a dormir a una cueva con cupo a 12 casillas o menos (si no, donde estén).
 //
-// Coexistieron 12 de 16 semillas los 100 días, igual que ecosistema7 (con la regla de siempre: una especie con menos de 2
-// cuenta como extinta). Los conejos se extinguen, como en ecosistema7, en un invierno; los carnívoros, al comienzo. Hay
-// menos carnívoros (máximo ~270 contra ~420) y más conejos (~1.970 contra ~1.650). Con los zorros viendo a 3 en el bosque,
-// como los conejos, eran 11/16 y ~165 carnívoros.
+// Coexistieron 9 de 16 semillas los 100 días, contra 12 de ecosistema7 (una especie con menos de 2 cuenta como extinta).
+// Los conejos se extinguen en un invierno; los carnívoros, al comienzo o justo después de salir de la cueva (días 40-41 y
+// 88). Con los zorros viendo a 3 en el bosque, como los conejos, eran 7/16. (Se anotó primero 12/16: al salir de la cueva
+// se los sumaba de nuevo a la población y no se notaba si se extinguían.) Con las semillas 17-32, 10/16: 19/32 en total.
 {
   "extends": "ecosistema7.json",
   "world": { "forest": { "fraction": 0.2, "noiseFrequency": 0.06, "visionTiles": 3, "bushesPerForestTile": 0.1, "bushesPerOpenTile": 0.01, "bushCapacity": 10 } },

@@ -13,33 +13,38 @@
 //   refugio50   lo mismo al 50%.
 //
 // Resultado (2026-11-29, 100 días; una especie con menos de 2 cuenta como extinta). Extinciones: s = semilla, h = conejos,
-// c = carnívoros, con el día.
+// c = carnívoros, con el día. Corregido el mismo día: la primera tabla contaba dos veces a los que salían de la cueva
+// (Simulation.WakeUp), así que desde el día 39 no se notaba si se extinguían los carnívoros. La simulación era la misma.
 //
 //   semillas 1-16                coexisten  conejos máx.  carnívoros máx.  extinciones
-//   base (ecosistema8)             12/16       1.969          269          s6 h35, s7 h76, s12 h77, s16 c9
-//   cueva50                        12/16       1.980          238          s2 h36, s4 h34, s12 h77, s16 c9
-//   cueva70                        15/16       1.716          294          s16 c9
-//   refugio25                      12/16       1.875          138          s1 c9, s5 h29, s8 h27, s11 h51
-//   refugio50                      10/16       1.681          226          s5 h76, s6 c8, s9 h29, s11 h72, s13 c8, s16 c22
-//   cueva70+refugio50              11/16       1.713          191          s6 c8, s9 h29, s11 h30, s13 c8, s16 c22
+//   base (ecosistema8)              9/16       1.818          226          s2 c41, s4 c40, s6 h35, s7 h76, s10 c88, s12 h77, s16 c9
+//   cueva50                        11/16       1.762          174          s2 h36, s4 h34, s6 c43, s12 h77, s16 c9
+//   cueva70                        13/16       1.716          221          s4 c42, s12 c40, s16 c9
+//   refugio25                       6/16         941          138          s1 c9, s2 c40, s5 h29, s7 c40, s8 h27, s10 c49, s11 c40,
+//                                                                          s12 c43, s13 c40, s16 c63
+//   refugio50                       8/16       1.483          174          s3 c40, s5 c60, s6 c8, s7 c89, s9 h29, s11 c40, s13 c8, s16 c22
+//   cueva70+refugio50               9/16       1.474          173          s6 c8, s9 h29, s11 h30, s13 c8, s14 c42, s15 c73, s16 c22
 //
 //   semillas 17-32 (para confirmar)
-//   base (ecosistema8)             13/16       2.007          294          s22 h33, s28 h35, s30 h31
-//   cueva70                        16/16       1.841          304          -
-//   cueva70+refugio25              11/16       1.818          237          s18 c5, s22 h74, s24 h77, s25 h30, s26 h35
+//   base (ecosistema8)             10/16       2.007          224          s18 c40, s24 c45, s27 c41, s22 h33, s28 h35, s30 h31
+//   cueva70                        15/16       1.835          232          s30 c43
+//   cueva70+refugio25               8/16       1.551          187          s18 c5, s21 c88, s22 c66, s24 h77, s25 h30, s26 h35, s27 c69,
+//                                                                          s28 c88
 //
-// - cueva70: 31/32 contra 25/32. Ningún conejo se extinguió en un invierno (en la base, 6); la que falla (16) pierde los
-//   carnívoros el día 9, antes del primer invierno, en todas las variantes. En el primer invierno los conejos bajaron de 2
-//   en 4 de 31 semillas de la base y en 0 con cueva70; de 10, en 10 contra 5.
-// - Por qué: al empezar el invierno ~70% de los carnívoros tiene la comida bajo 0,7 (semillas 1-6). Sin minFood van igual a la cueva (y
-//   ~10 mueren de hambre en el camino) y despiertan en primavera con hambre (mediana 0,4). Con minFood 0,7 siguen cazando:
-//   en los días 24-26 cazan ~47 conejos (contra ~5) y ~28 mueren de hambre (contra ~11), y al segundo día casi todos ya
-//   están en su cueva. Con menos conejos, las pocas plantas del invierno duran más y los conejos bajan más lento
-//   (medianas de 32 semillas).
-// - cueva50: no cambia nada (12/16): con 0,5 ya pasan ~2/3 de los carnívoros al empezar el invierno.
-// - refugio (comida y sed bajando más lento en vez de nada): nunca mejora y a veces empeora (refugio25 12/16, refugio50
-//   10/16, y combinado con cueva70 11/16 en las dos tandas). Los conejos llegan con más hambre al invierno y más mueren
-//   de hambre en él (h27-h36), y con refugio50 los carnívoros se extinguen más al comienzo (c8, c8, c22).
+// - cueva70: 28/32 contra 19/32. Los conejos no se extinguieron en ningún invierno (en la base, en 6), y los carnívoros
+//   se extinguieron justo después de salir de la cueva (los días 40-45, o el 88 en el segundo año) en 3 semillas (en la
+//   base, en 6). La 16
+//   pierde los carnívoros el día 9, antes del primer invierno, en todas las variantes.
+// - En el primer invierno los conejos bajaron de 2 en 4 de 31 semillas de la base y en 0 con cueva70; de 10, en 10 contra 5.
+// - Por qué: al empezar el invierno ~70% de los carnívoros tiene la comida bajo 0,7 (semillas 1-6). Sin minFood van igual
+//   a la cueva (y ~10 mueren de hambre en el camino) y despiertan en primavera con hambre (mediana ~0,4): muchos mueren
+//   de hambre los primeros días. Con minFood 0,7 siguen cazando: en los días 24-26 cazan ~47 conejos (contra ~5) y ~28
+//   mueren de hambre (contra ~11), y al segundo día casi todos ya están en su cueva. Con menos conejos, las pocas plantas
+//   del invierno duran más y los conejos bajan más lento (medianas de 32 semillas); y los carnívoros despiertan comidos.
+// - cueva50: 11/16, entre las dos: con 0,5 ya pasan ~2/3 de los carnívoros al empezar el invierno.
+// - refugio (comida y sed bajando más lento en vez de nada) empeora: refugio25 6/16, refugio50 8/16, y combinado con
+//   cueva70 9/16 y 8/16. Sobre todo se extinguen más carnívoros al salir de la cueva (en 6 semillas con refugio25), y
+//   más conejos en el invierno.
 // - Costo (semilla 1, 40 días, un hilo, dos veces cada una): ninguna de las dos opciones cuesta tiempo por sí misma (es
 //   una comparación por animal en cada tick). Con minFood 0 y con drainFactor 1e-300, que no cambian nada (sale la misma
 //   huella), tarda lo mismo que ecosistema8: 0,81-0,82 s por día en los tres, la diferencia entre repeticiones. cueva70

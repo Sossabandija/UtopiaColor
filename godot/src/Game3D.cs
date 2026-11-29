@@ -11,7 +11,8 @@ namespace UtopiaViewer;
 ///
 /// Controles: WASD o flechas: caminar (relativo a la cámara) · Shift: correr · Espacio: saltar · E: atrapar el conejo más
 /// cercano · Q: soltar el último · C: construir el corral · F: llenar el comedero · R: elegir una pareja en el corral ·
-/// P: pausa · arrastrar con el mouse: girar la cámara · rueda: acercar o alejar.
+/// P: pausa · arrastrar con el mouse: girar la cámara · rueda: acercar o alejar · M: mapa · Esc: menú (con las opciones de
+/// desarrollador).
 ///
 /// Opciones de línea de comandos: las de <see cref="GameOptions"/>, más --yaw &lt;grados&gt; (hacia dónde mira la cámara:
 /// 0 = este, 90 = sur), --pitch &lt;grados&gt; (cuánto mira hacia abajo) y --distance &lt;d&gt; (de la cámara al jugador).
@@ -64,8 +65,8 @@ public partial class Game3D : Node3D
         AddChild(new GameHud
         {
             Session = session,
+            Options = options,
             Help = Help,
-            ScreenshotPath = options.ScreenshotPath,
             ExtraStats = () => $"{Engine.GetFramesPerSecond():0} fps, {world.Drawn} seres dibujados de {session.Sim.Creatures.Count}",
         });
     }

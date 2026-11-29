@@ -9,7 +9,8 @@ namespace UtopiaViewer;
 /// dibuja solo lo que se ve), el corral (PenView) y el jugador (PlayerView).
 ///
 /// Controles: WASD o flechas: caminar · E: atrapar el conejo más cercano · Q: soltar el último · C: construir el corral ·
-/// F: llenar el comedero · R: elegir una pareja en el corral · P: pausa (se puede caminar y elegir) · rueda: zoom.
+/// F: llenar el comedero · R: elegir una pareja en el corral · P: pausa (se puede caminar y elegir) · rueda: zoom ·
+/// M: mapa · Esc: menú (con las opciones de desarrollador).
 /// Opciones de línea de comandos: ver <see cref="GameOptions"/>.
 /// </summary>
 public partial class Game : Node
@@ -35,7 +36,7 @@ public partial class Game : Node
         world.AddChild(penView); // el corral, encima de los seres
         player = new PlayerView();
         world.AddChild(player); // y encima de todo, el jugador
-        AddChild(new GameHud { Session = session, Help = Help, ScreenshotPath = options.ScreenshotPath });
+        AddChild(new GameHud { Session = session, Options = options, Help = Help });
     }
 
     public override void _Process(double delta)

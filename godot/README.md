@@ -169,6 +169,10 @@ La escena `Juego.tscn` es el comienzo del juego: un personaje recorre el mundo v
 | R | Elegir una pareja en el corral: R junto a un conejo lo elige y R junto a otro los empareja |
 | P | Pausa (se puede seguir caminando y eligiendo parejas) |
 | Rueda | Zoom |
+| M | Abrir o cerrar el mapa |
+| Esc | Abrir o cerrar el menú (o cerrar el mapa) |
+| G | Con los gráficos abiertos (menú), el gráfico siguiente |
+| H | Con los gráficos abiertos (menú), el gen siguiente |
 
 Los conejos le temen al jugador como a un carnívoro (`fearsPlayer`). Lo notan cuando les toca revisar su entorno (una vez cada 20 ticks, ~0,7 s), y el miedo empieza a pesarles a menos de ~4,5 casillas: cuando pesa más que su hambre o su sed (en general a 2 o 3 casillas) se meten en su madriguera, donde no se los puede atrapar, cavan una, se esconden en una planta grande o huyen saltando. Acercarse rápido y atraparlos antes de que reaccionen, o cortarles el paso a su madriguera, es parte del juego.
 
@@ -184,7 +188,14 @@ Un conejo que sueltas en el corral queda **domesticado** (anillo dorado): ya no 
 
 La cámara sigue al jugador y solo se dibuja lo que se ve. El mundo es un toro: al cruzar un borde se sigue caminando sin costura, porque cada ser se dibuja en la copia del mapa más cercana a la cámara (`WorldView.GameMode`).
 
-Opciones de línea de comandos (después de `--`): `--config <archivo.json>`, `--seed <n>` (1), `--advance-days <d>` (2,3), `--at <x>,<y>` (casilla donde parte), `--auto-catch <n>` (atrapa los n conejos más cercanos, para pruebas), `--auto-pen` (construye el corral donde parte y suelta ahí los que atrapó), `--auto-pair` (con `--auto-pen`: empareja a dos y elige a un tercero) y `--screenshot <ruta.png>` (guarda una captura a los ~2,5 s, escribe cuántos conejos ven al jugador y cierra).
+**Mapa.** Abajo a la derecha hay un minimapa, y M abre el mapa grande. Los dos muestran el mundo entero visto desde arriba, con el norte arriba: el terreno, el corral (un cuadrado amarillo) y tú (una flecha hacia donde miras). Como el mundo da la vuelta, tú quedas siempre al centro y todo lo demás aparece por el camino más corto: si el corral se ve abajo a la izquierda, está hacia el suroeste (`MapView`).
+
+**Menú.** Esc abre el menú (no detiene el juego; para eso, P). Tiene el mapa y las opciones de desarrollador:
+
+- **Ver todo el mapa:** el mapa grande muestra todos los seres, en vivo: las plantas como puntos chicos y los animales del color de su gen, con el borde de su especie (azul los conejos, rojo los depredadores). El minimapa muestra solo los animales, porque con las plantas no se distinguiría nada.
+- **Gráficos:** a la derecha, los mismos gráficos del visor (población, comida a la vista, nacimientos y muertes, tono de color, variación de color expresada y oculta, etc.), con todo lo que pasó desde el día 1 de la simulación; G pasa al siguiente. El juego los anota siempre (medir cuesta ~2 ms cada 15 s de juego). A la izquierda, los genes, como en el visor: cómo se reparte cada gen en cada especie (la rueda de color, la dieta, la dispersión de semillas, la etapa, las manchas), con los alelos ocultos en tenue; H pasa al siguiente. El conejo al alcance (o el elegido para una pareja) se marca con un anillo, unido a su color oculto por una línea.
+
+Opciones de línea de comandos (después de `--`): `--config <archivo.json>`, `--seed <n>` (1), `--advance-days <d>` (2,3), `--at <x>,<y>` (casilla donde parte), `--auto-catch <n>` (atrapa los n conejos más cercanos, para pruebas), `--auto-pen` (construye el corral donde parte y suelta ahí los que atrapó), `--auto-pair` (con `--auto-pen`: empareja a dos y elige a un tercero), `--move <dx>,<dy>` (después de lo demás, mueve al jugador dx, dy casillas: para probar el mapa lejos del corral), `--map` (abre el mapa), `--menu` (abre el menú), `--dev-map` y `--dev-charts` (activan las opciones de desarrollador), `--chart <n>` (el gráfico número n, desde 0), `--gene <nombre>` (el gen que se muestra) y `--screenshot <ruta.png>` (guarda una captura a los ~2,5 s, escribe cuántos conejos ven al jugador y cierra).
 
 ## Juego en 3D (prototipo)
 
@@ -199,6 +210,7 @@ La escena `Juego3D.tscn` es el mismo juego en 3D, con la cámara detrás del jug
 | Arrastrar con el mouse | Girar la cámara alrededor del jugador y subirla o bajarla |
 | Rueda | Acercar o alejar la cámara (de 1,5 a 25 unidades) |
 | P | Pausa |
+| M, Esc, G, H | Mapa, menú, gráfico siguiente y gen siguiente, como en el 2D (el norte del mapa es hacia donde mira la cámara al empezar) |
 
 - **Terreno:** una malla con la altura de la simulación (6 vértices por casilla) y una textura con los colores del original y la malla de suelo. El relieve se dibuja a 0,4 de su altura (`World3D.VerticalScale`): con la altura real, que llega a 8 casillas, los cerros quedan como murallas al lado del jugador. Lo que está sobre el suelo (un salto, una semilla que vuela) mantiene su altura real.
 - **Agua:** un plano transparente al nivel del agua, con las olas del original en la luz (un shader).
@@ -216,7 +228,9 @@ godot/
   project.godot, Main.tscn   escena mínima: un nodo con Main.cs; el resto se arma por código
   Juego.tscn                 el prototipo del juego: un nodo con Game.cs
   src/GameSession.cs         lógica del juego, sin dibujo (2D y 3D): jugador, bolsa, corral, parejas, avisos, opciones
-  src/GameHud.cs             pantalla del juego (2D y 3D): hora, ayuda, corral, bolsa, aviso; captura de --screenshot
+  src/GameHud.cs             pantalla del juego (2D y 3D): hora, ayuda, corral, bolsa, aviso, minimapa, mapa (M), menú (Esc)
+                             con las opciones de desarrollador; captura de --screenshot
+  src/MapView.cs             mapa del juego: el mundo entero con el jugador al centro, el corral y (desarrollador) los seres
   src/Game.cs                juego 2D: camina con el teclado y dibuja el mundo, el corral y el jugador
   src/PlayerView.cs          el jugador, los conejos que lleva y el anillo del que puede atrapar
   src/PenView.cs             el corral (cerca, comedero, bebedero) y el anillo de los domesticados
@@ -230,6 +244,8 @@ godot/
   src/Main.cs                interfaz, velocidad, configuración, línea de comandos
   src/WorldView.cs           terreno, seres (MultiMesh: miles de seres en pocas llamadas), cámara, clic; modo juego
   src/SelectionOverlay.cs    anillo, línea al objetivo y rango de visión del seleccionado
+  src/ChartPanel.cs          los gráficos (selector, escala log y gráfico) según las especies y genes; visor y juego
+  src/GenePanel.cs           los genes (selector, qué es cada uno y GeneView); visor y juego
   src/TimeSeriesChart.cs     gráfico de curvas en el tiempo (población, comida, muertes, color)
   src/PopulationHistory.cs   poblaciones en el tiempo (cada 30 ticks)
   src/MetricsHistory.cs      mediciones de SimMetrics en el tiempo (cada 450 ticks)

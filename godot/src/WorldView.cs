@@ -417,10 +417,18 @@ public partial class WorldView : Node2D
         }
     }
 
-    Color TerrainColor(WorldMap map, double x, double y, double step)
+    Color TerrainColor(WorldMap map, double x, double y, double step) => Mute(TerrainColor(sim!, x, y, step, ShowSoil));
+
+    /// <summary>
+    /// El color del terreno en (<paramref name="x"/>, <paramref name="y"/>), sin apagar: la altura, el relieve (sombreado por
+    /// pendiente, muestreado a <paramref name="step"/>), el agua y, con <paramref name="soil"/>, el suelo. Lo usan el mundo
+    /// 2D (apagado, para que resalten los seres) y el mapa del juego (<see cref="MapView"/>).
+    /// </summary>
+    internal static Color TerrainColor(Simulation sim, double x, double y, double step, bool soil)
     {
+        var map = sim.Map;
         double ground = map.GroundLevel(x, y);
-        var c = Palette.Ground(ground / map.TileSize / sim!.Config.World.ElevationFactor);
+        var c = Palette.Ground(ground / map.TileSize / sim.Config.World.ElevationFactor);
 
         // Sombreado por pendiente (luz desde arriba a la izquierda) para que se lea el relieve.
         double dx = map.GroundLevel(x + step, y) - map.GroundLevel(x - step, y);
@@ -434,7 +442,7 @@ public partial class WorldView : Node2D
             float prog = (float)Math.Clamp(1 + (ground - water) / 100, 0, 1);
             c = WaterColor.Lerp(c.Darkened(0.25f), prog);
         }
-        else if (ShowSoil && sim.Config.World.Fertility != null)
+        else if (soil && sim.Config.World.Fertility != null)
         {
             // Malla de suelo: fértil más verde y oscuro, estéril pálido como roca; cultivable queda igual.
             var (tx, ty) = map.TileOf(x, y);
@@ -445,7 +453,7 @@ public partial class WorldView : Node2D
                 _ => c,
             };
         }
-        return Mute(c);
+        return c;
     }
 
     /// <summary>

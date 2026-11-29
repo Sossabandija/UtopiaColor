@@ -18,6 +18,9 @@ namespace UtopiaViewer;
 ///
 /// Teclas de acción: E: atrapar el conejo más cercano · Q: soltar el último · C: construir el corral · F: llenar el comedero ·
 /// R: elegir una pareja en el corral · P: pausa (se puede caminar y elegir).
+///
+/// Desde el inicio anota lo que muestran los gráficos del visor (<see cref="History"/> y <see cref="Metrics"/>), para el menú
+/// de desarrollador: medir cuesta ~2 ms cada 450 ticks (15 s de juego).
 /// </summary>
 public sealed class GameSession
 {
@@ -43,14 +46,18 @@ public sealed class GameSession
         Sim = new Simulation(SimConfig.Load(path), options.Seed);
         ColorGene = Palette.ColorGene(Sim);
         RabbitSpecies = (Sim.FindSpecies(RabbitSpeciesName) ?? Sim.Species.First(sp => !sp.IsPlant)).Index;
+        History.Reset(Sim);
+        Metrics.Reset(Sim);
         long start = (long)(options.AdvanceDays * Sim.Config.World.TicksPerDay);
-        while (Sim.Tick < start) Sim.Step(); // que el mundo ya tenga vida al empezar
+        while (Sim.Tick < start) Step(); // que el mundo ya tenga vida al empezar
 
         (X, Y) = options.StartTile is { } t ? ((t.X + 0.5) * Sim.Map.TileSize, (t.Y + 0.5) * Sim.Map.TileSize) : StartPosition();
         if (options.AutoPen) AutoBuildPen();
         for (int i = 0; i < options.AutoCatch; i++) AutoCatch();
         if (options.AutoPen && Sim.Pen is { } pen) AutoReleaseInPen(pen);
         if (options.AutoPair) AutoPair();
+        if (options.Move is { } move)
+            (X, Y) = (Sim.Map.Wrap(X + move.X * Sim.Map.TileSize), Sim.Map.Wrap(Y + move.Y * Sim.Map.TileSize));
         Sim.SetPlayer(X, Y);
     }
 
@@ -75,6 +82,10 @@ public sealed class GameSession
     public double TickFraction => Math.Clamp(pendingTicks, 0, 1);
     /// <summary>Cambió lo que lleva (atrapó o soltó a alguno).</summary>
     public event Action? BagChanged;
+    /// <summary>Las poblaciones en el tiempo, desde el día 1 (para los gráficos).</summary>
+    internal PopulationHistory History { get; } = new();
+    /// <summary>Las mediciones de los demás gráficos, desde el día 1.</summary>
+    internal MetricsHistory Metrics { get; } = new();
 
     // ------------------------------------------------------------------ jugador
 
@@ -153,7 +164,7 @@ public sealed class GameSession
         var clock = Stopwatch.StartNew();
         while (pendingTicks >= 1)
         {
-            Sim.Step();
+            Step();
             pendingTicks -= 1;
             if (clock.Elapsed.TotalSeconds > FrameBudgetSeconds)
             {
@@ -161,6 +172,13 @@ public sealed class GameSession
                 break;
             }
         }
+    }
+
+    void Step()
+    {
+        Sim.Step();
+        History.Observe(Sim);
+        Metrics.Observe(Sim);
     }
 
     // ------------------------------------------------------------------ atrapar y soltar
@@ -396,7 +414,11 @@ public sealed class GameSession
 ///   la mañana)   --at &lt;x&gt;,&lt;y&gt; (casilla donde parte; si no, en tierra cerca del centro)   --auto-catch &lt;n&gt; (lleva al jugador
 ///   junto a los n conejos más cercanos y los atrapa)   --auto-pen (construye el corral donde parte y suelta ahí los que
 ///   atrapó)   --auto-pair (con --auto-pen: empareja a dos y elige a un tercero)   --screenshot &lt;ruta.png&gt; (guarda una
-///   captura a los ~2,5 s, escribe cómo está el juego y cierra)
+///   captura a los ~2,5 s, escribe cómo está el juego y cierra)   --map (abre el mapa grande)   --menu (abre el menú)
+///   --dev-map (opción de desarrollador: ver todo el mapa)   --dev-charts (opción de desarrollador: gráficos)
+///   --chart &lt;n&gt; (con --dev-charts: el gráfico número n, desde 0)   --gene &lt;nombre&gt; (con --dev-charts: el gen que se
+///   muestra, o "madrigueras")   --move &lt;dx&gt;,&lt;dy&gt; (después de lo demás, mueve al
+///   jugador dx, dy casillas: para probar el mapa lejos del corral)
 /// </summary>
 public sealed class GameOptions
 {
@@ -408,6 +430,13 @@ public sealed class GameOptions
     public bool AutoPen { get; private set; }
     public bool AutoPair { get; private set; }
     public string? ScreenshotPath { get; private set; }
+    public bool OpenMap { get; private set; }
+    public bool OpenMenu { get; private set; }
+    public bool DevMap { get; private set; }
+    public bool DevCharts { get; private set; }
+    public int Chart { get; private set; } = -1;
+    public string? Gene { get; private set; }
+    public (int X, int Y)? Move { get; private set; }
 
     /// <summary>
     /// Lee las opciones comunes de <paramref name="args"/>. Las demás (las de cada vista) se las pasa a
@@ -424,20 +453,29 @@ public sealed class GameOptions
                 case "--config": o.ConfigName = value; i++; break;
                 case "--seed": o.Seed = ulong.Parse(value, CultureInfo.InvariantCulture); i++; break;
                 case "--advance-days": o.AdvanceDays = double.Parse(value, CultureInfo.InvariantCulture); i++; break;
-                case "--at":
-                    var xy = value.Split(',');
-                    o.StartTile = (int.Parse(xy[0], CultureInfo.InvariantCulture), int.Parse(xy[1], CultureInfo.InvariantCulture));
-                    i++;
-                    break;
+                case "--at": o.StartTile = Pair(value); i++; break;
                 case "--auto-catch": o.AutoCatch = int.Parse(value, CultureInfo.InvariantCulture); i++; break;
                 case "--auto-pen": o.AutoPen = true; break;
                 case "--auto-pair": o.AutoPair = true; break;
                 case "--screenshot": o.ScreenshotPath = value; i++; break;
+                case "--map": o.OpenMap = true; break;
+                case "--menu": o.OpenMenu = true; break;
+                case "--dev-map": o.DevMap = true; break;
+                case "--dev-charts": o.DevCharts = true; break;
+                case "--chart": o.Chart = int.Parse(value, CultureInfo.InvariantCulture); i++; break;
+                case "--gene": o.Gene = value; i++; break;
+                case "--move": o.Move = Pair(value); i++; break;
                 default:
                     if (other?.Invoke(args[i], value) == true) i++;
                     break;
             }
         }
         return o;
+    }
+
+    static (int X, int Y) Pair(string value)
+    {
+        var xy = value.Split(',');
+        return (int.Parse(xy[0], CultureInfo.InvariantCulture), int.Parse(xy[1], CultureInfo.InvariantCulture));
     }
 }

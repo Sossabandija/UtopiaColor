@@ -40,7 +40,7 @@ sim/
                          suelo_pobre.json (suelo con 10% fértil, 40% cultivable y 50% estéril: ~1.500 plantas),
                          ecosistema5.json (hoy, suelo_pobre: 15/16; pensado para el juego),
                          juego.json (ecosistema5 con conejos que le temen al jugador y llevan dos colores: diploides,
-                                     con colores recesivos desde el inicio y ~13% manchados)
+                                     con colores recesivos desde el inicio y ~15% manchados, de fondo blanco)
     experimentos/        comparaciones de mecanismos (--compare)
     guardadas/           las que se guardan desde los ajustes del visor (capas sobre otra configuración)
   UtopiaSim.Core/
@@ -333,9 +333,10 @@ Con `"diploid": {}` en una especie, cada gen tiene **dos alelos**, uno de la mad
 | `codominance` | Codominancia: los dos, el más dominante de fondo y el otro como manchas (`Creature.PatchValue`) | El fondo: el mundo es el mismo que con `dominance`, las manchas solo se ven |
 
 - **Gen de expresión** (`diploid.expressionGene`): en vez de un modo para toda la especie, un gen decide el de cada individuo: la esquina que más pesa en lo que expresa (`Allele.Mode`). Con 2 esquinas (`shape: polygon`, `sides: 2`, una línea): 1 liso (completa) y 2 manchado (codominancia); con 3 (`sides: 3`): 1 completa, 2 incompleta y 3 codominancia. Ese gen se expresa siempre con dominancia completa, y se hereda y muta como los demás (`Creature.Expression`): dos lisos que llevan el alelo manchado pueden tener una cría manchada.
+- **Fondo de los manchados** (`diploid.codominanceBackground`, `codominanceSwap`): con codominancia, en los genes de color (disco), qué alelo queda de fondo (lo que se ve y cuenta para comer y ser comido). Por defecto (`dominant`) el más dominante; con `whitest`, el más cercano al blanco (el centro de la rueda), y las manchas son el otro. `codominanceSwap` es la probabilidad de que sea al revés, sorteada para cada individuo al nacer (`juego.json`: 0,01). Los genes que no son de disco (la dieta, la etapa) siguen la dominancia.
 - **Recesivos desde el inicio** (`diploid.initialHidden`, `initialHiddenDominance`): en la población inicial y solo en los genes que nombra (por ejemplo `{ "color": { "maxStep": 0.8, "exponent": 0.5 } }`), el segundo alelo varía así (en vez de `initialJitter`) y su dominancia se sortea entre 0 e `initialHiddenDominance`. Así la mayoría muestra el primero y lleva el segundo oculto: un color guardado que aparece cuando se juntan dos que lo llevan. Por defecto (vacío y 1) el segundo alelo es como el primero. Ojo: aplicado a todos los genes, los conejos también sacaban dietas al azar y se acababan las plantas en 4 días.
 - Sin estas opciones todo da exactamente lo mismo que antes.
-- `juego.json` usa dominancia completa con colores recesivos desde el inicio y el gen de 2 esquinas (liso o manchado), sin dominancia incompleta: en `experimentos/expresion.json` la incompleta daba menos variedad y menos sorpresas, y la naturaleza la eliminaba sola.
+- `juego.json` usa dominancia completa con colores recesivos desde el inicio y el gen de 2 esquinas (liso o manchado, con el fondo más blanco), sin dominancia incompleta: en `experimentos/expresion.json` la incompleta daba menos variedad y menos sorpresas, y la naturaleza la eliminaba sola.
 
 En el visor, los alelos ocultos aparecen como puntos tenues en el panel de genes, y la ficha muestra el alelo oculto de cada gen.
 

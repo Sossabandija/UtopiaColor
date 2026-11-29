@@ -1,0 +1,49 @@
+// ¿Cambia algo que los conejos manchados tengan de fondo el color más cercano al blanco? (2026-11-29, para juego.json.)
+// Base: ecosistema5.json (el juego.json de antes sin jugador, haploide).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/manchas_blanco.json
+//     --variants base,liso_manchado,liso_manchado+blanco
+// ("blanco" solo no tiene sentido: sin el gen de manchas no hay codominancia.)
+//
+// Variantes:
+//   liso_manchado   la de experimentos/expresion.json: conejos diploides con colores recesivos desde el inicio y un gen de
+//                   2 esquinas (manchas: liso = dominancia completa, manchado = codominancia); parten ~15% manchados.
+//                   Los manchados tienen de fondo el color más dominante y el otro de manchas.
+//   +blanco         los manchados tienen de fondo el color más cercano al blanco (el centro de la rueda) y el otro de
+//                   manchas, salvo 1 de cada 100, al revés (codominanceBackground whitest, codominanceSwap 0,01). Es lo que
+//                   usa juego.json.
+//
+// Resultado (2026-11-29, semillas 1-16, 40 días; medido sobre los conejos como en expresion.json, promedio de las semillas
+// que coexisten; manchados = en modo codominancia; visibles = con manchas a más de 0,2 del fondo):
+//
+//                           coexisten  variedad  raros  portadores  sorpresa  manchados  visibles
+//   liso_manchado    día 20   16/16      0,23     12%      52%         9%       10%        8%
+//                    día 40   14/16      0,32     30%      66%        15%       10%        8%
+//   +blanco          día 20   16/16      0,22     10%      51%         9%       17%       13%
+//                    día 40   13/16      0,31     26%      64%        15%       13%       10%
+//
+// - Coexiste igual (13 y 14 de 16 es ruido) y guarda los mismos colores ocultos.
+// - Las manchas ya no son neutrales: con un fondo más blanco, los manchados aumentan (de ~14% al día 3 a 17% al día 20; sin
+//   blanco bajan a 10%). Una explicación posible (no comprobada): el fondo pálido se parece más al de la mayoría de los
+//   conejos y de las flores, y eso ayuda a comer o a no ser cazado.
+// - Con el fondo más blanco se ve un poco menos de variedad (los manchados muestran su color más pálido) y se notan más
+//   manchas (10% contra 8% al día 40), porque las manchas son siempre el color más saturado.
+{
+  "base": "../ecosistema5.json",
+  "days": 40,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "liso_manchado": {
+      "genes": [ { "name": "manchas", "shape": "polygon", "sides": 2, "boundary": "clamp", "vertexNames": ["liso", "manchado"] } ],
+      "species": [ { "name": "herbivoro", "diploid": { "expressionGene": "manchas",
+                       "initialHidden": { "color": { "maxStep": 0.8, "exponent": 0.5 } }, "initialHiddenDominance": 0.3 },
+                     "initialGenes": { "manchas": [-1, 0] }, "initialJitterByGene": { "manchas": { "maxStep": 1.4, "exponent": 1 } },
+                     "mutation": { "manchas": { "maxStep": 0.05, "exponent": 1 } } } ]
+    },
+    "blanco": {
+      "species": [ { "name": "herbivoro", "diploid": { "codominanceBackground": "whitest", "codominanceSwap": 0.01 } } ]
+    }
+  }
+}

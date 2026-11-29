@@ -285,6 +285,34 @@ public class GeneticsTests
         }
     }
 
+    const string DietLikeGene = """ "genes": [ { "name": "dieta", "shape": "polygon", "sides": 2, "boundary": "clamp" } ], """;
+    const string DietLikeSpread =
+        """, "initialGenes": { "dieta": [0, 0] }, "initialJitterByGene": { "dieta": { "maxStep": 1, "exponent": 0.5 } } """;
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(1.0)]
+    public void Codominance_WhitestBackground_ColorOnly(double swap)
+    {
+        var sim = Rabbits($$"""{ "expression": "codominance", "codominanceBackground": "whitest", "codominanceSwap": {{swap}} }""",
+            DietLikeSpread, DietLikeGene);
+        int color = sim.FindGene("color")!.Index, diet = sim.FindGene("dieta")!.Index;
+        var rabbits = sim.Creatures.Where(c => c.Def.Name == "herbivoro").Concat(Babies(sim)).ToList();
+        foreach (var c in rabbits)
+        {
+            Allele a = c.Alleles![2 * color], b = c.Alleles[2 * color + 1];
+            // De fondo, el más cercano al blanco (el centro de la rueda); con codominanceSwap 1, siempre el otro.
+            var (whiter, other) = a.Value.Length <= b.Value.Length ? (a, b) : (b, a);
+            Assert.Equal(swap == 0 ? whiter.Value : other.Value, c.Genes[color]);
+            Assert.Equal(swap == 0 ? other.Value : whiter.Value, c.PatchValue(color));
+            Assert.Equal(c.PatchValue(color), c.Alleles[2 * color + c.HiddenAllele(color)].Value);
+            // La dieta (una línea) sigue la dominancia.
+            Assert.Equal(Allele.Express(sim.Genes[diet].Space, c.Alleles[2 * diet], c.Alleles[2 * diet + 1]), c.Genes[diet]);
+        }
+        // Que no sea lo mismo que la dominancia: en varios el fondo es el menos dominante.
+        Assert.Contains(rabbits, c => c.HiddenAllele(color) != Allele.Hidden(c.Alleles![2 * color], c.Alleles[2 * color + 1]));
+    }
+
     const string ModeGene =
         """ "genes": [ { "name": "expresion", "shape": "polygon", "sides": 3, "boundary": "clamp" } ], """;
     const string ModeGeneSpread =
@@ -346,6 +374,10 @@ public class GeneticsTests
         double carriers = rabbits.Count(c => c.Alleles!.Skip(2 * g).Take(2).Any(a => Vec2.Distance(a.Value, c.Genes[g]) > 0.3))
             / (double)rabbits.Count;
         Assert.True(carriers > 0.5, $"solo {carriers:P0} llevan otro color");
+        // Los manchados: de fondo el color más cercano al blanco, salvo ~1 de cada 100.
+        var spots = rabbits.Where(c => c.Expression == Expression.Codominance).ToList();
+        int whiter = spots.Count(c => c.Genes[g].Length <= c.PatchValue(g)!.Value.Length);
+        Assert.InRange(spots.Count - whiter, 0, Math.Max(2, spots.Count / 10));
     }
 
     [Theory]
@@ -381,6 +413,7 @@ public class GeneticsTests
     [InlineData("""{ "expressionGene": "color" }""")]       // no es un gen de 2 o 3 esquinas (es un disco)
     [InlineData("""{ "expressionGene": "nada" }""")]
     [InlineData("""{ "initialHiddenDominance": 1.5 }""")]
+    [InlineData("""{ "codominanceSwap": 1.5 }""")]
     [InlineData("""{ "initialHidden": { "nada": { "maxStep": 0.5 } } }""")]
     public void Expression_Validation(string diploid)
     {

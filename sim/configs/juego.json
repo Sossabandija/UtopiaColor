@@ -10,10 +10,13 @@
 //   tiene dominancia de 0 a 0,3, así que casi siempre queda oculto. Al empezar el juego (día 3) la mitad de los conejos
 //   lleva un color que no muestra, y cruzando dos al azar 1 de cada 9 crías sale distinta a los dos padres.
 // - Liso o manchado (el gen manchas, una línea de 2 esquinas que decide el modo de cada uno: expressionGene): los lisos
-//   muestran un solo color (dominancia completa) y los manchados muestran el otro como manchas (codominancia). Al día 3
-//   hay ~13% manchados (en 8% las manchas se notan; en los demás los dos colores se parecen), y ~10% al día 40. El gen
-//   también es diploide, así que dos lisos pueden tener una cría manchada. Las manchas solo se ven: para comer y ser
-//   comido cuenta el color de fondo.
+//   muestran un solo color (dominancia completa) y los manchados muestran los dos (codominancia): de fondo el más cercano
+//   al blanco y el otro como manchas, salvo 1 de cada 100, al revés (codominanceBackground, codominanceSwap). Al día 3 hay
+//   ~15% manchados (en 10% las manchas se notan; en los demás los dos colores se parecen), y ~13% al día 40. El gen también
+//   es diploide, así que dos lisos pueden tener una cría manchada. Para comer y ser comido cuenta el color de fondo: con
+//   el fondo más blanco, los manchados aumentan un poco (experimentos/manchas_blanco.json).
+// - Cuál de los dos colores muestra un liso (y la dieta de todos) lo decide la dominancia: cada alelo lleva un número de 0
+//   a 1 que se hereda con él (y cambia hasta ±0,05 en cada cría), y se ve el mayor.
 // Por qué así, y no dominancia incompleta (el promedio de los dos): experimentos/expresion.json.
 {
   "extends": "ecosistema5.json",
@@ -27,7 +30,9 @@
       "diploid": {
         "expressionGene": "manchas",
         "initialHidden": { "color": { "maxStep": 0.8, "exponent": 0.5 } },
-        "initialHiddenDominance": 0.3
+        "initialHiddenDominance": 0.3,
+        "codominanceBackground": "whitest",
+        "codominanceSwap": 0.01
       },
       // Lisos (esquina -1), salvo los que la variación inicial lleva más allá del medio: ~14% (salto hasta 1,4, en
       // dirección al azar: la mitad vuelve a la esquina, y de la otra mitad 3 de cada 10 pasan el medio).

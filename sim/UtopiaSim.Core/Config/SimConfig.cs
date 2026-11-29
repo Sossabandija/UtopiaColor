@@ -298,6 +298,9 @@ public sealed class SimConfig
                 Check(dp2.DominanceStep >= 0 && dp2.PollenTiles > 0 && dp2.MinDonorSize >= 0 && dp2.MinDonorSize <= 1,
                     $"{who}: diploid.dominanceStep ≥ 0, pollenTiles > 0 y minDonorSize entre 0 y 1.");
                 Check(dp2.InitialHiddenDominance is >= 0 and <= 1, $"{who}: diploid.initialHiddenDominance debe estar entre 0 y 1.");
+                Check(dp2.CodominanceSwap is >= 0 and <= 1, $"{who}: diploid.codominanceSwap debe estar entre 0 y 1.");
+                Check(dp2.CodominanceBackground == CodominanceBackground.Dominant || Genes.Count <= 64,
+                    $"{who}: diploid.codominanceBackground whitest admite hasta 64 genes.");
                 foreach (var hidden in dp2.InitialHidden.Keys)
                     Check(geneNames.Contains(hidden), $"{who}: diploid.initialHidden: no existe el gen '{hidden}'.");
                 if (dp2.ExpressionGene is { } eg)
@@ -934,6 +937,17 @@ public sealed class DiploidConfig
     /// y 1). Con poco, el segundo casi siempre queda oculto: un recesivo que se ve recién cuando se juntan dos que lo llevan.
     /// </summary>
     public double InitialHiddenDominance { get; set; } = 1;
+    /// <summary>
+    /// Con codominancia, en los genes de color (disco): qué alelo queda de fondo (lo que se ve y cuenta para comer y ser
+    /// comido) y cuál son las manchas. Por defecto (dominant) el más dominante; con whitest, el más cercano al blanco (el
+    /// centro de la rueda). Los genes que no son de disco (la dieta, la etapa) siguen la dominancia.
+    /// </summary>
+    public CodominanceBackground CodominanceBackground { get; set; } = CodominanceBackground.Dominant;
+    /// <summary>
+    /// Con codominanceBackground whitest: probabilidad de que sea al revés (el más lejano al blanco de fondo), sorteada
+    /// para cada individuo y gen al nacer. 0 = nunca.
+    /// </summary>
+    public double CodominanceSwap { get; set; }
     /// <summary>Solo plantas.</summary>
     public double PollenTiles { get; set; } = 3;
     /// <summary>Solo plantas.</summary>

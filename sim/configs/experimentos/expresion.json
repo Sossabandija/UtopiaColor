@@ -1,6 +1,7 @@
 // ¿Cómo conviene que se expresen los dos alelos de color de los conejos del juego? Base: ecosistema5.json, que es el
 // juego.json de antes sin jugador (haploide: la cría copia a un solo padre). Todas las variantes hacen diploides a los
-// herbívoros (diploid). Se eligió liso_manchado, que es lo que usa juego.json.
+// herbívoros (diploid). Se eligió liso_manchado; después, en juego.json, los manchados pasaron a tener de fondo el color
+// más cercano al blanco (experimentos/manchas_blanco.json).
 //
 //   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/expresion.json
 //     --variants base,completa,incompleta,gen,completa_rec,gen_rec,liso_manchado

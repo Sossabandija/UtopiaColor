@@ -101,6 +101,15 @@ public class PlayerFearTests
     }
 
     [Fact]
+    public void Juego_WithoutFear_IsTheVariantOfItsExperiment()
+    {
+        var juego = SimConfig.Load(ConfigPath("juego.json"));
+        juego.Species.Single(s => s.Name == "herbivoro").FearsPlayer = false;
+        var exp = UtopiaSim.Headless.Experiment.Load(ConfigPath(Path.Combine("experimentos", "manchas_blanco.json")));
+        Assert.Equal(exp.Variants().Single(v => v.Name == "liso_manchado+blanco").Config.ToJson(), juego.ToJson());
+    }
+
+    [Fact]
     public void Juego_WithoutPlayer_FearChangesNothing()
     {
         var fearless = SimConfig.Load(ConfigPath("juego.json"));

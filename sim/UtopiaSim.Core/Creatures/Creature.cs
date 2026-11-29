@@ -30,11 +30,21 @@ public sealed class Creature
     public Expression Expression { get; internal set; }
 
     /// <summary>
-    /// Índice (0 o 1) del alelo del gen <paramref name="g"/> que la selección no ve, o -1: sin genética diploide, con
-    /// dominancia incompleta (se ven los dos, promediados) o si dominan igual.
+    /// Genes (un bit por gen) cuyo fondo no lo decidió la dominancia sino diploid.codominanceBackground, y de ésos, en cuáles
+    /// el fondo es el segundo alelo.
     /// </summary>
-    public int HiddenAllele(int g) =>
-        Alleles is not { } al || Expression == Expression.Incomplete ? -1 : Allele.Hidden(al[2 * g], al[2 * g + 1]);
+    internal ulong BackgroundByRule, BackgroundIsSecond;
+
+    /// <summary>
+    /// Índice (0 o 1) del alelo del gen <paramref name="g"/> que la selección no ve (con codominancia, el de las manchas),
+    /// o -1: sin genética diploide, con dominancia incompleta (se ven los dos, promediados) o si dominan igual.
+    /// </summary>
+    public int HiddenAllele(int g)
+    {
+        if (Alleles is not { } al || Expression == Expression.Incomplete) return -1;
+        if (g < 64 && (BackgroundByRule >> g & 1) != 0) return (BackgroundIsSecond >> g & 1) != 0 ? 0 : 1;
+        return Allele.Hidden(al[2 * g], al[2 * g + 1]);
+    }
 
     /// <summary>Con codominancia: el valor de sus manchas en el gen <paramref name="g"/> (el alelo que no es el fondo), o null.</summary>
     public Vec2? PatchValue(int g) =>

@@ -867,32 +867,61 @@ public sealed class Simulation
             alleles[2 * g + 1] = new Allele(second, geneticsRng.NextDouble() * (hidden ? dip.InitialHiddenDominance : 1));
         }
         c.Alleles = alleles;
-        c.Expression = ExpressAlleles(sp, alleles, c.Genes);
+        ExpressAlleles(sp, alleles, c.Genes).ApplyTo(c);
+    }
+
+    /// <summary>Cómo se expresaron los alelos de un ser: el modo y, con codominanceBackground, qué alelo quedó de fondo.</summary>
+    readonly record struct Expressed(Expression Mode, ulong ByRule, ulong Second)
+    {
+        public void ApplyTo(Creature c)
+        {
+            c.Expression = Mode;
+            c.BackgroundByRule = ByRule;
+            c.BackgroundIsSecond = Second;
+        }
     }
 
     /// <summary>
-    /// Llena <paramref name="genes"/> con lo que expresan los alelos y devuelve el modo de expresión: el de la especie o,
-    /// con diploid.expressionGene, la esquina que más pesa en ese gen (que se expresa con dominancia completa).
+    /// Llena <paramref name="genes"/> con lo que expresan los alelos y devuelve cómo: el modo de expresión es el de la
+    /// especie o, con diploid.expressionGene, la esquina que más pesa en ese gen (que se expresa con dominancia completa).
+    /// Con codominancia y codominanceBackground whitest, en los genes de disco el fondo es el alelo más cercano al blanco
+    /// (o, con probabilidad codominanceSwap, el otro).
     /// </summary>
-    Expression ExpressAlleles(SpeciesDef sp, Allele[] alleles, Vec2[] genes)
+    Expressed ExpressAlleles(SpeciesDef sp, Allele[] alleles, Vec2[] genes)
     {
-        var mode = sp.Config.Diploid!.Expression;
+        var dip = sp.Config.Diploid!;
+        var mode = dip.Expression;
         int eg = sp.ExpressionGeneIndex;
         if (eg >= 0)
         {
             genes[eg] = Allele.Express(Genes[eg].Space, alleles[2 * eg], alleles[2 * eg + 1]);
             mode = Allele.Mode((PolygonSpace)Genes[eg].Space, genes[eg]);
         }
+        bool whitest = mode == Expression.Codominance && dip.CodominanceBackground == CodominanceBackground.Whitest;
+        ulong byRule = 0, second = 0;
         for (int g = 0; g < Genes.Count; g++)
-            if (g != eg) genes[g] = Allele.Express(Genes[g].Space, alleles[2 * g], alleles[2 * g + 1], mode);
-        return mode;
+        {
+            if (g == eg) continue;
+            Allele a = alleles[2 * g], b = alleles[2 * g + 1];
+            if (whitest && Genes[g].Space is DiskSpace)
+            {
+                double wa = a.Value.LengthSquared, wb = b.Value.LengthSquared;
+                int shown = wa < wb ? 0 : wb < wa ? 1 : a.Dominance >= b.Dominance ? 0 : 1;
+                if (dip.CodominanceSwap > 0 && geneticsRng.NextDouble() < dip.CodominanceSwap) shown = 1 - shown;
+                genes[g] = alleles[2 * g + shown].Value;
+                byRule |= 1UL << g;
+                if (shown == 1) second |= 1UL << g;
+            }
+            else genes[g] = Allele.Express(Genes[g].Space, a, b, mode);
+        }
+        return new Expressed(mode, byRule, second);
     }
 
     /// <summary>
     /// Cría diploide: un alelo al azar de cada padre por gen, con mutación. Devuelve los genes que se expresan y, en
-    /// <paramref name="mode"/>, cómo se expresan.
+    /// <paramref name="expressed"/>, cómo se expresan.
     /// </summary>
-    Vec2[] InheritAlleles(SpeciesDef sp, Creature mother, Creature father, out Allele[] alleles, out Expression mode)
+    Vec2[] InheritAlleles(SpeciesDef sp, Creature mother, Creature father, out Allele[] alleles, out Expressed expressed)
     {
         alleles = new Allele[2 * Genes.Count];
         var genes = new Vec2[Genes.Count];
@@ -901,7 +930,7 @@ public sealed class Simulation
             alleles[2 * g] = Gamete(sp, mother, g);
             alleles[2 * g + 1] = Gamete(sp, father, g);
         }
-        mode = ExpressAlleles(sp, alleles, genes);
+        expressed = ExpressAlleles(sp, alleles, genes);
         return genes;
     }
 
@@ -949,7 +978,7 @@ public sealed class Simulation
         var sp = parent.Def;
         Creature? father = null;
         Allele[]? alleles = null;
-        var mode = Expression.Dominance;
+        Expressed expressed = default;
         Vec2[] genes;
         if (sp.Config.Diploid is { } dip)
         {
@@ -964,7 +993,7 @@ public sealed class Simulation
                 father = parent;
                 Stats.Selfed[sp.Index]++;
             }
-            genes = InheritAlleles(sp, parent, father, out alleles, out mode);
+            genes = InheritAlleles(sp, parent, father, out alleles, out expressed);
         }
         else
         {
@@ -972,7 +1001,7 @@ public sealed class Simulation
         }
         var seed = CreateCreature(sp, x, y, parent.Angle, genes, parent.Generation + 1, parent, father);
         seed.Alleles = alleles;
-        seed.Expression = mode;
+        expressed.ApplyTo(seed);
         seed.Origin = origin;
         seed.SeedSpeedFactor = speedFactor;
         seed.Z = Map.GroundLevel(seed.X, seed.Y) + SpawnHeightAboveGround;
@@ -1280,9 +1309,9 @@ public sealed class Simulation
     Creature SpawnBaby(Creature a, Creature b, SpeciesDef sp, double food, double water)
     {
         Allele[]? alleles = null;
-        var mode = Expression.Dominance;
+        Expressed expressed = default;
         var genes = sp.Config.Diploid != null
-            ? InheritAlleles(sp, a, b, out alleles, out mode)
+            ? InheritAlleles(sp, a, b, out alleles, out expressed)
             : InheritGenes(sp, a, sp.Config.Inheritance == Inheritance.Blend ? b : null);
         Vec2? epigeneticBase = sp.EpigeneticGeneIndex >= 0
             ? MealImprint(sp, genes, a, sp.Config.Diploid != null || sp.Config.Inheritance == Inheritance.Blend ? b : null)
@@ -1290,7 +1319,7 @@ public sealed class Simulation
         var baby = CreateCreature(sp, a.X, a.Y, a.Angle, genes, a.Generation + 1, a, b);
         baby.EpigeneticBase = epigeneticBase;
         baby.Alleles = alleles;
-        baby.Expression = mode;
+        expressed.ApplyTo(baby);
         baby.Z = Map.GroundLevel(baby.X, baby.Y) + SpawnHeightAboveGround;
         Burst(baby, rng.Angle());
         baby.Needs[Need.Food] = food;

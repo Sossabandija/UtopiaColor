@@ -10,10 +10,20 @@ public enum Expression
     Incomplete,
 
     /// <summary>
-    /// Codominancia: se ven los dos, el más dominante de fondo y el otro como manchas. Para comer y ser comido cuenta el
-    /// fondo, igual que con dominancia completa: las manchas solo se ven.
+    /// Codominancia: se ven los dos, el más dominante de fondo y el otro como manchas (en el color se puede elegir otro
+    /// fondo: <see cref="CodominanceBackground"/>). Para comer y ser comido cuenta el fondo: las manchas solo se ven.
     /// </summary>
     Codominance,
+}
+
+/// <summary>Con codominancia, cuál de los dos alelos de un gen de color (disco) queda de fondo; el otro son las manchas.</summary>
+public enum CodominanceBackground
+{
+    /// <summary>El más dominante, como en los demás genes.</summary>
+    Dominant,
+
+    /// <summary>El más cercano al blanco (al centro de la rueda). Solo en genes de disco; los demás siguen la dominancia.</summary>
+    Whitest,
 }
 
 /// <summary>

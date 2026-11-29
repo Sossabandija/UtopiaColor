@@ -184,6 +184,7 @@ public class MechanismTests
     [InlineData("plantas_rapidas.json", "ecosistema4.json")]
     [InlineData("suelo_pobre.json", "ecosistema4.json")]
     [InlineData("expresion.json", "ecosistema5.json")]
+    [InlineData("manchas_blanco.json", "ecosistema5.json")]
     public void ShippedExperiments_BuildAllCombinations(string file, string baseFile)
     {
         var exp = Experiment.Load(ConfigPath(Path.Combine("experimentos", file)));

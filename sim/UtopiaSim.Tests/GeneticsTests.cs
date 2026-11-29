@@ -217,4 +217,123 @@ public class GeneticsTests
         Assert.Equal(0, noSelfing.Stats.Births[0]);
         Assert.True(noSelfing.Stats.Unpollinated[0] > 0);
     }
+
+    // ------------------------------------------------------------------ modos de expresión (diploid.expression)
+
+    [Fact]
+    public void Express_ByMode()
+    {
+        var line = new PolygonSpace(2, BoundaryRule.Clamp);
+        var a = new Allele(new Vec2(2 * 0.2 - 1, 0), 0.9);
+        var b = new Allele(new Vec2(2 * 0.8 - 1, 0), 0.3);
+        Assert.Equal(a.Value, Allele.Express(line, a, b, Expression.Dominance));
+        Assert.Equal(a.Value, Allele.Express(line, a, b, Expression.Codominance)); // de fondo, el dominante
+        Assert.Equal(0.5, line.LinePosition(Allele.Express(line, a, b, Expression.Incomplete)), 6);
+        Assert.Equal(0.5, line.LinePosition(Allele.Express(line, b, a, Expression.Incomplete)), 6);
+    }
+
+    /// <summary>Conejos diploides sin mutación (cada alelo de una cría es uno de sus padres) con <paramref name="diploid"/>.</summary>
+    static Simulation Rabbits(string diploid, string extra = "", string genes = "", ulong seed = 2) => new(OriginalWith($$"""
+        { {{genes}} "species": [ { "name": "herbivoro", "initialCount": 60, "diploid": {{diploid}}, "mutation": { "color": null } {{extra}} } ] }
+        """), seed);
+
+    /// <summary>Corre hasta que nacen <paramref name="count"/> conejos (o dos días) y devuelve las crías.</summary>
+    static List<Creature> Babies(Simulation sim, int count = 15)
+    {
+        var babies = new List<Creature>();
+        sim.EventRaised += e => { if (e.Type == SimEventType.Born && e.Subject.Def.Name == "herbivoro") babies.Add(e.Subject); };
+        for (int i = 0; i < 2 * sim.Config.World.TicksPerDay && babies.Count < count; i++) sim.Step();
+        Assert.True(babies.Count >= count, $"solo nacieron {babies.Count} crías");
+        return babies;
+    }
+
+    [Fact]
+    public void Incomplete_ShowsTheAverage_NothingHidden()
+    {
+        var sim = Rabbits("""{ "dominanceStep": 0, "expression": "incomplete" }""");
+        var color = sim.Genes[0].Space;
+        foreach (var c in sim.Creatures.Where(c => c.Def.Name == "herbivoro").Concat(Babies(sim)))
+        {
+            Assert.Equal(Expression.Incomplete, c.Expression);
+            Assert.Equal(color.Blend(c.Alleles![0].Value, c.Alleles[1].Value), c.Genes[0]);
+            Assert.Equal(-1, c.HiddenAllele(0));
+            Assert.Null(c.PatchValue(0));
+        }
+    }
+
+    [Fact]
+    public void Codominance_SameWorldAsDominance_PatchesAreTheOtherAllele()
+    {
+        var dominance = Rabbits("{}");
+        var codominance = Rabbits("""{ "expression": "codominance" }""");
+        for (int i = 0; i < dominance.Config.World.TicksPerDay; i++)
+        {
+            dominance.Step();
+            codominance.Step();
+        }
+        // Para comer y ser comido cuenta el fondo: el mundo es el mismo.
+        Assert.Equal(dominance.Creatures.Select(c => (c.X, c.Y, c.Genes[0])), codominance.Creatures.Select(c => (c.X, c.Y, c.Genes[0])));
+        var rabbits = codominance.Creatures.Where(c => !c.IsPlant && c.Alleles != null).ToList();
+        Assert.NotEmpty(rabbits);
+        foreach (var c in rabbits)
+        {
+            Assert.Equal(Expression.Codominance, c.Expression);
+            int h = c.HiddenAllele(0);
+            Assert.True(h >= 0);
+            Assert.Equal(c.Alleles![h].Value, c.PatchValue(0));
+            Assert.Equal(c.Alleles[1 - h].Value, c.Genes[0]);
+        }
+    }
+
+    const string ModeGene =
+        """ "genes": [ { "name": "expresion", "shape": "polygon", "sides": 3, "boundary": "clamp" } ], """;
+    const string ModeGeneSpread =
+        """, "initialGenes": { "expresion": [0, 0] }, "initialJitterByGene": { "expresion": { "maxStep": 1, "exponent": 0.5 } } """;
+
+    [Fact]
+    public void ExpressionGene_DecidesEachOnesMode()
+    {
+        var sim = Rabbits("""{ "dominanceStep": 0, "expressionGene": "expresion" }""", ModeGeneSpread, ModeGene);
+        var modeGene = sim.FindGene("expresion")!;
+        var triangle = (PolygonSpace)modeGene.Space;
+        var color = sim.FindGene("color")!;
+        var seen = new HashSet<Expression>();
+        foreach (var c in sim.Creatures.Where(c => c.Def.Name == "herbivoro").Concat(Babies(sim, 20)))
+        {
+            // El gen de expresión se expresa con dominancia completa, y su esquina más pesada decide el modo.
+            int eg = modeGene.Index, g = color.Index;
+            Assert.Equal(Allele.Express(triangle, c.Alleles![2 * eg], c.Alleles[2 * eg + 1]), c.Genes[eg]);
+            var w = triangle.VertexWeights(c.Genes[eg]);
+            int corner = Array.IndexOf(w, w.Max());
+            Assert.Equal((Expression)corner, c.Expression);
+            Assert.Equal(Allele.Express(color.Space, c.Alleles[2 * g], c.Alleles[2 * g + 1], c.Expression), c.Genes[g]);
+            seen.Add(c.Expression);
+        }
+        Assert.Equal(3, seen.Count); // con la variación inicial amplia hay de los tres
+    }
+
+    [Fact]
+    public void InitialHidden_SecondAlleleIsRecessiveAndMoreVaried()
+    {
+        var sim = Rabbits("""{ "initialHiddenDominance": 0.3, "initialHidden": { "color": { "maxStep": 0.8, "exponent": 0.5 } } }""");
+        var rabbits = sim.Creatures.Where(c => !c.IsPlant && c.Def.Name == "herbivoro").ToList();
+        var start = rabbits[0].Def.InitialGenes[0];
+        Assert.All(rabbits, c => Assert.InRange(c.Alleles![1].Dominance, 0, 0.3));
+        double first = rabbits.Average(c => Vec2.Distance(c.Alleles![0].Value, start));
+        double second = rabbits.Average(c => Vec2.Distance(c.Alleles![1].Value, start));
+        Assert.True(second > 3 * first, $"el segundo alelo varía {second:0.00} y el primero {first:0.00}");
+        // Casi todos muestran el primero (el segundo es recesivo); unos pocos, el segundo.
+        int showSecond = rabbits.Count(c => c.HiddenAllele(0) == 0);
+        Assert.InRange(showSecond, 1, rabbits.Count / 3);
+    }
+
+    [Theory]
+    [InlineData("""{ "expressionGene": "color" }""")]       // no es un gen de 3 esquinas
+    [InlineData("""{ "expressionGene": "nada" }""")]
+    [InlineData("""{ "initialHiddenDominance": 1.5 }""")]
+    [InlineData("""{ "initialHidden": { "nada": { "maxStep": 0.5 } } }""")]
+    public void Expression_Validation(string diploid)
+    {
+        Assert.Throws<ConfigException>(() => OriginalWith($$"""{ "species": [ { "name": "herbivoro", "diploid": {{diploid}} } ] }"""));
+    }
 }

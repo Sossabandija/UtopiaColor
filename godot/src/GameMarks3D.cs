@@ -28,7 +28,7 @@ public partial class GameMarks3D : Node3D
         this.world = world;
         rings = new InstanceLayer3D(this, Meshes3D.Ring(), colors: true, world.Bounds, shadows: false, Meshes3D.Unshaded);
         bars = new InstanceLayer3D(this, Meshes3D.Cube(), colors: true, world.Bounds, shadows: false, Meshes3D.Unshaded);
-        carried = new InstanceLayer3D(this, Meshes3D.Rabbit(), colors: true, world.Bounds);
+        carried = new InstanceLayer3D(this, Meshes3D.Rabbit(), colors: true, world.Bounds, material: Meshes3D.Spotted, custom: true);
     }
 
     /// <summary>Pone las marcas de este cuadro. <paramref name="player"/> es dónde está el jugador (mirando hacia su +X).</summary>
@@ -75,7 +75,7 @@ public partial class GameMarks3D : Node3D
         {
             var local = new Vector3(-0.27f, 0.62f, (i - (bag.Count - 1) / 2f) * 0.085f);
             carried.Add(player * local, back, new Vector3(CarriedLength, CarriedLength, CarriedLength),
-                Palette.ForCreature(bag[i], session.ColorGene));
+                Palette.ForCreature(bag[i], session.ColorGene), World3D.Spots(bag[i], session.ColorGene));
         }
         carried.End();
     }

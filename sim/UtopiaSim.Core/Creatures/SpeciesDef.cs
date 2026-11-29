@@ -21,6 +21,7 @@ public sealed class SpeciesDef
             initial[g.Index] = g.Space.Project(start);
             if (config.PreferredStageGene == g.Name) StageGeneIndex = g.Index;
             if (config.DietGene == g.Name) DietGeneIndex = g.Index;
+            if (config.Diploid?.ExpressionGene == g.Name) ExpressionGeneIndex = g.Index;
             if (Plant.Dispersal?.Gene == g.Name) DispersalGeneIndex = g.Index;
             if (config.Burrows is { MaxColorDistance: not null } b && b.ColorGene == g.Name) BurrowColorGeneIndex = g.Index;
             if (config.Epigenetics is { } ep && ep.Gene == g.Name) EpigeneticGeneIndex = g.Index;
@@ -45,6 +46,9 @@ public sealed class SpeciesDef
 
     /// <summary>Índice del gen de dieta (0 folívoro, 1 frugívoro), o -1 si la especie no tiene.</summary>
     public int DietGeneIndex { get; } = -1;
+
+    /// <summary>Con genética diploide: índice del gen que decide cómo se expresan los demás (diploid.expressionGene), o -1.</summary>
+    public int ExpressionGeneIndex { get; } = -1;
 
     /// <summary>Solo plantas: índice del gen triangular de dispersión, o -1 si no tiene.</summary>
     public int DispersalGeneIndex { get; } = -1;

@@ -323,6 +323,18 @@ Con `"diploid": {}` en una especie, cada gen tiene **dos alelos**, uno de la mad
 - **Plantas**: se vuelven sexuales. Al formarse cada semilla, el padre es la planta de su especie más cercana a la madre, a menos de `pollenTiles` (3) y de tamaño ≥ `minDonorSize` (0.5). Sin vecina se autopoliniza (`selfing`, por defecto sí); con `"selfing": false` la semilla no se forma (efecto Allee).
 - Usa su propio generador al azar: activarlo no cambia el mapa ni las posiciones iniciales.
 
+**Cómo se expresan los dos alelos** (`diploid.expression`):
+
+| Modo | Qué se ve | Para comer y ser comido |
+|---|---|---|
+| `dominance` (por defecto) | Dominancia completa: el alelo más dominante; el otro queda oculto | Lo que se ve |
+| `incomplete` | Dominancia incompleta: el promedio de los dos (rojo y blanco dan rosado); nada queda oculto | Lo que se ve |
+| `codominance` | Codominancia: los dos, el más dominante de fondo y el otro como manchas (`Creature.PatchValue`) | El fondo: el mundo es el mismo que con `dominance`, las manchas solo se ven |
+
+- **Gen de expresión** (`diploid.expressionGene`): en vez de un modo para toda la especie, un gen de 3 esquinas (`shape: polygon`, `sides: 3`) decide el de cada individuo: la esquina que más pesa en lo que expresa (1: completa, 2: incompleta, 3: codominancia). Ese gen se expresa siempre con dominancia completa, y se hereda y muta como los demás (`Creature.Expression`).
+- **Recesivos desde el inicio** (`diploid.initialHidden`, `initialHiddenDominance`): en la población inicial y solo en los genes que nombra (por ejemplo `{ "color": { "maxStep": 0.8, "exponent": 0.5 } }`), el segundo alelo varía así (en vez de `initialJitter`) y su dominancia se sortea entre 0 e `initialHiddenDominance`. Así la mayoría muestra el primero y lleva el segundo oculto: un color guardado que aparece cuando se juntan dos que lo llevan. Por defecto (vacío y 1) el segundo alelo es como el primero. Ojo: aplicado a todos los genes, los conejos también sacaban dietas al azar y se acababan las plantas en 4 días.
+- Sin estas opciones todo da exactamente lo mismo que antes.
+
 En el visor, los alelos ocultos aparecen como puntos tenues en el panel de genes, y la ficha muestra el alelo oculto de cada gen.
 
 ## Ideas para evaluar después

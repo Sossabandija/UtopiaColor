@@ -58,6 +58,18 @@ public partial class World3D : Node3D
     /// <summary>Altura (unidades) de algo a altura <paramref name="z"/> (px) sobre un suelo a <paramref name="ground"/> (px).</summary>
     static float HeightY(double ground, double z) => (float)((ground * VerticalScale + (z - ground)) * UnitsPerPx);
 
+    /// <summary>
+    /// El dato de manchas de <paramref name="c"/> para <see cref="Meshes3D.Spotted"/>: con codominancia, el color del otro
+    /// alelo y una semilla para el dibujo (la misma siempre para el mismo animal); si no, nada.
+    /// </summary>
+    public static Color Spots(Creature c, GeneDef? colorGene)
+    {
+        if (colorGene == null || c.PatchValue(colorGene.Index) is not { } patch) return default;
+        var color = Palette.FromDisk(patch);
+        color.A = 0.1f + 0.9f * (float)(c.Id * 0.6180339887 % 1);
+        return color;
+    }
+
     /// <summary>Todo lo que se puede dibujar: el mapa y sus copias (para los MultiMesh, que no calculan la suya).</summary>
     public Aabb Bounds { get; private set; }
 
@@ -103,7 +115,8 @@ public partial class World3D : Node3D
         {
             if (sp.IsPlant) continue;
             bool eatsPlants = sp.Config.Eats.Any(name => sim.FindSpecies(name) is { IsPlant: true });
-            animals[sp.Index] = new InstanceLayer3D(this, eatsPlants ? Meshes3D.Rabbit() : Meshes3D.Predator(), colors: true, bounds);
+            animals[sp.Index] = new InstanceLayer3D(this, eatsPlants ? Meshes3D.Rabbit() : Meshes3D.Predator(), colors: true, bounds,
+                material: Meshes3D.Spotted, custom: true);
             speciesLength[sp.Index] = eatsPlants ? RabbitLength : PredatorLength;
         }
     }
@@ -159,7 +172,8 @@ public partial class World3D : Node3D
             {
                 if (sim.InBurrow(c)) continue; // bajo tierra
                 float len = speciesLength[c.Species], fat = (float)Math.Clamp(c.Needs[Need.Food], 0, 1); // más gordo = más lleno
-                layer.Add(x, y, z, (float)c.Angle, new Vector3(len, len * (0.9f + 0.2f * fat), len * (0.75f + 0.5f * fat)), color);
+                layer.Add(x, y, z, (float)c.Angle, new Vector3(len, len * (0.9f + 0.2f * fat), len * (0.75f + 0.5f * fat)), color,
+                    Spots(c, colorGene));
             }
         }
         stems.End();

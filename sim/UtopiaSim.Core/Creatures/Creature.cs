@@ -26,6 +26,20 @@ public sealed class Creature
     /// </summary>
     public Allele[]? Alleles { get; internal set; }
 
+    /// <summary>Con genética diploide: cómo se expresan sus alelos (lo decide su especie o su gen de expresión).</summary>
+    public Expression Expression { get; internal set; }
+
+    /// <summary>
+    /// Índice (0 o 1) del alelo del gen <paramref name="g"/> que la selección no ve, o -1: sin genética diploide, con
+    /// dominancia incompleta (se ven los dos, promediados) o si dominan igual.
+    /// </summary>
+    public int HiddenAllele(int g) =>
+        Alleles is not { } al || Expression == Expression.Incomplete ? -1 : Allele.Hidden(al[2 * g], al[2 * g + 1]);
+
+    /// <summary>Con codominancia: el valor de sus manchas en el gen <paramref name="g"/> (el alelo que no es el fondo), o null.</summary>
+    public Vec2? PatchValue(int g) =>
+        Expression == Expression.Codominance && HiddenAllele(g) is >= 0 and var h ? Alleles![2 * g + h].Value : null;
+
     // --- Estado físico (unidades del original: px y px/tick) ---
     public double X { get; internal set; }
     public double Y { get; internal set; }

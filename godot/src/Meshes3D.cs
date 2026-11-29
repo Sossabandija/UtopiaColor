@@ -30,6 +30,54 @@ static class Meshes3D
     };
 
     /// <summary>Como <see cref="Material"/> pero sin luz ni sombra: marcas que se tienen que ver siempre igual (anillos, líneas).</summary>
+    /// <summary>
+    /// Como <see cref="Material"/>, con manchas (codominancia): en las partes de pelaje (UV.x = 1) pinta el color de
+    /// INSTANCE_CUSTOM (rgb) con un ruido fijo en el cuerpo; su alfa es la semilla del dibujo (0 = sin manchas).
+    /// </summary>
+    public static readonly ShaderMaterial Spotted = new()
+    {
+        Shader = new Shader
+        {
+            Code = """
+                shader_type spatial;
+
+                varying vec3 body_pos;
+                varying vec4 spot;
+
+                vec3 to_linear(vec3 c) {
+                    return mix(pow((c + vec3(0.055)) / 1.055, vec3(2.4)), c / 12.92, lessThan(c, vec3(0.04045)));
+                }
+
+                float hash(vec3 p) {
+                    p = fract(p * 0.3183099 + 0.1);
+                    p *= 17.0;
+                    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+                }
+
+                float noise(vec3 x) {
+                    vec3 i = floor(x);
+                    vec3 f = fract(x);
+                    f = f * f * (3.0 - 2.0 * f);
+                    return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+                               mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+                }
+
+                void vertex() {
+                    body_pos = VERTEX; // en el cuerpo: las manchas se mueven con el animal
+                    spot = INSTANCE_CUSTOM;
+                }
+
+                void fragment() {
+                    float mask = 0.0;
+                    if (spot.a > 0.0 && UV.x > 0.5)
+                        mask = smoothstep(0.50, 0.55, noise(body_pos * 7.0 + vec3(spot.a * 97.0)));
+                    ALBEDO = mix(to_linear(COLOR.rgb), to_linear(spot.rgb), mask);
+                    ROUGHNESS = 0.85;
+                }
+                """,
+        },
+    };
+
     public static readonly StandardMaterial3D Unshaded = new()
     {
         ShadingMode = BaseMaterial3D.ShadingModeEnum.Unshaded,
@@ -39,14 +87,14 @@ static class Meshes3D
 
     /// <summary>Conejo (los que comen plantas): cuerpo redondo, orejas largas y cola blanca.</summary>
     public static ArrayMesh Rabbit() => new Builder()
-        .Add(Sphere, T(new(-0.02f, 0.38f, 0), new(1.0f, 0.70f, 0.68f)), White) // cuerpo
-        .Add(Sphere, T(new(0.40f, 0.68f, 0), new(0.48f, 0.44f, 0.42f)), White) // cabeza
-        .Add(Sphere, T(new(0.30f, 1.02f, 0.10f), new(0.12f, 0.50f, 0.18f), Basis.FromEuler(new(0.18f, 0, 0.35f))), White) // orejas
-        .Add(Sphere, T(new(0.30f, 1.02f, -0.10f), new(0.12f, 0.50f, 0.18f), Basis.FromEuler(new(-0.18f, 0, 0.35f))), White)
+        .Add(Sphere, T(new(-0.02f, 0.38f, 0), new(1.0f, 0.70f, 0.68f)), White, spots: true) // cuerpo
+        .Add(Sphere, T(new(0.40f, 0.68f, 0), new(0.48f, 0.44f, 0.42f)), White, spots: true) // cabeza
+        .Add(Sphere, T(new(0.30f, 1.02f, 0.10f), new(0.12f, 0.50f, 0.18f), Basis.FromEuler(new(0.18f, 0, 0.35f))), White, spots: true) // orejas
+        .Add(Sphere, T(new(0.30f, 1.02f, -0.10f), new(0.12f, 0.50f, 0.18f), Basis.FromEuler(new(-0.18f, 0, 0.35f))), White, spots: true)
         .Add(Sphere, T(new(0.56f, 0.74f, 0.12f), new(0.09f, 0.09f, 0.09f)), Black) // ojos
         .Add(Sphere, T(new(0.56f, 0.74f, -0.12f), new(0.09f, 0.09f, 0.09f)), Black)
         .Add(Sphere, T(new(0.64f, 0.66f, 0), new(0.07f, 0.06f, 0.07f)), new Color(0.25f, 0.12f, 0.12f)) // nariz
-        .Add(Sphere, T(new(-0.50f, 0.44f, 0), new(0.22f, 0.22f, 0.22f)), White) // cola
+        .Add(Sphere, T(new(-0.50f, 0.44f, 0), new(0.22f, 0.22f, 0.22f)), White, spots: true) // cola
         .Add(Sphere, T(new(0.28f, 0.04f, 0.12f), new(0.16f, 0.08f, 0.10f)), new Color(0.85f, 0.85f, 0.85f)) // patas
         .Add(Sphere, T(new(0.28f, 0.04f, -0.12f), new(0.16f, 0.08f, 0.10f)), new Color(0.85f, 0.85f, 0.85f))
         .Add(Sphere, T(new(-0.22f, 0.05f, 0.20f), new(0.34f, 0.10f, 0.14f)), new Color(0.85f, 0.85f, 0.85f))
@@ -57,15 +105,15 @@ static class Meshes3D
     public static ArrayMesh Predator()
     {
         var b = new Builder()
-            .Add(Sphere, T(new(0, 0.55f, 0), new(0.95f, 0.42f, 0.40f)), White) // cuerpo
-            .Add(Sphere, T(new(0.50f, 0.78f, 0), new(0.36f, 0.32f, 0.32f)), White) // cabeza
+            .Add(Sphere, T(new(0, 0.55f, 0), new(0.95f, 0.42f, 0.40f)), White, spots: true) // cuerpo
+            .Add(Sphere, T(new(0.50f, 0.78f, 0), new(0.36f, 0.32f, 0.32f)), White, spots: true) // cabeza
             .Add(Cone, T(new(0.74f, 0.74f, 0), new(0.18f, 0.30f, 0.18f), new Basis(Vector3.Back, -Mathf.Pi / 2)), new Color(0.9f, 0.9f, 0.9f)) // hocico
             .Add(Sphere, T(new(0.89f, 0.74f, 0), new(0.06f, 0.06f, 0.06f)), Black) // nariz
-            .Add(Cone, T(new(0.45f, 0.98f, 0.09f), new(0.12f, 0.18f, 0.08f)), White) // orejas
-            .Add(Cone, T(new(0.45f, 0.98f, -0.09f), new(0.12f, 0.18f, 0.08f)), White)
+            .Add(Cone, T(new(0.45f, 0.98f, 0.09f), new(0.12f, 0.18f, 0.08f)), White, spots: true) // orejas
+            .Add(Cone, T(new(0.45f, 0.98f, -0.09f), new(0.12f, 0.18f, 0.08f)), White, spots: true)
             .Add(Sphere, T(new(0.63f, 0.83f, 0.085f), new(0.06f, 0.06f, 0.06f)), Black) // ojos
             .Add(Sphere, T(new(0.63f, 0.83f, -0.085f), new(0.06f, 0.06f, 0.06f)), Black)
-            .Add(Sphere, T(new(-0.62f, 0.60f, 0), new(0.55f, 0.16f, 0.16f), new Basis(Vector3.Back, 0.35f)), White); // cola
+            .Add(Sphere, T(new(-0.62f, 0.60f, 0), new(0.55f, 0.16f, 0.16f), new Basis(Vector3.Back, 0.35f)), White, spots: true); // cola
         var leg = new Vector3(0.10f, 0.42f, 0.10f);
         var legColor = new Color(0.45f, 0.45f, 0.45f);
         foreach (float x in new[] { 0.28f, -0.28f })
@@ -160,11 +208,13 @@ static class Meshes3D
     internal sealed class Builder
     {
         readonly List<Vector3> vertices = [];
+        readonly List<Vector2> uvs = [];
         readonly List<Vector3> normals = [];
         readonly List<Color> colors = [];
         readonly List<int> indices = [];
 
-        public Builder Add(PrimitiveMesh mesh, Transform3D t, Color color)
+        /// <param name="spots">Si esta parte puede tener manchas (pelaje: no ojos ni nariz); va en UV.x para <see cref="Spotted"/>.</param>
+        public Builder Add(PrimitiveMesh mesh, Transform3D t, Color color, bool spots = false)
         {
             var arrays = mesh.GetMeshArrays();
             var v = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
@@ -177,6 +227,7 @@ static class Meshes3D
                 vertices.Add(t * v[i]);
                 normals.Add((normalBasis * n[i]).Normalized());
                 colors.Add(color);
+                uvs.Add(new Vector2(spots ? 1 : 0, 0));
             }
             if (idx.Length == 0) idx = Enumerable.Range(0, v.Length).ToArray();
             foreach (int i in idx) indices.Add(start + i);
@@ -190,6 +241,7 @@ static class Meshes3D
             arrays[(int)Mesh.ArrayType.Vertex] = vertices.ToArray();
             arrays[(int)Mesh.ArrayType.Normal] = normals.ToArray();
             arrays[(int)Mesh.ArrayType.Color] = colors.ToArray();
+            arrays[(int)Mesh.ArrayType.TexUV] = uvs.ToArray();
             arrays[(int)Mesh.ArrayType.Index] = indices.ToArray();
             var mesh = new ArrayMesh();
             mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);

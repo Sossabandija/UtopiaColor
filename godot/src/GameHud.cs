@@ -91,6 +91,9 @@ public partial class GameHud : CanvasLayer
                 BorderWidthLeft = 2, BorderWidthRight = 2, BorderWidthTop = 2, BorderWidthBottom = 2,
                 CornerRadiusTopLeft = 4, CornerRadiusTopRight = 4, CornerRadiusBottomLeft = 4, CornerRadiusBottomRight = 4,
             });
+            // Con codominancia, una mancha del otro color en la esquina.
+            if (Session.ColorGene is { } gene && rabbit.PatchValue(gene.Index) is { } patch)
+                swatch.AddChild(new ColorRect { Color = Palette.FromDisk(patch), Position = new Vector2(15, 15), Size = new Vector2(11, 11) });
             bagRow.AddChild(swatch);
         }
         bagLabel.Text = Session.BagText;

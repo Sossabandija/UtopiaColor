@@ -395,7 +395,7 @@ public sealed class SimMetrics : IDisposable
                 if (c.Alleles is not { } al) continue;
                 var (a, b) = (al[2 * g], al[2 * g + 1]);
                 gapSum[s, g] += Math.Sqrt((a.Value.X - b.Value.X) * (a.Value.X - b.Value.X) + (a.Value.Y - b.Value.Y) * (a.Value.Y - b.Value.Y));
-                int h = Allele.Hidden(a, b);
+                int h = c.HiddenAllele(g);
                 if (h < 0) continue;
                 var v = al[2 * g + h].Value;
                 hiddenSum[s, g] += Math.Sqrt((v.X - mx) * (v.X - mx) + (v.Y - my) * (v.Y - my));

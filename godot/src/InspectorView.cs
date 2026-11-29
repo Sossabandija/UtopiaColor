@@ -1,5 +1,6 @@
 using Godot;
 using UtopiaSim;
+using Expression = UtopiaSim.Expression;
 
 namespace UtopiaViewer;
 
@@ -134,13 +135,17 @@ public partial class InspectorView : Control
         foreach (var g in ShownGenes(sim, c))
         {
             string value = ValueText(g, c.Genes[g.Index]);
-            // Genética diploide: el alelo que no se expresa (si los dos dominan igual, se expresa el punto medio).
+            // Genética diploide: el alelo que no se expresa, el de las manchas (codominancia) o los dos que se promedian
+            // (dominancia incompleta). Si los dos dominan igual, se expresa el punto medio.
             string? hidden = null;
             if (c.Alleles is { } al)
             {
-                int h = Allele.Hidden(al[2 * g.Index], al[2 * g.Index + 1]);
-                var v = al[2 * g.Index + Math.Max(h, 0)].Value;
-                hidden = h < 0 ? "codominantes" : g.Space is DiskSpace ? $"oculto: tono {DiskSpace.Hue(v):0.00}" : $"oculto: {ValueText(g, v)}";
+                string Text(Vec2 v) => g.Space is DiskSpace ? $"tono {DiskSpace.Hue(v):0.00}" : ValueText(g, v);
+                int h = c.HiddenAllele(g.Index);
+                hidden = c.Expression == Expression.Incomplete ? $"promedio de {Text(al[2 * g.Index].Value)} y {Text(al[2 * g.Index + 1].Value)}"
+                    : h < 0 ? "los dos dominan igual"
+                    : c.Expression == Expression.Codominance ? $"manchas: {Text(al[2 * g.Index + h].Value)}"
+                    : $"oculto: {Text(al[2 * g.Index + h].Value)}";
             }
             bool mutates = c.Def.Mutation[g.Index] != null;
             bool longValue = g.Space is PolygonSpace { Sides: >= 3 }; // no cabe en una línea: el oculto va en la siguiente

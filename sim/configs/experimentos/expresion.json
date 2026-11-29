@@ -1,0 +1,76 @@
+// ¿Cómo conviene que se expresen los dos alelos de color de los conejos del juego? Base: juego.json (haploide: la cría
+// copia a un solo padre). Todas las variantes hacen diploides a los herbívoros (diploid).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/expresion.json
+//     --variants base,completa,incompleta,gen,completa_rec,gen_rec
+// (las variantes son alternativas: las combinaciones entre ellas no tienen sentido).
+//
+// Variantes:
+//   completa        dominancia completa: se ve el alelo más dominante, el otro queda oculto (diploid por defecto)
+//   incompleta      dominancia incompleta: se ve el promedio de los dos
+//   codominancia    los dos: el más dominante de fondo y el otro como manchas. Para comer y ser comido cuenta el fondo,
+//                   así que el mundo es exactamente el de "completa" (misma huella): no hace falta correrla aparte.
+//   gen             un gen de 3 esquinas (expresion) decide el modo de cada uno; parten repartidos por igual
+//   completa_rec    completa, con colores recesivos desde el inicio: el segundo alelo de color varía hasta 0,8 (en vez de
+//                   0,1) y tiene dominancia de 0 a 0,3 (initialHidden, initialHiddenDominance)
+//   gen_rec         gen, con los mismos recesivos
+//
+// Resultado (2026-11-28, semillas 1-16, 40 días ≈ 1 h 40 min de juego). Medido sobre los conejos, promedio de las semillas
+// que coexisten: variedad = distancia media del color al promedio; raros = a más de 0,4 del promedio; portadores = llevan un
+// alelo a más de 0,3 del color que muestran; sorpresa = cruzando dos al azar, probabilidad de una cría a más de 0,3 de los
+// dos padres (sin mutación).
+//
+//   día 40         coexisten  variedad  raros  portadores  sorpresa
+//   haploide         15/16      0,29     22%       —          —
+//   completa         11/16      0,34     33%      62%        13%
+//   incompleta       11/16      0,23      9%      22%         8%
+//   gen              14/16      0,35     35%      63%        14%   (modos: 41% completa, 2% incompleta, 58% codominancia)
+//   completa_rec     13/16      0,33     31%      64%        15%
+//   gen_rec           9/16      0,30     25%      62%        14%
+//
+//   día 3 (cuando parte el juego)   completa: portadores 2%, sorpresa 0,1%   completa_rec: portadores 55%, sorpresa 12%
+//   día 10                          completa: portadores 13%, sorpresa 1,4%  completa_rec: portadores 37%, sorpresa 4,8%
+//
+// - La dominancia completa da más variedad que la haploide y guarda colores: a los 40 días 6 de cada 10 conejos llevan
+//   otro color, y 1 de cada 8 cruces da una cría distinta a los dos padres. Pero eso tarda: al empezar el juego no hay
+//   nada oculto, salvo con recesivos desde el inicio (completa_rec), que no rompen la coexistencia (16/16 al día 20).
+// - La dominancia incompleta da menos variedad y menos sorpresas, y coexiste peor antes (13/16 al día 10, 12/16 al 20,
+//   con menos conejos). Con el gen de expresión, la naturaleza la elimina: de 22% al día 3 a 2% al día 40. Una explicación
+//   posible (no comprobada): el promedio acerca el color al de la mayoría, que es el que los depredadores cazan mejor.
+//   Además, promediar tonos opuestos da colores pálidos (el centro de la rueda es blanco).
+// - La codominancia no cambia nada en la simulación (misma huella que completa): las manchas solo se ven. Con el gen,
+//   completa y codominancia derivan al azar (por eso 41% y 58%).
+// - Recesivos desde el inicio aplicados a todos los genes (no solo al color) cambiaban también la dieta de los conejos y se
+//   acababan las plantas en 4 días: por eso initialHidden nombra los genes.
+// - Con 16 semillas, diferencias de coexistencia de 1 a 3 son ruido; 9/16 (gen_rec) habría que confirmarlo.
+{
+  "base": "../juego.json",
+  "days": 40,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "completa": {
+      "species": [ { "name": "herbivoro", "diploid": {} } ]
+    },
+    "incompleta": {
+      "species": [ { "name": "herbivoro", "diploid": { "expression": "incomplete" } } ]
+    },
+    "gen": {
+      "genes": [ { "name": "expresion", "shape": "polygon", "sides": 3, "boundary": "clamp", "vertexNames": ["completa", "incompleta", "codominancia"] } ],
+      "species": [ { "name": "herbivoro", "diploid": { "expressionGene": "expresion" },
+                     "initialGenes": { "expresion": [0, 0] }, "initialJitterByGene": { "expresion": { "maxStep": 1, "exponent": 0.5 } },
+                     "mutation": { "expresion": { "maxStep": 0.05, "exponent": 1 } } } ]
+    },
+    "completa_rec": {
+      "species": [ { "name": "herbivoro", "diploid": { "initialHidden": { "color": { "maxStep": 0.8, "exponent": 0.5 } }, "initialHiddenDominance": 0.3 } } ]
+    },
+    "gen_rec": {
+      "genes": [ { "name": "expresion", "shape": "polygon", "sides": 3, "boundary": "clamp", "vertexNames": ["completa", "incompleta", "codominancia"] } ],
+      "species": [ { "name": "herbivoro", "diploid": { "expressionGene": "expresion",
+                       "initialHidden": { "color": { "maxStep": 0.8, "exponent": 0.5 } }, "initialHiddenDominance": 0.3 },
+                     "initialGenes": { "expresion": [0, 0] }, "initialJitterByGene": { "expresion": { "maxStep": 1, "exponent": 0.5 } },
+                     "mutation": { "expresion": { "maxStep": 0.05, "exponent": 1 } } } ]
+    }
+  }
+}

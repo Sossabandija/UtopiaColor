@@ -286,7 +286,7 @@ public partial class GeneView : Control
             foreach (var c in sim.Creatures)
             {
                 if (c.Species != s || k++ % stride != 0 || c.Alleles is not { } al) continue;
-                int h = Allele.Hidden(al[2 * g], al[2 * g + 1]);
+                int h = c.HiddenAllele(g);
                 if (h >= 0) DrawCircle(ToScreen(al[2 * g + h].Value, center, radius), 1.6f, faint);
             }
         }
@@ -305,7 +305,7 @@ public partial class GeneView : Control
         {
             var p = ToScreen(sel.Genes[g], center, radius);
             // Su alelo oculto: un anillo fino unido a lo que expresa.
-            if (sel.Alleles is { } al && Allele.Hidden(al[2 * g], al[2 * g + 1]) is >= 0 and var h)
+            if (sel.Alleles is { } al && sel.HiddenAllele(g) is >= 0 and var h)
             {
                 var q = ToScreen(al[2 * g + h].Value, center, radius);
                 DrawDashedLine(p, q, new Color(1, 1, 1, 0.7f), 1.2f, 4);
@@ -360,7 +360,7 @@ public partial class GeneView : Control
                 bins[Math.Min(LineBins - 1, (int)(v * LineBins))]++;
                 sum += v;
                 n++;
-                if (c.Alleles is { } al && Allele.Hidden(al[2 * g], al[2 * g + 1]) is >= 0 and var h)
+                if (c.Alleles is { } al && c.HiddenAllele(g) is >= 0 and var h)
                     hiddenBins[Math.Min(LineBins - 1, (int)(line.LinePosition(al[2 * g + h].Value) * LineBins))]++;
             }
             float top = area.Position.Y + r * rowHeight;

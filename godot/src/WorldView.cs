@@ -43,6 +43,7 @@ public partial class WorldView : Node2D
     SelectionOverlay overlay = null!;
     SpeciesLayer[] layers = [];
     SpeciesLayer? markers; // frutos y abrojos sobre las plantas
+    SpeciesLayer? spots;   // con codominancia, las manchas del otro color, encima de todo
     SpeciesLayer? burrowLayer; // madrigueras: sobre las plantas (si no, el pasto las tapa) y bajo los animales
     SpeciesLayer? ruinLayer;   // ruinas de madrigueras derrumbadas, bajo las madrigueras
     SpeciesLayer? tilledLayer; // tierra revuelta: casillas con lugar extra para plantas, bajo todo
@@ -101,6 +102,7 @@ public partial class WorldView : Node2D
 
         foreach (var l in layers) l.Free();
         markers?.Free();
+        spots?.Free();
         burrowLayer?.Free();
         ruinLayer?.Free();
         tilledLayer?.Free();
@@ -126,6 +128,9 @@ public partial class WorldView : Node2D
             : null;
         foreach (var sp in s.Species.Where(sp => !sp.IsPlant))
             layers[sp.Index] = new SpeciesLayer(creatureRoot, sp, Palette.ForSpecies(sp.Index), Copies());
+        spots = colorGene != null && s.Species.Any(sp => sp.Config.Diploid != null)
+            ? new SpeciesLayer(creatureRoot, -1, Meshes.Circle, withBorder: false, default, Copies())
+            : null;
 
         if (!GameMode) FitView();
     }
@@ -161,6 +166,7 @@ public partial class WorldView : Node2D
 
         foreach (var l in layers) l.Begin(sim.Population(l.Species));
         markers?.Begin(2 * sim.Species.Where(sp => sp.IsPlant).Sum(sp => sim.Population(sp.Index)));
+        spots?.Begin(2 * sim.Creatures.Count);
         foreach (var c in sim.Creatures)
         {
             if (!Place(c.X, c.Y, view, out var pos)) continue;
@@ -174,6 +180,7 @@ public partial class WorldView : Node2D
                 layers[c.Species].Add(pos, 0, r, color);
                 // Frutos y abrojos: un punto a cada lado, más grande mientras más tenga.
                 if (c.Fruits > 0) markers?.Add(pos + new Vector2(-0.6f, -0.6f) * r, 0, Math.Max(minSeed * 2, 5f + 3f * c.Fruits), Palette.Dispersal[0]);
+                if (spots != null && c.PatchValue(colorGene!.Index) is { } plantPatch) spots.Add(pos, 0, 0.45f * r, Palette.FromDisk(plantPatch));
                 if (c.Burrs > 0) markers?.Add(pos + new Vector2(0.6f, -0.6f) * r, 0, Math.Max(minSeed * 2, 5f + 3f * c.Burrs), Palette.Dispersal[2]);
             }
             else
@@ -182,10 +189,20 @@ public partial class WorldView : Node2D
                 float s = Math.Max(minAnimal, 16f + 14f * (float)Math.Clamp(c.Needs[Need.Food], 0, 1));
                 if ((c.Burrow != null || c.CoverPlant != null) && (sim.InBurrow(c) || sim.InCover(c))) color.A = 0.45f;
                 layers[c.Species].Add(pos, (float)c.Angle, s, color);
+                // Codominancia: dos manchas del otro color en el lomo.
+                if (spots != null && c.PatchValue(colorGene!.Index) is { } patch)
+                {
+                    var patchColor = Palette.FromDisk(patch);
+                    patchColor.A = color.A;
+                    float a = (float)c.Angle;
+                    spots.Add(pos + new Vector2(-0.25f, 0.22f).Rotated(a) * s, 0, 0.24f * s, patchColor);
+                    spots.Add(pos + new Vector2(-0.05f, -0.24f).Rotated(a) * s, 0, 0.18f * s, patchColor);
+                }
             }
         }
         foreach (var l in layers) l.End();
         markers?.End();
+        spots?.End();
 
         // Tierra revuelta: la casilla se oscurece más mientras más plantas extra quepan.
         if (tilledLayer != null)

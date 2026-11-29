@@ -294,8 +294,16 @@ public sealed class SimConfig
                 Check(ep.Strength is >= 0 and <= 1, $"{who}: epigenetics.strength debe estar entre 0 y 1.");
             }
             if (s.Diploid is { } dp2)
+            {
                 Check(dp2.DominanceStep >= 0 && dp2.PollenTiles > 0 && dp2.MinDonorSize >= 0 && dp2.MinDonorSize <= 1,
                     $"{who}: diploid.dominanceStep ≥ 0, pollenTiles > 0 y minDonorSize entre 0 y 1.");
+                Check(dp2.InitialHiddenDominance is >= 0 and <= 1, $"{who}: diploid.initialHiddenDominance debe estar entre 0 y 1.");
+                foreach (var hidden in dp2.InitialHidden.Keys)
+                    Check(geneNames.Contains(hidden), $"{who}: diploid.initialHidden: no existe el gen '{hidden}'.");
+                if (dp2.ExpressionGene is { } eg)
+                    Check(Genes.Any(g => g.Name == eg && g.Shape == GeneShape.Polygon && g.Sides == 3),
+                        $"{who}: diploid.expressionGene '{eg}' debe ser un gen de 3 esquinas (shape polygon, sides 3).");
+            }
             if (s.Refuge is { } r)
                 Check(r.MinHeight >= 0 && r.MaxHeight <= 1 && r.MinHeight < r.MaxHeight,
                     $"{who}: refuge necesita 0 ≤ minHeight < maxHeight ≤ 1.");
@@ -902,6 +910,29 @@ public sealed class EpigeneticsConfig
 public sealed class DiploidConfig
 {
     public double DominanceStep { get; set; } = 0.05;
+    /// <summary>
+    /// Cómo se expresan los dos alelos: dominance (dominancia completa, por defecto: el más dominante, y el otro queda
+    /// oculto), incomplete (dominancia incompleta: el promedio) o codominance (los dos: el más dominante de fondo y el otro
+    /// como manchas; para comer y ser comido cuenta el fondo).
+    /// </summary>
+    public Expression Expression { get; set; } = Expression.Dominance;
+    /// <summary>
+    /// Opcional: un gen de 3 esquinas (shape polygon, sides 3) que decide el modo de cada individuo, en vez de
+    /// <see cref="Expression"/>: la esquina que más pesa en lo que expresa (esquina 1: completa, 2: incompleta,
+    /// 3: codominancia). Ese gen se expresa siempre con dominancia completa, y se hereda y muta como los demás.
+    /// </summary>
+    public string? ExpressionGene { get; set; }
+    /// <summary>
+    /// Población inicial, solo en estos genes (por nombre): el segundo alelo varía así alrededor de initialGenes (en vez
+    /// de initialJitter) y su dominancia se sortea entre 0 e <see cref="InitialHiddenDominance"/>. Vacío = el segundo alelo
+    /// es como el primero en todos los genes.
+    /// </summary>
+    public Dictionary<string, MutationConfig> InitialHidden { get; set; } = [];
+    /// <summary>
+    /// Dominancia máxima del segundo alelo en los genes de <see cref="InitialHidden"/> (la del primero se sortea entre 0
+    /// y 1). Con poco, el segundo casi siempre queda oculto: un recesivo que se ve recién cuando se juntan dos que lo llevan.
+    /// </summary>
+    public double InitialHiddenDominance { get; set; } = 1;
     /// <summary>Solo plantas.</summary>
     public double PollenTiles { get; set; } = 3;
     /// <summary>Solo plantas.</summary>

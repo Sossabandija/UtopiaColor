@@ -10,6 +10,7 @@ La forma más simple es con doble clic:
 
 - **`abrir_visor.bat`**: compila y abre el visor directamente.
 - **`abrir_juego.bat`**: compila y abre el prototipo del juego (ver [Juego](#juego-prototipo)).
+- **`abrir_juego3d.bat`**: compila y abre el prototipo del juego en 3D (ver [Juego en 3D](#juego-en-3d-prototipo)).
 - **`abrir_editor.bat`**: abre el editor de Godot en este proyecto. En el editor no se ve nada porque la pantalla se arma por código; presiona **F5** (o ▶) para ejecutarlo.
 
 Ambos buscan Godot en `Documentos\Godot_v4.6.3-stable_mono_win64\...`. Si lo mueves, define la variable de entorno `GODOT` con la ruta al `.exe`.
@@ -182,15 +183,47 @@ La cámara sigue al jugador y solo se dibuja lo que se ve. El mundo es un toro: 
 
 Opciones de línea de comandos (después de `--`): `--config <archivo.json>`, `--seed <n>` (1), `--advance-days <d>` (2,3), `--at <x>,<y>` (casilla donde parte), `--auto-catch <n>` (atrapa los n conejos más cercanos, para pruebas), `--auto-pen` (construye el corral donde parte y suelta ahí los que atrapó), `--auto-pair` (con `--auto-pen`: empareja a dos y elige a un tercero) y `--screenshot <ruta.png>` (guarda una captura a los ~2,5 s, escribe cuántos conejos ven al jugador y cierra).
 
+## Juego en 3D (prototipo)
+
+La escena `Juego3D.tscn` es el mismo juego en 3D, con la cámara detrás del jugador. Se abre con `abrir_juego3d.bat`, o en el editor abriendo `Juego3D.tscn` y presionando **F6**. La lógica del juego es la misma del 2D (`GameSession`: atrapar, soltar, el corral, el comedero y las parejas), y también la pantalla (`GameHud`); solo cambian el dibujo y cómo se camina.
+
+| Tecla | Hace |
+|---|---|
+| WASD o flechas | Caminar, relativo a hacia dónde mira la cámara (no entra al agua) |
+| Shift | Correr (2,5 veces más rápido) |
+| Espacio | Saltar (solo se ve: la simulación no se entera) |
+| E, Q, C, F, R | Atrapar, soltar, construir el corral, llenar el comedero y elegir parejas, como en el 2D |
+| Arrastrar con el mouse | Girar la cámara alrededor del jugador y subirla o bajarla |
+| Rueda | Acercar o alejar la cámara (de 1,5 a 25 unidades) |
+| P | Pausa |
+
+- **Terreno:** una malla con la altura de la simulación (6 vértices por casilla) y una textura con los colores del original y la malla de suelo. El relieve se dibuja a 0,4 de su altura (`World3D.VerticalScale`): con la altura real, que llega a 8 casillas, los cerros quedan como murallas al lado del jugador. Lo que está sobre el suelo (un salto, una semilla que vuela) mantiene su altura real.
+- **Agua:** un plano transparente al nivel del agua, con las olas del original en la luz (un shader).
+- **Cielo:** el sol sale a las 6 por el este y se pone a las 18, como la luz del día de la simulación. De noche alumbra una luna azulada; al amanecer y al atardecer el horizonte se pone rojizo. La niebla esconde el horizonte.
+- **Seres:** formas simples hechas de esferas, cajas y conos, como en el original. Las plantas son una flor del color de su gen sobre un tallo que crece con su tamaño, con frutos y abrojos como bolitas. Los que comen plantas son conejos y los que comen animales, depredadores de cuatro patas, del color de su gen y más gordos mientras más comidos. Los que están en su madriguera no se ven, y las madrigueras son montículos con un hoyo. Cada especie se dibuja en una sola llamada (MultiMesh), y entre un tick y otro los seres avanzan con su velocidad para que se vean fluidos a 60 cuadros por segundo.
+- **Juego:** el conejo al alcance tiene un anillo blanco en el suelo (gris si está en su madriguera); los domesticados, uno dorado o del color de su pareja, y cada pareja está unida por una línea. El elegido para formar una pareja tiene marcas que giran a su alrededor. Los anillos se inclinan como el terreno. Los conejos que llevas asoman en el canasto de tu espalda. El corral tiene una cerca de postes y travesaños que sigue el terreno, un comedero que se ve lleno según las porciones que quedan y un bebedero.
+- **Toro:** el terreno se repite en 3 × 3 copias y cada ser se pone en la copia más cercana al jugador, así que se camina por el borde sin costura. La niebla termina antes de que algo se vea dos veces.
+
+Opciones de línea de comandos (después de `--`): las mismas del juego 2D (`GameOptions`), más `--yaw <grados>` (hacia dónde mira la cámara: 0 = este, 90 = sur), `--pitch <grados>` (cuánto mira hacia abajo), y `--distance <d>`.
+
 ## Estructura
 
 ```
 godot/
   project.godot, Main.tscn   escena mínima: un nodo con Main.cs; el resto se arma por código
   Juego.tscn                 el prototipo del juego: un nodo con Game.cs
-  src/Game.cs                juego: el jugador camina, atrapa y suelta conejos; hora y bolsa en pantalla
+  src/GameSession.cs         lógica del juego, sin dibujo (2D y 3D): jugador, bolsa, corral, parejas, avisos, opciones
+  src/GameHud.cs             pantalla del juego (2D y 3D): hora, ayuda, corral, bolsa, aviso; captura de --screenshot
+  src/Game.cs                juego 2D: camina con el teclado y dibuja el mundo, el corral y el jugador
   src/PlayerView.cs          el jugador, los conejos que lleva y el anillo del que puede atrapar
   src/PenView.cs             el corral (cerca, comedero, bebedero) y el anillo de los domesticados
+  Juego3D.tscn               el prototipo del juego en 3D: un nodo con Game3D.cs
+  src/Game3D.cs              juego 3D: camina relativo a la cámara, salta; cámara detrás del jugador
+  src/World3D.cs             mundo en 3D: terreno, agua, cielo y luz según la hora, seres (MultiMesh)
+  src/Meshes3D.cs            formas en 3D (conejo, depredador, tallo, flor, madriguera, jugador, anillo) hechas de primitivas
+  src/InstanceLayer3D.cs     muchas copias de una malla en una llamada (MultiMesh), llenadas en cada cuadro
+  src/GameMarks3D.cs         marcas del juego en 3D: anillos, líneas de las parejas, el elegido, el canasto
+  src/Pen3D.cs               el corral en 3D: cerca, comedero que se llena y bebedero
   src/Main.cs                interfaz, velocidad, configuración, línea de comandos
   src/WorldView.cs           terreno, seres (MultiMesh: miles de seres en pocas llamadas), cámara, clic; modo juego
   src/SelectionOverlay.cs    anillo, línea al objetivo y rango de visión del seleccionado

@@ -26,12 +26,6 @@ public partial class WorldView : Node2D
     /// <summary>En modo juego, cuánto más allá del borde de la pantalla se sigue dibujando (px del mundo).</summary>
     const float CullMarginPx = 200;
 
-    // Colores del terreno del original, de lo más bajo a lo más alto.
-    static readonly Color[] GroundColors =
-    [
-        Rgb(150, 135, 120), Rgb(150, 135, 120), Rgb(237, 219, 199), Rgb(121, 212, 85), Rgb(41, 163, 61),
-        Rgb(153, 153, 153), Rgb(124, 138, 156), Rgb(255, 255, 255), Rgb(255, 255, 255),
-    ];
     static readonly Color WaterColor = Rgb(40, 80, 220);
 
     /// <summary>
@@ -409,11 +403,7 @@ public partial class WorldView : Node2D
     Color TerrainColor(WorldMap map, double x, double y, double step)
     {
         double ground = map.GroundLevel(x, y);
-        double e = Math.Clamp(ground / map.TileSize / sim!.Config.World.ElevationFactor, 0, 1);
-        e = Math.Max(0, -0.1 + e * 1.1); // el mismo ajuste del original, para más arena
-        double fac = e * (GroundColors.Length - 1 - 0.001);
-        int k = (int)fac;
-        var c = GroundColors[k].Lerp(GroundColors[k + 1], (float)(fac - k));
+        var c = Palette.Ground(ground / map.TileSize / sim!.Config.World.ElevationFactor);
 
         // Sombreado por pendiente (luz desde arriba a la izquierda) para que se lea el relieve.
         double dx = map.GroundLevel(x + step, y) - map.GroundLevel(x - step, y);

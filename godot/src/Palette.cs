@@ -51,7 +51,37 @@ static class Palette
         _ => "estéril",
     };
 
+    // Colores del terreno del original, de lo más bajo a lo más alto: arena gris, arena, pasto, bosque, roca y nieve.
+    static readonly Color[] GroundColors =
+    [
+        new(150 / 255f, 135 / 255f, 120 / 255f), new(150 / 255f, 135 / 255f, 120 / 255f), new(237 / 255f, 219 / 255f, 199 / 255f),
+        new(121 / 255f, 212 / 255f, 85 / 255f), new(41 / 255f, 163 / 255f, 61 / 255f), new(153 / 255f, 153 / 255f, 153 / 255f),
+        new(124 / 255f, 138 / 255f, 156 / 255f), new(1f, 1f, 1f), new(1f, 1f, 1f),
+    ];
+
+    /// <summary>Color del terreno a una altura (0 = lo más bajo, 1 = world.elevationFactor), como en el original.</summary>
+    public static Color Ground(double height)
+    {
+        double e = Math.Clamp(height, 0, 1);
+        e = Math.Max(0, -0.1 + e * 1.1); // el mismo ajuste del original, para más arena
+        double fac = e * (GroundColors.Length - 1 - 0.001);
+        int k = (int)fac;
+        return GroundColors[k].Lerp(GroundColors[k + 1], (float)(fac - k));
+    }
+
     public static Color ForSpecies(int index) => SpeciesColors[index % SpeciesColors.Length];
+
+    /// <summary>El anillo de un animal domesticado (del jugador) sin pareja.</summary>
+    public static readonly Color Tame = new(1.00f, 0.86f, 0.35f, 0.9f);
+
+    static readonly Color[] PairColors =
+    [
+        new(1.00f, 0.35f, 0.75f), new(0.30f, 0.90f, 1.00f), new(1.00f, 0.55f, 0.15f),
+        new(0.55f, 1.00f, 0.30f), new(0.70f, 0.50f, 1.00f), new(1.00f, 0.30f, 0.30f),
+    ];
+
+    /// <summary>El color de la pareja de <paramref name="c"/> (el mismo para los dos), según el menor de sus números.</summary>
+    public static Color PairColor(Creature c) => PairColors[Math.Min(c.Id, c.Partner!.Id) % PairColors.Length];
 
     /// <summary>Color de un punto de un gen de disco (la rueda de color).</summary>
     public static Color FromDisk(Vec2 p)

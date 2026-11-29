@@ -15,12 +15,6 @@ public partial class PenView : Node2D
     static readonly Color FeedColor = new(0.93f, 0.80f, 0.35f);
     static readonly Color Empty = new(0.15f, 0.10f, 0.06f);
     static readonly Color Water = new(0.30f, 0.60f, 1.00f);
-    static readonly Color Tame = new(1.00f, 0.86f, 0.35f, 0.9f);
-    static readonly Color[] PairColors =
-    [
-        new(1.00f, 0.35f, 0.75f), new(0.30f, 0.90f, 1.00f), new(1.00f, 0.55f, 0.15f),
-        new(0.55f, 1.00f, 0.30f), new(0.70f, 0.50f, 1.00f), new(1.00f, 0.30f, 0.30f),
-    ];
 
     public Simulation? Sim { get; set; }
     public WorldView? View { get; set; }
@@ -74,15 +68,15 @@ public partial class PenView : Node2D
             Vector2 a = view.NearCamera(c.X, c.Y), b = view.NearCamera(p.X, p.Y);
             if (!Visible(a) && !Visible(b)) continue;
             DrawLine(a, b, new Color(0, 0, 0, 0.5f), 6 * px, true);
-            DrawLine(a, b, PairColor(c), 3 * px, true);
+            DrawLine(a, b, Palette.PairColor(c), 3 * px, true);
         }
         foreach (var c in sim.Creatures)
         {
             if (!c.Domesticated) continue;
             var at = view.NearCamera(c.X, c.Y);
             if (!Visible(at)) continue;
-            if (c.Partner != null) DrawArc(at, 26, 0, Mathf.Tau, 24, PairColor(c), 4f * px, true);
-            else DrawArc(at, 26, 0, Mathf.Tau, 24, Tame, 2.5f * px, true);
+            if (c.Partner != null) DrawArc(at, 26, 0, Mathf.Tau, 24, Palette.PairColor(c), 4f * px, true);
+            else DrawArc(at, 26, 0, Mathf.Tau, 24, Palette.Tame, 2.5f * px, true);
         }
 
         // El primero de la pareja que se está eligiendo: un anillo cortado que gira (el de atrapar es entero).
@@ -99,7 +93,4 @@ public partial class PenView : Node2D
             }
         }
     }
-
-    /// <summary>Un color por pareja (el mismo para los dos), según el menor de sus números.</summary>
-    static Color PairColor(Creature c) => PairColors[Math.Min(c.Id, c.Partner!.Id) % PairColors.Length];
 }

@@ -101,15 +101,17 @@ public class PlayerFearTests
     }
 
     [Fact]
-    public void Juego_WithoutPlayer_IsExactlyEcosistema5()
+    public void Juego_WithoutPlayer_FearChangesNothing()
     {
+        var fearless = SimConfig.Load(ConfigPath("juego.json"));
+        fearless.Species.Single(s => s.Name == "herbivoro").FearsPlayer = false;
         var juego = new Simulation(SimConfig.Load(ConfigPath("juego.json")), seed: 2);
-        var eco = new Simulation(SimConfig.Load(ConfigPath("ecosistema5.json")), seed: 2);
+        var sinMiedo = new Simulation(fearless, seed: 2);
         for (int i = 0; i < 600; i++)
         {
             juego.Step();
-            eco.Step();
+            sinMiedo.Step();
         }
-        Assert.Equal(eco.Creatures.Select(c => (c.X, c.Y)), juego.Creatures.Select(c => (c.X, c.Y)));
+        Assert.Equal(sinMiedo.Creatures.Select(c => (c.X, c.Y)), juego.Creatures.Select(c => (c.X, c.Y)));
     }
 }

@@ -1,10 +1,39 @@
-// Para el juego (godot/Juego.tscn, 2026-11-28): ecosistema5.json con conejos (herbívoros) que le temen al jugador
-// (fearsPlayer). Lo notan como a un carnívoro, a movement.visionTiles y en su turno de re-buscar (cada tickBucketCount ticks),
-// y reaccionan igual: se meten en su madriguera (donde no se los puede atrapar), cavan una, se esconden en una planta o
-// huyen. Sin jugador (la consola, los experimentos) da exactamente lo mismo que ecosistema5.
+// Para el juego (godot/Juego.tscn y Juego3D.tscn, 2026-11-28): ecosistema5.json con conejos (herbívoros) que le temen al
+// jugador y que llevan dos colores.
+//
+// Miedo (fearsPlayer): notan al jugador como a un carnívoro, a movement.visionTiles y en su turno de re-buscar (cada
+// tickBucketCount ticks), y reaccionan igual: se meten en su madriguera (donde no se los puede atrapar), cavan una, se
+// esconden en una planta o huyen. Sin jugador no cambia nada.
+//
+// Colores (diploid): cada conejo tiene dos alelos de color, uno de cada padre, y muestra el más dominante.
+// - Recesivos desde el inicio (initialHidden): el segundo alelo de color varía hasta 0,8 alrededor del color inicial y
+//   tiene dominancia de 0 a 0,3, así que casi siempre queda oculto. Al empezar el juego (día 3) la mitad de los conejos
+//   lleva un color que no muestra, y cruzando dos al azar 1 de cada 9 crías sale distinta a los dos padres.
+// - Liso o manchado (el gen manchas, una línea de 2 esquinas que decide el modo de cada uno: expressionGene): los lisos
+//   muestran un solo color (dominancia completa) y los manchados muestran el otro como manchas (codominancia). Al día 3
+//   hay ~13% manchados (en 8% las manchas se notan; en los demás los dos colores se parecen), y ~10% al día 40. El gen
+//   también es diploide, así que dos lisos pueden tener una cría manchada. Las manchas solo se ven: para comer y ser
+//   comido cuenta el color de fondo.
+// Por qué así, y no dominancia incompleta (el promedio de los dos): experimentos/expresion.json.
 {
   "extends": "ecosistema5.json",
+  "genes": [
+    { "name": "manchas", "shape": "polygon", "sides": 2, "boundary": "clamp", "vertexNames": ["liso", "manchado"] }
+  ],
   "species": [
-    { "name": "herbivoro", "fearsPlayer": true }
+    {
+      "name": "herbivoro",
+      "fearsPlayer": true,
+      "diploid": {
+        "expressionGene": "manchas",
+        "initialHidden": { "color": { "maxStep": 0.8, "exponent": 0.5 } },
+        "initialHiddenDominance": 0.3
+      },
+      // Lisos (esquina -1), salvo los que la variación inicial lleva más allá del medio: ~14% (salto hasta 1,4, en
+      // dirección al azar: la mitad vuelve a la esquina, y de la otra mitad 3 de cada 10 pasan el medio).
+      "initialGenes": { "manchas": [-1, 0] },
+      "initialJitterByGene": { "manchas": { "maxStep": 1.4, "exponent": 1 } },
+      "mutation": { "manchas": { "maxStep": 0.05, "exponent": 1 } }
+    }
   ]
 }

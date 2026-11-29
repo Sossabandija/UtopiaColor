@@ -313,6 +313,56 @@ public class GeneticsTests
     }
 
     [Fact]
+    public void ExpressionGene_TwoCorners_PlainOrSpotted()
+    {
+        const string spotsGene = """ "genes": [ { "name": "manchas", "shape": "polygon", "sides": 2, "boundary": "clamp" } ], """;
+        const string spread =
+            """, "initialGenes": { "manchas": [0, 0] }, "initialJitterByGene": { "manchas": { "maxStep": 1, "exponent": 0.5 } } """;
+        var sim = Rabbits("""{ "dominanceStep": 0, "expressionGene": "manchas" }""", spread, spotsGene);
+        var line = (PolygonSpace)sim.FindGene("manchas")!.Space;
+        int eg = sim.FindGene("manchas")!.Index, g = sim.FindGene("color")!.Index;
+        var seen = new HashSet<Expression>();
+        foreach (var c in sim.Creatures.Where(c => c.Def.Name == "herbivoro").Concat(Babies(sim, 20)))
+        {
+            // Pasado el medio de la línea, manchado (codominancia); si no, liso (dominancia completa). Nunca promedio.
+            Assert.Equal(line.LinePosition(c.Genes[eg]) > 0.5 ? Expression.Codominance : Expression.Dominance, c.Expression);
+            Assert.Equal(Allele.Express(sim.Genes[g].Space, c.Alleles![2 * g], c.Alleles[2 * g + 1]), c.Genes[g]);
+            if (c.Expression == Expression.Dominance) Assert.Null(c.PatchValue(g));
+            seen.Add(c.Expression);
+        }
+        Assert.Equal([Expression.Dominance, Expression.Codominance], seen.Order());
+    }
+
+    [Fact]
+    public void Juego_RabbitsStartWithHiddenColors_AFewSpotted()
+    {
+        var sim = new Simulation(SimConfig.Load(ConfigPath("juego.json")), seed: 1);
+        int g = sim.FindGene("color")!.Index;
+        var rabbits = sim.Creatures.Where(c => c.Def.Name == "herbivoro").ToList();
+        Assert.All(rabbits, c => Assert.NotNull(c.Alleles));
+        Assert.DoesNotContain(rabbits, c => c.Expression == Expression.Incomplete);
+        double spotted = rabbits.Count(c => c.Expression == Expression.Codominance) / (double)rabbits.Count;
+        Assert.InRange(spotted, 0.07, 0.25); // ~15%
+        double carriers = rabbits.Count(c => c.Alleles!.Skip(2 * g).Take(2).Any(a => Vec2.Distance(a.Value, c.Genes[g]) > 0.3))
+            / (double)rabbits.Count;
+        Assert.True(carriers > 0.5, $"solo {carriers:P0} llevan otro color");
+    }
+
+    [Theory]
+    [InlineData(2, true)]
+    [InlineData(3, true)]
+    [InlineData(4, false)]
+    public void ExpressionGene_Needs2Or3Corners(int sides, bool ok)
+    {
+        string json = $$"""
+            { "genes": [ { "name": "modo", "shape": "polygon", "sides": {{sides}}, "boundary": "clamp" } ],
+              "species": [ { "name": "herbivoro", "diploid": { "expressionGene": "modo" } } ] }
+            """;
+        if (ok) Assert.NotNull(OriginalWith(json));
+        else Assert.Throws<ConfigException>(() => OriginalWith(json));
+    }
+
+    [Fact]
     public void InitialHidden_SecondAlleleIsRecessiveAndMoreVaried()
     {
         var sim = Rabbits("""{ "initialHiddenDominance": 0.3, "initialHidden": { "color": { "maxStep": 0.8, "exponent": 0.5 } } }""");
@@ -328,7 +378,7 @@ public class GeneticsTests
     }
 
     [Theory]
-    [InlineData("""{ "expressionGene": "color" }""")]       // no es un gen de 3 esquinas
+    [InlineData("""{ "expressionGene": "color" }""")]       // no es un gen de 2 o 3 esquinas (es un disco)
     [InlineData("""{ "expressionGene": "nada" }""")]
     [InlineData("""{ "initialHiddenDominance": 1.5 }""")]
     [InlineData("""{ "initialHidden": { "nada": { "maxStep": 0.5 } } }""")]

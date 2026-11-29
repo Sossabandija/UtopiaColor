@@ -881,9 +881,7 @@ public sealed class Simulation
         if (eg >= 0)
         {
             genes[eg] = Allele.Express(Genes[eg].Space, alleles[2 * eg], alleles[2 * eg + 1]);
-            Span<double> w = stackalloc double[3];
-            ((PolygonSpace)Genes[eg].Space).VertexWeights(genes[eg], w);
-            mode = w[1] > w[0] && w[1] >= w[2] ? Expression.Incomplete : w[2] > w[0] && w[2] > w[1] ? Expression.Codominance : Expression.Dominance;
+            mode = Allele.Mode((PolygonSpace)Genes[eg].Space, genes[eg]);
         }
         for (int g = 0; g < Genes.Count; g++)
             if (g != eg) genes[g] = Allele.Express(Genes[g].Space, alleles[2 * g], alleles[2 * g + 1], mode);

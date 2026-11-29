@@ -1,8 +1,9 @@
-// ¿Cómo conviene que se expresen los dos alelos de color de los conejos del juego? Base: juego.json (haploide: la cría
-// copia a un solo padre). Todas las variantes hacen diploides a los herbívoros (diploid).
+// ¿Cómo conviene que se expresen los dos alelos de color de los conejos del juego? Base: ecosistema5.json, que es el
+// juego.json de antes sin jugador (haploide: la cría copia a un solo padre). Todas las variantes hacen diploides a los
+// herbívoros (diploid). Se eligió liso_manchado, que es lo que usa juego.json.
 //
 //   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/expresion.json
-//     --variants base,completa,incompleta,gen,completa_rec,gen_rec
+//     --variants base,completa,incompleta,gen,completa_rec,gen_rec,liso_manchado
 // (las variantes son alternativas: las combinaciones entre ellas no tienen sentido).
 //
 // Variantes:
@@ -14,6 +15,8 @@
 //   completa_rec    completa, con colores recesivos desde el inicio: el segundo alelo de color varía hasta 0,8 (en vez de
 //                   0,1) y tiene dominancia de 0 a 0,3 (initialHidden, initialHiddenDominance)
 //   gen_rec         gen, con los mismos recesivos
+//   liso_manchado   completa_rec, con un gen de 2 esquinas (manchas: liso = completa, manchado = codominancia); parten
+//                   ~15% manchados
 //
 // Resultado (2026-11-28, semillas 1-16, 40 días ≈ 1 h 40 min de juego). Medido sobre los conejos, promedio de las semillas
 // que coexisten: variedad = distancia media del color al promedio; raros = a más de 0,4 del promedio; portadores = llevan un
@@ -27,8 +30,11 @@
 //   gen              14/16      0,35     35%      63%        14%   (modos: 41% completa, 2% incompleta, 58% codominancia)
 //   completa_rec     13/16      0,33     31%      64%        15%
 //   gen_rec           9/16      0,30     25%      62%        14%
+//   liso_manchado    14/16      0,32     30%      66%        15%   (manchados: 13% al día 3, 10% al 40)
 //
 //   día 3 (cuando parte el juego)   completa: portadores 2%, sorpresa 0,1%   completa_rec: portadores 55%, sorpresa 12%
+//                                   liso_manchado: portadores 54%, sorpresa 11%, manchados 13% (con manchas que se notan,
+//                                   a más de 0,2 del fondo, 8%: en los demás los dos colores se parecen)
 //   día 10                          completa: portadores 13%, sorpresa 1,4%  completa_rec: portadores 37%, sorpresa 4,8%
 //
 // - La dominancia completa da más variedad que la haploide y guarda colores: a los 40 días 6 de cada 10 conejos llevan
@@ -43,8 +49,10 @@
 // - Recesivos desde el inicio aplicados a todos los genes (no solo al color) cambiaban también la dieta de los conejos y se
 //   acababan las plantas en 4 días: por eso initialHidden nombra los genes.
 // - Con 16 semillas, diferencias de coexistencia de 1 a 3 son ruido; 9/16 (gen_rec) habría que confirmarlo.
+// - liso_manchado (lo que usa juego.json) da lo mismo que completa_rec, como se esperaba (las manchas solo se ven), con
+//   ~1 de cada 10 conejos manchado durante los 40 días.
 {
-  "base": "../juego.json",
+  "base": "../ecosistema5.json",
   "days": 40,
   "runs": 16,
   "firstSeed": 1,
@@ -71,6 +79,13 @@
                        "initialHidden": { "color": { "maxStep": 0.8, "exponent": 0.5 } }, "initialHiddenDominance": 0.3 },
                      "initialGenes": { "expresion": [0, 0] }, "initialJitterByGene": { "expresion": { "maxStep": 1, "exponent": 0.5 } },
                      "mutation": { "expresion": { "maxStep": 0.05, "exponent": 1 } } } ]
+    },
+    "liso_manchado": {
+      "genes": [ { "name": "manchas", "shape": "polygon", "sides": 2, "boundary": "clamp", "vertexNames": ["liso", "manchado"] } ],
+      "species": [ { "name": "herbivoro", "diploid": { "expressionGene": "manchas",
+                       "initialHidden": { "color": { "maxStep": 0.8, "exponent": 0.5 } }, "initialHiddenDominance": 0.3 },
+                     "initialGenes": { "manchas": [-1, 0] }, "initialJitterByGene": { "manchas": { "maxStep": 1.4, "exponent": 1 } },
+                     "mutation": { "manchas": { "maxStep": 0.05, "exponent": 1 } } } ]
     }
   }
 }

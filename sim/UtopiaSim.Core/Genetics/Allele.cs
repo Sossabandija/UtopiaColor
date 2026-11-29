@@ -38,4 +38,19 @@ public readonly record struct Allele(Vec2 Value, double Dominance)
     /// <summary>Índice (0 o 1) del alelo oculto, o -1 si dominan igual (ninguno queda oculto).</summary>
     public static int Hidden(Allele a, Allele b) =>
         a.Dominance > b.Dominance ? 1 : b.Dominance > a.Dominance ? 0 : -1;
+
+    /// <summary>
+    /// El modo que da un gen de expresión (diploid.expressionGene) que expresa <paramref name="value"/>: la esquina que más
+    /// pesa. Con 2 esquinas (una línea): liso (dominancia completa) o manchado (codominancia); con 3: completa, incompleta
+    /// o codominancia. En un empate gana la primera de las empatadas.
+    /// </summary>
+    public static Expression Mode(PolygonSpace space, Vec2 value)
+    {
+        Span<double> w = stackalloc double[space.Sides];
+        space.VertexWeights(value, w);
+        if (space.Sides == 2) return w[1] > w[0] ? Expression.Codominance : Expression.Dominance;
+        return w[1] > w[0] && w[1] >= w[2] ? Expression.Incomplete
+            : w[2] > w[0] && w[2] > w[1] ? Expression.Codominance
+            : Expression.Dominance;
+    }
 }

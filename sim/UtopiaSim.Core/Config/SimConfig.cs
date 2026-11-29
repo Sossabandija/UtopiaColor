@@ -301,8 +301,8 @@ public sealed class SimConfig
                 foreach (var hidden in dp2.InitialHidden.Keys)
                     Check(geneNames.Contains(hidden), $"{who}: diploid.initialHidden: no existe el gen '{hidden}'.");
                 if (dp2.ExpressionGene is { } eg)
-                    Check(Genes.Any(g => g.Name == eg && g.Shape == GeneShape.Polygon && g.Sides == 3),
-                        $"{who}: diploid.expressionGene '{eg}' debe ser un gen de 3 esquinas (shape polygon, sides 3).");
+                    Check(Genes.Any(g => g.Name == eg && g.Shape == GeneShape.Polygon && g.Sides is 2 or 3),
+                        $"{who}: diploid.expressionGene '{eg}' debe ser un gen de 2 o 3 esquinas (shape polygon, sides 2 o 3).");
             }
             if (s.Refuge is { } r)
                 Check(r.MinHeight >= 0 && r.MaxHeight <= 1 && r.MinHeight < r.MaxHeight,
@@ -917,9 +917,10 @@ public sealed class DiploidConfig
     /// </summary>
     public Expression Expression { get; set; } = Expression.Dominance;
     /// <summary>
-    /// Opcional: un gen de 3 esquinas (shape polygon, sides 3) que decide el modo de cada individuo, en vez de
-    /// <see cref="Expression"/>: la esquina que más pesa en lo que expresa (esquina 1: completa, 2: incompleta,
-    /// 3: codominancia). Ese gen se expresa siempre con dominancia completa, y se hereda y muta como los demás.
+    /// Opcional: un gen que decide el modo de cada individuo, en vez de <see cref="Expression"/>: la esquina que más pesa
+    /// en lo que expresa (<see cref="Allele.Mode"/>). Con 2 esquinas (shape polygon, sides 2, una línea): 1 liso
+    /// (completa), 2 manchado (codominancia); con 3 (sides 3): 1 completa, 2 incompleta, 3 codominancia. Ese gen se
+    /// expresa siempre con dominancia completa, y se hereda y muta como los demás.
     /// </summary>
     public string? ExpressionGene { get; set; }
     /// <summary>

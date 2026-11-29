@@ -19,17 +19,18 @@ Desde el administrador de proyectos de Godot: *Importar* → `godot/project.godo
 
 ### Depurar desde VS Code (F5)
 
-Abre la carpeta del repo en VS Code y presiona **F5**: compila el visor y abre Godot con el depurador de C# conectado. Los breakpoints funcionan en `godot/src` y en la simulación (`sim/UtopiaSim.Core`). Requiere la extensión **C#** (`ms-dotnettools.csharp`); VS Code la sugiere al abrir el repo.
+Abre la carpeta del repo en VS Code y presiona **F5**: compila y abre Godot (el juego en 3D o el visor, según lo que esté elegido en la lista) con el depurador de C# conectado. Los breakpoints funcionan en `godot/src` y en la simulación (`sim/UtopiaSim.Core`). Requiere la extensión **C#** (`ms-dotnettools.csharp`); VS Code la sugiere al abrir el repo.
 
-En la vista *Ejecutar y depurar* (Ctrl+Shift+D) hay tres opciones:
+En la vista *Ejecutar y depurar* (Ctrl+Shift+D) hay cuatro opciones; F5 abre la que esté elegida (VS Code recuerda la última):
 
 | Opción | Qué hace |
 |---|---|
+| **Juego 3D** | Abre el [juego en 3D](#juego-en-3d-prototipo) (`Juego3D.tscn`, con `juego.json`). |
 | **Visor Godot (debug)** | Abre el visor como siempre. |
 | **Visor Godot: elegir configuración y semilla (debug)** | Pregunta la configuración (por defecto `ecosistema.json`) y la semilla antes de abrir. |
 | **Consola: simulación (debug)** | Corre la simulación sin gráficos, 5 días de `ecosistema.json`, y guarda los resultados en `sim/runs/debug`. |
 
-Las tres configuraciones están en `.vscode/launch.json`. Si Godot está en otra carpeta, cambia `"program"` en las dos opciones del visor. Ctrl+Shift+B solo compila.
+Las configuraciones están en `.vscode/launch.json`. Si Godot está en otra carpeta, cambia `"program"` en las tres opciones que abren Godot. Ctrl+Shift+B solo compila.
 
 Las configuraciones se leen de `sim/configs/*.json` y de `sim/configs/guardadas/*.json` (las que se guardan desde **Ajustes**). Si editas un JSON, basta con apretar **Reiniciar**: no hay que recompilar.
 
@@ -156,7 +157,7 @@ Godot_v4.6.3-stable_mono_win64_console.exe --path godot -- \
 
 ## Juego (prototipo)
 
-La escena `Juego.tscn` es el comienzo del juego: un personaje recorre el mundo visto desde arriba y atrapa conejos (herbívoros) para llevarlos consigo. Se abre con `abrir_juego.bat`, o en el editor abriendo `Juego.tscn` y presionando **F6**. La simulación es la misma del visor, por defecto `juego.json` (`ecosistema5.json` con conejos que le temen al jugador), a 1×: 30 ticks por segundo, así que un día dura 2,5 minutos. Parte el día 3 a las 7 de la mañana, en tierra cerca del centro del mapa.
+La escena `Juego.tscn` es el comienzo del juego: un personaje recorre el mundo visto desde arriba y atrapa conejos (herbívoros) para llevarlos consigo. Se abre con `abrir_juego.bat`, o en el editor abriendo `Juego.tscn` y presionando **F6**. La simulación es la misma del visor, por defecto `juego.json` (`ecosistema5.json` con conejos que le temen al jugador y llevan dos colores), a 1×: 30 ticks por segundo, así que un día dura 2,5 minutos. Parte el día 3 a las 7 de la mañana, en tierra cerca del centro del mapa.
 
 | Tecla | Hace |
 |---|---|
@@ -179,13 +180,15 @@ Un conejo que sueltas en el corral queda **domesticado** (anillo dorado): ya no 
 
 **Parejas.** En el corral solo crían las parejas que eliges, para buscar los colores que quieras. R junto a un conejo del corral lo elige (un anillo cortado que gira) y R junto a otro los empareja: desde ahí los dos llevan un anillo y una línea del mismo color. Si alguno ya tenía pareja, esa pareja se deshace. R junto al elegido lo deja de elegir o, si tiene pareja, la separa. Una pareja cría cuando los dos están bien comidos (`pen.breedMinFood`, 0,8) y el corral no está lleno (16); una pareja bien alimentada tiene unas 4 crías por día de juego. Las crías son domesticadas, heredan los colores de sus padres y nacen sin pareja. Para sacar una cría del corral, atrápala (E) y suéltala afuera (Q). La pareja se deshace si uno muere o lo sueltas fuera del corral; si lo llevas contigo y lo vuelves a dejar adentro, sigue.
 
+**Colores ocultos y manchas.** Cada conejo lleva dos colores, uno de cada padre, y se ve el más dominante. Desde el inicio la mitad lleva oculto un color que no muestra, así que dos conejos del mismo color pueden tener una cría de otro: cruzando dos al azar, 1 de cada 9 crías sale distinta a los dos padres. Unos pocos (~13% al empezar; en la mitad de ellos se notan bien, porque en los demás los dos colores se parecen) son **manchados**: muestran el color oculto como manchas en el lomo, y en la bolsa como un cuadrado chico en la esquina. Lo de ser liso o manchado también se hereda y también puede estar oculto: dos lisos pueden tener una cría manchada. Las manchas solo se ven; para comer y ser comido cuenta el color de fondo. Ver `sim/README.md` (*Genética diploide*).
+
 La cámara sigue al jugador y solo se dibuja lo que se ve. El mundo es un toro: al cruzar un borde se sigue caminando sin costura, porque cada ser se dibuja en la copia del mapa más cercana a la cámara (`WorldView.GameMode`).
 
 Opciones de línea de comandos (después de `--`): `--config <archivo.json>`, `--seed <n>` (1), `--advance-days <d>` (2,3), `--at <x>,<y>` (casilla donde parte), `--auto-catch <n>` (atrapa los n conejos más cercanos, para pruebas), `--auto-pen` (construye el corral donde parte y suelta ahí los que atrapó), `--auto-pair` (con `--auto-pen`: empareja a dos y elige a un tercero) y `--screenshot <ruta.png>` (guarda una captura a los ~2,5 s, escribe cuántos conejos ven al jugador y cierra).
 
 ## Juego en 3D (prototipo)
 
-La escena `Juego3D.tscn` es el mismo juego en 3D, con la cámara detrás del jugador. Se abre con `abrir_juego3d.bat`, o en el editor abriendo `Juego3D.tscn` y presionando **F6**. La lógica del juego es la misma del 2D (`GameSession`: atrapar, soltar, el corral, el comedero y las parejas), y también la pantalla (`GameHud`); solo cambian el dibujo y cómo se camina.
+La escena `Juego3D.tscn` es el mismo juego en 3D, con la cámara detrás del jugador. Se abre con `abrir_juego3d.bat`, desde VS Code con **F5** eligiendo **Juego 3D** (ver [Depurar desde VS Code](#depurar-desde-vs-code-f5)), o en el editor abriendo `Juego3D.tscn` y presionando **F6**. La lógica del juego es la misma del 2D (`GameSession`: atrapar, soltar, el corral, el comedero y las parejas), y también la pantalla (`GameHud`); solo cambian el dibujo y cómo se camina.
 
 | Tecla | Hace |
 |---|---|

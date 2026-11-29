@@ -1,10 +1,23 @@
-// F5 en VS Code: compila y abre el visor de Godot con el depurador de C# conectado.
+// F5 en VS Code: compila y abre Godot con el depurador de C# conectado: el juego en 3D o el visor (se elige en la lista de
+// "Ejecutar y depurar"; VS Code recuerda la última).
 // Los breakpoints funcionan en godot/src y en sim/UtopiaSim.Core (la simulación).
 // Requiere la extensión "C#" (ms-dotnettools.csharp).
-// Si Godot 4.6 .NET está en otra carpeta, cambia "program" en las dos configuraciones del visor.
+// Si Godot 4.6 .NET está en otra carpeta, cambia "program" en las configuraciones de Godot.
 {
   "version": "0.2.0",
   "configurations": [
+    {
+      // El juego en 3D (Juego3D.tscn), con juego.json.
+      "name": "Juego 3D",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "Compilar visor",
+      "program": "${env:USERPROFILE}/Documents/Godot_v4.6.3-stable_mono_win64/Godot_v4.6.3-stable_mono_win64/Godot_v4.6.3-stable_mono_win64.exe",
+      "args": ["--path", "${workspaceFolder}/godot", "res://Juego3D.tscn"],
+      "cwd": "${workspaceFolder}/godot",
+      "console": "internalConsole",
+      "stopAtEntry": false
+    },
     {
       "name": "Visor Godot (debug)",
       "type": "coreclr",

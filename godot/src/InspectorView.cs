@@ -229,6 +229,8 @@ public partial class InspectorView : Control
     {
         if (c.Hibernating) return "hiberna en su cueva";
         if (c.TargetKind == TargetKind.Cave) return "va a hibernar a su cueva";
+        if (c.TargetKind == TargetKind.Explore)
+            return $"va de excursión (le faltan {sim.Map.LoopDistance(c.X, c.Y, c.TargetPoint.X, c.TargetPoint.Y) / sim.Map.TileSize:0.0} casillas)";
         if (c.SleepPlace != SleepPlace.None)
         {
             string place = c.SleepPlace switch

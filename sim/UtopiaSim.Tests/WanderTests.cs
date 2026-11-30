@@ -186,6 +186,69 @@ public class WanderTests
         Assert.Equal(0, summer);
     }
 
+    [Fact]
+    public void Explore_TheyWalkToAFarPoint_OnlyByDay_AndFed()
+    {
+        var sim = new Simulation(OriginalWith("""
+            { "species": [ { "name": "herbivoro", "explore": { "perDay": 40, "distanceTiles": 5, "minFood": 0.3 } },
+                           { "name": "carnivoro", "explore": { "perDay": 40, "distanceTiles": 5, "minFood": 0.3 } } ] }
+            """), 1);
+        var start = new Dictionary<Creature, (double X, double Y)>();
+        int exploring = 0, arrived = 0;
+        double approach = 0;
+        var before = new Dictionary<Creature, double>();
+        while (sim.Tick < 2 * sim.Config.World.TicksPerDay)
+        {
+            sim.Step();
+            foreach (var c in sim.Creatures)
+            {
+                if (c.IsPlant) continue;
+                if (c.TargetKind != TargetKind.Explore)
+                {
+                    if (start.Remove(c) && before.TryGetValue(c, out double last) && last <= 1.5 * sim.Map.TileSize) arrived++;
+                    before.Remove(c);
+                    continue;
+                }
+                exploring++;
+                Assert.True(c.Needs[Need.Rest] >= 0.9, "de excursión de noche");
+                // Comida 0,2: si otro cría con él, pierde 1/3 de su comida en ese tick y deja la excursión en el siguiente.
+                Assert.True(c.Needs[Need.Food] >= 0.2 && c.Needs[Need.Water] >= 0.3, "de excursión con hambre o sed");
+                Assert.NotEqual(Need.Safety, c.TopNeed);
+                Assert.False(sim.UnderWater(c.TargetPoint.X, c.TargetPoint.Y));
+                if (!start.ContainsKey(c))
+                {
+                    start[c] = (c.X, c.Y);
+                    Assert.InRange(sim.Map.LoopDistance(c.X, c.Y, c.TargetPoint.X, c.TargetPoint.Y) / sim.Map.TileSize, 4.9, 5.1); // ya se movió un tick
+                }
+                double d = sim.Map.LoopDistance(c.X, c.Y, c.TargetPoint.X, c.TargetPoint.Y);
+                if (before.TryGetValue(c, out double prev)) approach += prev - d;
+                before[c] = d;
+            }
+        }
+        Assert.True(exploring > 2000, $"solo {exploring} ticks de excursión");
+        Assert.True(arrived > 10, $"solo {arrived} llegaron");
+        Assert.True(approach / exploring > 1, $"se acercan {approach / exploring:0.00} px por tick");
+    }
+
+    [Fact]
+    public void Explore_OnlyInItsSeasons()
+    {
+        var sim = new Simulation(OriginalWith("""
+            { "seasons": { "lengthDays": 1, "list": [ { "name": "invierno" }, { "name": "verano" } ] },
+              "species": [ { "name": "herbivoro", "explore": { "seasons": [ "verano" ], "perDay": 40, "minFood": 0.3 } } ] }
+            """), 1);
+        int winter = 0, summer = 0;
+        while (sim.Tick < 2 * sim.Config.World.TicksPerDay)
+        {
+            sim.Step();
+            int n = sim.Creatures.Count(c => c.TargetKind == TargetKind.Explore);
+            if (sim.Day < 1) winter += n;
+            else summer += n;
+        }
+        Assert.Equal(0, winter);
+        Assert.True(summer > 100, $"solo {summer} en verano");
+    }
+
     [Theory]
     [InlineData(0.0)]
     [InlineData(0.5)]
@@ -218,6 +281,10 @@ public class WanderTests
     }
 
     [Theory]
+    [InlineData("""{ "species": [ { "name": "herbivoro", "explore": { "distanceTiles": 0 } } ] }""")]
+    [InlineData("""{ "species": [ { "name": "herbivoro", "explore": { "perDay": -1 } } ] }""")]
+    [InlineData("""{ "species": [ { "name": "herbivoro", "explore": { "seasons": [ "verano" ] } } ] }""")] // sin estaciones
+    [InlineData("""{ "species": [ { "name": "planta", "explore": {} } ] }""")]
     [InlineData("""{ "species": [ { "name": "herbivoro", "digestMinFood": 1.5 } ] }""")]
     [InlineData("""{ "species": [ { "name": "planta", "digestMinFood": 0.5 } ] }""")]
     [InlineData("""{ "species": [ { "name": "herbivoro", "breedCooldownDays": -1 } ] }""")]

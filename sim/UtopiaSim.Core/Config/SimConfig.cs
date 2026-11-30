@@ -190,6 +190,13 @@ public sealed class SimConfig
             Check(s.InitialFood == null || s.Kind == SpeciesKind.Animal, $"{who}: initialFood es solo para animales.");
             Check(s.BreedMinFood is >= 0 and <= 1, $"{who}: breedMinFood debe estar entre 0 y 1.");
             Check(s.BreedCooldownDays >= 0, $"{who}: breedCooldownDays no puede ser negativo.");
+            if (s.Explore is { } ex)
+            {
+                var seasonNames = Seasons?.List.Select(x => x.Name).ToList() ?? [];
+                Check(ex.PerDay >= 0 && ex.DistanceTiles > 0 && ex.MinFood is >= 0 and <= 1 && ex.MinRest is >= 0 and <= 1 &&
+                      ex.Seasons.All(seasonNames.Contains),
+                    $"{who}: explore necesita perDay ≥ 0, distanceTiles > 0, minFood y minRest entre 0 y 1, y seasons solo puede tener estaciones de seasons.");
+            }
             if (s.IdleWander is { } iw)
             {
                 var seasonNames = Seasons?.List.Select(x => x.Name).ToList() ?? [];
@@ -236,8 +243,8 @@ public sealed class SimConfig
                 }
                 Check(s.DigestDays == 0 && s.MateRangeTiles == null && s.DietGene == null && s.Territory == null && s.Burrows == null && s.Cover == null &&
                       s.Epigenetics == null && s.Sleep == null && s.ForestVisionTiles == null && s.FoodMemory == null && s.WanderGene == null &&
-                      s.BreedCooldownDays == 0 && s.IdleWander == null && s.DigestMinFood == 0,
-                    $"{who}: digestDays, mateRangeTiles, dietGene, territory, burrows, cover, epigenetics, sleep, forestVisionTiles, foodMemory, wanderGene, breedCooldownDays, idleWander y digestMinFood son solo para animales.");
+                      s.BreedCooldownDays == 0 && s.IdleWander == null && s.DigestMinFood == 0 && s.Explore == null,
+                    $"{who}: digestDays, mateRangeTiles, dietGene, territory, burrows, cover, epigenetics, sleep, forestVisionTiles, foodMemory, wanderGene, breedCooldownDays, idleWander, digestMinFood y explore son solo para animales.");
             }
             else
             {
@@ -642,6 +649,8 @@ public sealed class SpeciesConfig
     /// Animales: de día, sin nada urgente, deambulan en vez de descansar (ver <see cref="IdleWanderConfig"/>). Null = descansan.
     /// </summary>
     public IdleWanderConfig? IdleWander { get; set; }
+    /// <summary>Animales: de vez en cuando van de excursión a un punto lejano (ver <see cref="ExploreConfig"/>). Null = no.</summary>
+    public ExploreConfig? Explore { get; set; }
     /// <summary>
     /// Animales: solo crían con al menos esta comida (0-1). Con menos, no buscan pareja y no aceptan a quien los busca.
     /// 0 = siempre, como el original (tener una cría le quita a cada padre 1/3 de su comida).
@@ -971,6 +980,27 @@ public sealed class SleepConfig
 /// quedarse quieto o ir a dormir, solo en las estaciones de seasons (vacío = todo el año). Con foodMemory, en su turno de
 /// re-buscar se fija si ve comida y la recuerda.
 /// </summary>
+/// <summary>
+/// Excursiones: de día (el sueño en minRest o más), en las estaciones de seasons (vacío = todo el año) y con la comida y el
+/// agua en minFood o más, en cada turno de re-buscar empieza una excursión con probabilidad perDay excursiones por día:
+/// elige un punto en tierra a distanceTiles en una dirección al azar y camina hacia allá, antes que la comida, la pareja
+/// o el descanso. La deja al llegar (a 1 casilla), al aparecer un peligro, si le da hambre o sed (menos de minFood), al
+/// atardecer (sueño bajo minRest) o al terminar la estación. Sirve para que recorran el mapa y pasen por zonas sin comida.
+/// </summary>
+public sealed class ExploreConfig
+{
+    /// <summary>Estaciones (por nombre) en que van de excursión; vacío = todo el año.</summary>
+    public List<string> Seasons { get; set; } = [];
+    /// <summary>Cuántas excursiones empieza en promedio por día (si se dan las condiciones todo el día).</summary>
+    public double PerDay { get; set; } = 1;
+    /// <summary>A qué distancia (casillas) queda el punto al que va.</summary>
+    public double DistanceTiles { get; set; } = 10;
+    /// <summary>Solo con la comida y el agua en esto o más (0-1); si bajan de esto, deja la excursión.</summary>
+    public double MinFood { get; set; } = 0.5;
+    /// <summary>Solo de día: con el sueño en esto o más (con needs.caps 0,6, 0,9 es con luz 0,75 o más).</summary>
+    public double MinRest { get; set; } = 0.9;
+}
+
 public sealed class IdleWanderConfig
 {
     /// <summary>Estaciones (por nombre) en que deambula; vacío = todo el año.</summary>

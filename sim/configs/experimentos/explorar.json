@@ -1,0 +1,94 @@
+// Excursiones en verano para que conejos y carnívoros recorran el mapa y pasen por las zonas sin comida (2026-11-29).
+// Base: ecosistema9.json.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/explorar.json --variants explorar2,explorar4,explorar8,explorar4+lejos
+//
+// Hoy, en verano (ecosistema9, semillas 1-4, días 3-12), el 65% de la tierra es estéril, pero los conejos pasan ahí solo el
+// 17% del tiempo (los carnívoros, el 38%); cada día los conejos pisan el 28% de las casillas estériles y los carnívoros
+// el 8%. Deambulando avanzan ~0,4 casillas por racha, así que deambular al azar no los saca de donde hay comida.
+//
+// Variantes (species.explore de conejos y carnívoros, solo en verano: de día y con la comida y el agua en 0,5 o más, en
+// cada turno de re-buscar empiezan una excursión con probabilidad perDay por día: caminan a un punto en tierra a
+// distanceTiles en una dirección al azar; la dejan al llegar, con peligro, hambre, sed o al atardecer):
+//   explorar1     1 excursión por día a 10 casillas.
+//   explorar2     2 por día.
+//   explorar4     4 por día.
+//   explorar8     8 por día.
+//   lejos         con explorarN: a 20 casillas en vez de 10.
+//   solo_conejos  con explorarN: solo los conejos van de excursión.
+//   solo_zorros   con explorarN: solo los carnívoros.
+//
+// Cuánto exploran (semillas 1-3 o 1-4, días 3-12, sonda aparte):
+//                     conejos: casillas estériles pisadas al día  tiempo en estéril   carnívoros: se alejan en un día
+//   ecosistema9            28%                                         17%                  11 casillas
+//   explorar1              29%                                         16%                  14
+//   explorar2              35%                                         18%                  14
+//   explorar4              40%                                         19%                  17,5
+// Con explorar2, los conejos pasan de excursión el 2,7% del día y los carnívoros el 1,8%; con explorar4, el 4,7% y el
+// 4,2%. El 40-50% de las excursiones llega (~9 casillas en ~1,3 h); un tercio se corta por hambre y el resto al
+// atardecer o por un peligro.
+//
+// Resultado (2026-11-29, 100 días; una especie con menos de 2 cuenta como extinta):
+//
+//                              coexisten (semillas 1-16)  (17-32)
+//   base (ecosistema9)              13/16                  15/16
+//   placebo (perDay 0)              11/16                  10/16
+//   explorar1                        6/16
+//   explorar2                        6/16
+//   explorar4                       10/16                   7/16
+//   explorar8                        7/16
+//   explorar4+lejos                  5/16
+//   explorar4+solo_conejos           7/16
+//   explorar4+solo_zorros            7/16
+//
+// - El placebo (excursiones con perDay 0: nadie sale, pero se sortea igual y cambia el azar) da 21/32 contra 28/32: solo
+//   cambiar el azar mueve el resultado ~7 de 32. La base tuvo algo de suerte; ecosistema9 coexiste en ~65-80%.
+// - Aun así, las excursiones empeoran: las 7 variantes juntas, 48 de 112 (43%) en las semillas 1-16, contra 11/16 (69%)
+//   del placebo. Con conejos, sobre todo se extinguen en el primer invierno (días 28-39).
+// - Las excursiones sí hacen recorrer más el mapa, pero poco: los conejos siguen pasando ~1/5 del tiempo en lo estéril.
+// No adoptado.
+{
+  "base": "../ecosistema9.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "explorar1": {
+      "species": [
+        { "name": "herbivoro", "explore": { "seasons": [ "verano" ], "perDay": 1, "distanceTiles": 10 } },
+        { "name": "carnivoro", "explore": { "seasons": [ "verano" ], "perDay": 1, "distanceTiles": 10 } }
+      ]
+    },
+    "explorar2": {
+      "species": [
+        { "name": "herbivoro", "explore": { "seasons": [ "verano" ], "perDay": 2, "distanceTiles": 10 } },
+        { "name": "carnivoro", "explore": { "seasons": [ "verano" ], "perDay": 2, "distanceTiles": 10 } }
+      ]
+    },
+    "explorar4": {
+      "species": [
+        { "name": "herbivoro", "explore": { "seasons": [ "verano" ], "perDay": 4, "distanceTiles": 10 } },
+        { "name": "carnivoro", "explore": { "seasons": [ "verano" ], "perDay": 4, "distanceTiles": 10 } }
+      ]
+    },
+    "explorar8": {
+      "species": [
+        { "name": "herbivoro", "explore": { "seasons": [ "verano" ], "perDay": 8, "distanceTiles": 10 } },
+        { "name": "carnivoro", "explore": { "seasons": [ "verano" ], "perDay": 8, "distanceTiles": 10 } }
+      ]
+    },
+    "lejos": {
+      "species": [
+        { "name": "herbivoro", "explore": { "distanceTiles": 20 } },
+        { "name": "carnivoro", "explore": { "distanceTiles": 20 } }
+      ]
+    },
+    "solo_conejos": {
+      "species": [ { "name": "carnivoro", "explore": null } ]
+    },
+    "solo_zorros": {
+      "species": [ { "name": "herbivoro", "explore": null } ]
+    }
+  }
+}

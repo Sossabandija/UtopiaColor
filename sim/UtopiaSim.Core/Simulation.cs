@@ -2136,9 +2136,10 @@ public sealed class Simulation
         int skip = (IsDigesting(c) || IsHuntCooldown(c) ? 1 << Need.Food : 0) |
                    (c.TooCrowdedToBreed || !FedEnoughToBreed(c) || Tick < c.BreedReadyTick || (pen != null && !CanBreedInPen(c)) ? 1 << Need.Mate : 0);
         int next = ArgMin(c.Needs, skip);
-        bool idle = next == Need.Rest && c.Def.Config.IdleWander is { } iw && c.Needs[Need.Rest] >= iw.MinRest && InSeason(iw.Seasons) &&
+        bool explores = c.Def.Config.Explore is { } ex && Explores(c, ex, next);
+        bool idle = !explores && next == Need.Rest && c.Def.Config.IdleWander is { } iw && c.Needs[Need.Rest] >= iw.MinRest && InSeason(iw.Seasons) &&
                     !(pen != null && InPen(c));
-        bool sleeps = sleepPlaces[c.Species] != 0 && next == Need.Rest && !idle && !(pen != null && InPen(c));
+        bool sleeps = sleepPlaces[c.Species] != 0 && next == Need.Rest && !idle && !explores && !(pen != null && InPen(c));
         if (c.SleepPlace != SleepPlace.None && !sleeps) StopSleeping(c, keepBurrow: next == Need.Safety);
         if (next != Need.Safety)
         {
@@ -2158,6 +2159,10 @@ public sealed class Simulation
         {
             Sleep(c, c.Def.Config.Sleep!);
         }
+        else if (explores)
+        {
+            Pathfind(c, next); // hacia el punto de su excursión
+        }
         else if (idle)
         {
             IdleWander(c);
@@ -2170,6 +2175,38 @@ public sealed class Simulation
         c.TopNeed = next;
         ApplyIntent(c);
         if (c.Def.Config.Burrows is { Dig: not null } dig) Dig(c, dig);
+    }
+
+    /// <summary>
+    /// species.explore: ¿sigue (o empieza) una excursión? La deja al llegar, con peligro, hambre, sed, al atardecer o fuera de
+    /// estación (y entonces decide de nuevo qué hacer); la empieza en su turno de re-buscar con probabilidad perDay por día.
+    /// </summary>
+    bool Explores(Creature c, ExploreConfig ex, int next)
+    {
+        bool can = next != Need.Safety && c.Needs[Need.Food] >= ex.MinFood && c.Needs[Need.Water] >= ex.MinFood &&
+                   c.Needs[Need.Rest] >= ex.MinRest && InSeason(ex.Seasons) && !c.Domesticated && !(pen != null && InPen(c));
+        if (c.TargetKind == TargetKind.Explore)
+        {
+            if (can && Map.LoopDistance(c.X, c.Y, c.TargetPoint.X, c.TargetPoint.Y) > Map.TileSize) return true;
+            SetTarget(c, null);
+            c.TopNeed = -1; // terminó: decide de nuevo qué hacer
+            return false;
+        }
+        if (!can || !IsBucketTick(c) ||
+            rng.NextDouble() >= ex.PerDay * Config.Movement.TickBucketCount / Config.World.TicksPerDay) return false;
+        double d = ex.DistanceTiles * Map.TileSize;
+        for (int i = 0; i < 8; i++)
+        {
+            double a = rng.Angle();
+            double x = Map.Wrap(c.X + d * Math.Cos(a)), y = Map.Wrap(c.Y + d * Math.Sin(a));
+            if (UnderWater(x, y)) continue; // al agua no: prueba otra dirección
+            if (c.SleepPlace != SleepPlace.None) StopSleeping(c, keepBurrow: false);
+            c.TargetKind = TargetKind.Explore;
+            c.TargetCreature = null;
+            c.TargetPoint = new Vec2(x, y);
+            return true;
+        }
+        return false;
     }
 
     /// <summary>¿Es una de estas estaciones (por nombre)? Vacío = todo el año.</summary>
@@ -2565,7 +2602,7 @@ public sealed class Simulation
         }
 
         Intent it = Intent.None;
-        if (need <= Need.Mate || need == Need.Care || c.TargetKind is TargetKind.Refuge or TargetKind.Cave or TargetKind.Sleep)
+        if (need <= Need.Mate || need == Need.Care || c.TargetKind is TargetKind.Refuge or TargetKind.Cave or TargetKind.Sleep or TargetKind.Explore)
         {
             GetTargetPosition(c, m.LookAheadTicks, out double tx, out double ty);
             double sx = c.X + m.LookAheadTicks * c.Vx, sy = c.Y + m.LookAheadTicks * c.Vy;

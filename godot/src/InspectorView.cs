@@ -230,7 +230,10 @@ public partial class InspectorView : Control
         if (c.Hibernating) return "hiberna en su cueva";
         if (c.TargetKind == TargetKind.Cave) return "va a hibernar a su cueva";
         if (c.TargetKind == TargetKind.Explore)
-            return $"va de excursión (le faltan {sim.Map.LoopDistance(c.X, c.Y, c.TargetPoint.X, c.TargetPoint.Y) / sim.Map.TileSize:0.0} casillas)";
+        {
+            string where = c.Def.Config.Explore is { TowardEmpty: true } ? "se va a donde hay menos de los suyos" : "va de excursión";
+            return $"{where} (le faltan {sim.Map.LoopDistance(c.X, c.Y, c.TargetPoint.X, c.TargetPoint.Y) / sim.Map.TileSize:0.0} casillas)";
+        }
         if (c.SleepPlace != SleepPlace.None)
         {
             string place = c.SleepPlace switch

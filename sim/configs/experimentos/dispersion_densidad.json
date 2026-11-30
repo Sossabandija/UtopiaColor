@@ -42,7 +42,9 @@
 // - Solo los conejos (5/16) parece peor; solo los carnívoros (10/16), igual. Con 16 semillas, es poco para concluir.
 // - Costo: no se nota (semilla 1, 20 días, un hilo: 15,3-15,4 s contra 15,6-16,4 s de ecosistema9; las repeticiones
 //   varían más que eso). Contar a los de su especie en su turno de re-buscar es barato.
-// No adoptado (es un cambio de comportamiento para el juego: lo decide el usuario).
+// Semillas nuevas (33-64, 2026-11-30): ecosistema9 20/32, dispersion+verano+fuerte 21/32, placebo 17/32. En las semillas
+// 1-32 ecosistema9 tuvo suerte (se eligió por su resultado ahí).
+// Adoptado dispersion+verano+fuerte como ecosistema10.json (2026-11-30), para el juego.
 {
   "base": "../ecosistema9.json",
   "days": 100,

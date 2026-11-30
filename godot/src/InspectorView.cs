@@ -24,7 +24,7 @@ public partial class InspectorView : Control
             bool seedsWorld = s.Species.Any(sp => sp.IsPlant && sp.Plant.Dispersal != null);
             int lines = c.IsPlant
                 ? 3 + ShownGenes(s, c).Count() + (s.Config.World.Fertility != null ? 1 : 0) + (c.Def.Plant.Dispersal != null ? 1 : 0) + (c.Def.Plant.Dispersal?.SpecializeAt != null ? 1 : 0) + (HasToughSeeds(c) ? 1 : 0)
-                  + (SpecializationMatters(c) ? 1 : 0)
+                  + (SpecializationMatters(c) ? 1 : 0) + (c.Def.Plant.Harvest != null ? 1 : 0)
                 : 6 + ShownGenes(s, c).Count() + (c.Def.StageGeneIndex >= 0 ? 1 : 0) + (seedsWorld || c.Def.DietGeneIndex >= 0 ? 1 : 0);
             // Diploide: el alelo oculto de un gen de 3 o más esquinas va en su propia línea.
             if (c.Alleles != null) lines += ShownGenes(s, c).Count(g => g.Space is PolygonSpace { Sides: >= 3 });
@@ -69,11 +69,6 @@ public partial class InspectorView : Control
             double shift = sim.Genes[eg].Space.Distance(inherited, c.Genes[eg]);
             Line($"Epigenética: nació con su {sim.Genes[eg].Name} corrido {shift:0.000} hacia lo que comió su madre (no lo hereda)", Palette.TextDim);
         }
-        // Epigenética de la dieta (dietEpigenetics): corrida hacia los frutos o las plantas enteras, por lo último que comieron.
-        if (c.DietImprint != 0)
-            Line($"Epigenética: nació con la dieta corrida {Math.Abs(c.DietImprint):0.00} hacia " +
-                 $"{(c.DietImprint > 0 ? "los frutos" : "las plantas enteras")}, por lo último que " +
-                 $"{(c.ParentB != null ? "comieron sus padres" : "comió su madre")} (no lo hereda)", Palette.TextDim);
         // Veda (oldPrey de quien la caza): joven, solo se la caza con la ventana normal; vieja, también con la ancha.
         var veda = sim.Species.FirstOrDefault(sp => sp.Config.OldPrey != null && sim.PreySpeciesOf(sp.Index).Contains(c.Species));
         if (!c.Dead && veda?.Config.OldPrey is { } old)
@@ -118,6 +113,7 @@ public partial class InspectorView : Control
                     Line($"Especialización {spec:0.00}: {string.Join(" · ", parts)}");
                 }
             }
+            if (c.Def.Plant.Harvest is { } harvest) Line(HarvestText(c, harvest));
         }
         else
         {
@@ -207,6 +203,27 @@ public partial class InspectorView : Control
         g.Index == c.Def.DietGeneIndex || g.Index == c.Def.DispersalGeneIndex);
 
     /// <summary>¿Cambia la especialización qué tan fácil es comérsela (specializedDefense o rango de color)?</summary>
+    /// <summary>Su cosecha (plant.harvest): qué da y cuánto le falta.</summary>
+    string HarvestText(Creature c, HarvestConfig harvest)
+    {
+        var kind = sim!.HarvestKindOf(c);
+        string what = kind switch
+        {
+            HarvestKind.Strawberries => "frutillas",
+            HarvestKind.Wheat => "trigo",
+            HarvestKind.Vegetable => "hortaliza",
+            _ => "",
+        };
+        if (kind == HarvestKind.None) return "Diente de león: no da cosecha";
+        if (c.FirstSeedTick == long.MinValue) return $"Cosecha ({what}): cuando sea adulta (al soltar su primera semilla)";
+        if (!sim.IsHarvestable(c))
+        {
+            double left = harvest.AfterAdultDays - (sim.Tick - c.FirstSeedTick) / sim.Config.World.TicksPerDay;
+            return $"Cosecha ({what}): empieza en {left:0.0} días";
+        }
+        return sim.IsRipe(c) ? $"Cosecha ({what}): madura" : $"Cosecha ({what}): madura en {sim.DaysToRipe(c):0.0} días ({100 * sim.Ripeness(c):0}%)";
+    }
+
     static bool SpecializationMatters(Creature c) => c.Def.Plant.Dispersal is { } d &&
         (d.SpecializedDefense > 0 || d.SpecializedColorNarrowing > 0 || d.SpecializedFruitColorNarrowing > 0);
 

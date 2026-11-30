@@ -17,6 +17,15 @@ static class Meshes3D
     internal static readonly BoxMesh Box = new() { Size = Vector3.One };
     internal static readonly CylinderMesh Cylinder = new() { TopRadius = 0.5f, BottomRadius = 0.5f, Height = 1, RadialSegments = 10, Rings = 1 };
     internal static readonly CylinderMesh Cone = new() { TopRadius = 0, BottomRadius = 0.5f, Height = 1, RadialSegments = 10, Rings = 1 };
+    /// <summary>Un cilindro más angosto arriba (tallos).</summary>
+    static readonly CylinderMesh Taper = new() { TopRadius = 0.3f, BottomRadius = 0.5f, Height = 1, RadialSegments = 8, Rings = 1 };
+    static readonly SphereMesh SmallSphere = new() { Radius = 0.5f, Height = 1, RadialSegments = 8, Rings = 4 };
+
+    // Verdes de las plantas (las partes que no llevan el color del gen).
+    static readonly Color StemGreen = new(0.30f, 0.52f, 0.22f);
+    static readonly Color LeafGreen = new(0.36f, 0.62f, 0.26f);
+    static readonly Color LeafDark = new(0.25f, 0.49f, 0.19f);
+    static readonly Color LeafLight = new(0.45f, 0.70f, 0.30f);
 
     /// <summary>
     /// Material para estas mallas: el color por vértice (multiplicado por el de la instancia) es el color del objeto.
@@ -122,27 +131,184 @@ static class Meshes3D
         return b.Build();
     }
 
-    /// <summary>Tallo de una planta, con dos hojas (mide 1 de alto; la flor va arriba).</summary>
-    public static ArrayMesh Stem()
+    /// <summary>
+    /// Una hoja: un elipsoide plano de <paramref name="length"/> × <paramref name="width"/> que sale del eje vertical a la altura
+    /// <paramref name="y"/>, hacia el ángulo <paramref name="yaw"/> (0 = +X, π/2 = +Z) y levantada <paramref name="lift"/> radianes.
+    /// </summary>
+    static Transform3D Leaf(float yaw, float lift, float length, float width, float y, float thickness = 0.04f)
     {
-        var green = new Color(0.30f, 0.52f, 0.22f);
-        var leaf = new Color(0.36f, 0.62f, 0.26f);
-        return new Builder()
-            .Add(Cylinder, T(new(0, 0.5f, 0), new(0.07f, 1, 0.07f)), green)
-            .Add(Sphere, T(new(0.14f, 0.38f, 0), new(0.32f, 0.05f, 0.14f), new Basis(Vector3.Back, 0.35f)), leaf)
-            .Add(Sphere, T(new(-0.14f, 0.56f, 0), new(0.32f, 0.05f, 0.14f), new Basis(Vector3.Back, -0.35f)), leaf)
-            .Build();
+        var rot = new Basis(Vector3.Up, -yaw) * new Basis(Vector3.Back, lift);
+        return T(new Vector3(0, y, 0) + rot * new Vector3(length / 2, 0, 0), new(length, thickness, width), rot);
     }
 
-    /// <summary>Flor: un centro y seis pétalos, del color del gen de la planta (mide 1 de ancho).</summary>
+    /// <summary>Tallo de una planta, más delgado arriba, con tres hojas alternadas (mide 1 de alto; la flor va arriba).</summary>
+    public static ArrayMesh Stem() => new Builder()
+        .Add(Taper, T(new(0, 0.5f, 0), new(0.075f, 1, 0.075f)), StemGreen)
+        .Add(Sphere, Leaf(0.0f, 0.45f, 0.38f, 0.15f, 0.26f), LeafGreen)
+        .Add(Sphere, Leaf(2.4f, 0.40f, 0.34f, 0.14f, 0.45f), LeafDark)
+        .Add(Sphere, Leaf(4.5f, 0.55f, 0.26f, 0.11f, 0.62f), LeafLight)
+        .Build();
+
+    /// <summary>
+    /// Flor: ocho pétalos un poco levantados y un centro, del color del gen de la planta (el centro más oscuro), sobre un
+    /// cáliz (mide 1 de ancho).
+    /// </summary>
     public static ArrayMesh Flower()
     {
-        var b = new Builder().Add(Sphere, T(new(0, 0, 0), new(0.42f, 0.32f, 0.42f)), new Color(0.72f, 0.72f, 0.72f));
-        for (int i = 0; i < 6; i++)
+        var b = new Builder();
+        for (int i = 0; i < 8; i++)
         {
-            float a = i * Mathf.Tau / 6;
-            var rot = new Basis(Vector3.Up, -a) * new Basis(Vector3.Back, 0.28f);
-            b.Add(Sphere, T(new(0.30f * Mathf.Cos(a), 0.02f, 0.30f * Mathf.Sin(a)), new(0.50f, 0.10f, 0.28f), rot), White);
+            float a = i * Mathf.Tau / 8;
+            float lift = i % 2 == 0 ? 0.30f : 0.42f; // dos vueltas de pétalos
+            var rot = new Basis(Vector3.Up, -a) * new Basis(Vector3.Back, lift);
+            b.Add(Sphere, T(new(0.25f * Mathf.Cos(a), 0.03f + 0.02f * (i % 2), 0.25f * Mathf.Sin(a)), new(0.46f, 0.07f, 0.24f), rot), White);
+        }
+        b.Add(Sphere, T(new(0, 0.07f, 0), new(0.30f, 0.20f, 0.30f)), new Color(0.50f, 0.50f, 0.50f));
+        for (int i = 0; i < 5; i++) // estambres
+        {
+            float a = i * Mathf.Tau / 5 + 0.3f;
+            b.Add(SmallSphere, T(new(0.07f * Mathf.Cos(a), 0.15f, 0.07f * Mathf.Sin(a)), new(0.05f, 0.05f, 0.05f)), new Color(0.85f, 0.85f, 0.85f));
+        }
+        return b.Build();
+    }
+
+    // ------------------------------------------------------------------ plantas según cómo dispersan y su cosecha
+
+    /// <summary>
+    /// Mata de frutilla: cinco hojas de tres hojuelas en tallitos que salen del centro (mide ~1 de ancho y ~0,5 de alto). La
+    /// flor y las frutillas van aparte (llevan color).
+    /// </summary>
+    public static ArrayMesh StrawberryLeaves()
+    {
+        var b = new Builder();
+        for (int i = 0; i < 5; i++)
+        {
+            float a = i * Mathf.Tau / 5 + 0.3f;
+            var dir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+            var tip = dir * 0.26f + new Vector3(0, 0.32f + 0.05f * (i % 2), 0);
+            b.Add(Box, Segment(Vector3.Zero, tip, 0.025f, 0.025f), StemGreen);
+            for (int k = -1; k <= 1; k++)
+            {
+                float la = a + k * 0.85f;
+                var rot = new Basis(Vector3.Up, -la) * new Basis(Vector3.Back, 0.2f);
+                var at = tip + new Vector3(Mathf.Cos(la), 0, Mathf.Sin(la)) * 0.11f;
+                b.Add(Sphere, T(at, new(0.22f, 0.035f, 0.16f), rot), k == 0 ? LeafDark : LeafGreen);
+            }
+        }
+        return b.Build();
+    }
+
+    /// <summary>Frutilla: un corazón con la punta hacia abajo y semillitas (mide 1 de alto, centrada en el origen; del color de la instancia).</summary>
+    public static ArrayMesh Strawberry()
+    {
+        var down = new Basis(Vector3.Right, Mathf.Pi);
+        var b = new Builder()
+            .Add(Sphere, T(new(0, 0.18f, 0), new(0.80f, 0.64f, 0.80f)), White)
+            .Add(Cone, T(new(0, -0.18f, 0), new(0.78f, 0.62f, 0.78f), down), White);
+        for (int i = 0; i < 8; i++) // semillitas
+        {
+            float a = i * Mathf.Tau / 8 + (i % 2) * 0.4f, y = i % 2 == 0 ? 0.12f : -0.08f, r = i % 2 == 0 ? 0.38f : 0.30f;
+            b.Add(SmallSphere, T(new(r * Mathf.Cos(a), y, r * Mathf.Sin(a)), new(0.07f, 0.07f, 0.07f)), new Color(0.95f, 0.95f, 0.55f));
+        }
+        return b.Build();
+    }
+
+    /// <summary>Mata de pasto: hojas delgadas que se abren desde el centro (mide ~1 de alto y ~0,6 de ancho).</summary>
+    public static ArrayMesh GrassTuft()
+    {
+        var b = new Builder();
+        for (int i = 0; i < 9; i++)
+        {
+            float a = i * 2.39996f, tilt = 0.22f + 0.12f * (i % 3), h = 0.65f + 0.35f * (i * 37 % 5) / 4f;
+            var rot = new Basis(Vector3.Up, -a) * new Basis(Vector3.Back, -tilt);
+            b.Add(Cone, T(rot * new Vector3(0, h / 2, 0), new(0.07f, h, 0.03f), rot), i % 3 == 0 ? LeafDark : i % 3 == 1 ? LeafGreen : LeafLight);
+        }
+        return b.Build();
+    }
+
+    /// <summary>
+    /// Espiga: un tallo y, arriba, granos en dos hileras con barbas (mide 1 de alto; del color de la instancia: el del gen o,
+    /// al madurar, el del trigo). El tallo es un poco más oscuro.
+    /// </summary>
+    public static ArrayMesh Spike()
+    {
+        var stalk = new Color(0.62f, 0.62f, 0.62f);
+        var b = new Builder().Add(Cylinder, T(new(0, 0.34f, 0), new(0.022f, 0.68f, 0.022f)), stalk);
+        // Granos en cuatro hileras (de a dos, alternadas), más chicos hacia la punta, y una barba larga en cada uno.
+        for (int i = 0; i < 10; i++)
+        {
+            float y = 0.66f + i * 0.030f, shrink = 1 - 0.045f * i;
+            for (int k = 0; k < 2; k++)
+            {
+                float a = (i % 2) * 0.8f + k * Mathf.Pi, cos = Mathf.Cos(a), sin = Mathf.Sin(a);
+                var rot = new Basis(Vector3.Up, -a) * new Basis(Vector3.Back, -0.35f);
+                b.Add(SmallSphere, T(new(0.022f * cos, y, 0.022f * sin), new(0.045f * shrink, 0.072f * shrink, 0.04f * shrink), rot), White);
+                if (i % 2 == 0)
+                    b.Add(Cone, T(new(0.035f * cos, y + 0.08f, 0.035f * sin), new(0.008f, 0.15f, 0.008f), rot), new Color(0.9f, 0.9f, 0.9f));
+            }
+        }
+        b.Add(Cone, T(new(0, 0.99f, 0), new(0.03f, 0.07f, 0.03f)), White);
+        return b.Build();
+    }
+
+    /// <summary>
+    /// Diente de león sin la bola: una roseta de hojas dentadas a ras del suelo (~1 de ancho) y el tallo hueco que sube hasta
+    /// 1 de alto (la bola de semillas va aparte, arriba).
+    /// </summary>
+    public static ArrayMesh DandelionLeaves()
+    {
+        var b = new Builder().Add(Cylinder, T(new(0, 0.5f, 0), new(0.035f, 1, 0.035f)), StemGreen);
+        for (int i = 0; i < 7; i++)
+        {
+            float a = i * Mathf.Tau / 7 + 0.2f;
+            // Tres lóbulos a lo largo de la hoja, alternados hacia los lados: el borde dentado.
+            for (int k = 0; k < 3; k++)
+            {
+                float r = 0.10f + 0.13f * k, offset = (k % 2 == 0 ? 0.12f : -0.12f) * (1 - 0.3f * k);
+                var rot = new Basis(Vector3.Up, -(a + offset)) * new Basis(Vector3.Back, 0.12f);
+                var at = new Vector3(r * Mathf.Cos(a + offset * 0.6f), 0.02f + 0.02f * k, r * Mathf.Sin(a + offset * 0.6f));
+                b.Add(Sphere, T(at, new(0.20f - 0.03f * k, 0.03f, 0.10f - 0.015f * k), rot), k == 1 ? LeafDark : LeafGreen);
+            }
+        }
+        return b.Build();
+    }
+
+    /// <summary>
+    /// La bola de semillas del diente de león: un centro y varillas finas hacia todos lados, cada una con su plumita (mide 1
+    /// de ancho, centrada en el origen).
+    /// </summary>
+    public static ArrayMesh Puff()
+    {
+        var b = new Builder()
+            .Add(Sphere, T(Vector3.Zero, new(0.40f, 0.40f, 0.40f)), new Color(0.80f, 0.80f, 0.80f))
+            .Add(SmallSphere, T(Vector3.Zero, new(0.18f, 0.18f, 0.18f)), new Color(0.50f, 0.50f, 0.50f));
+        // Varillas en una espiral de Fibonacci sobre la esfera (la de abajo queda tapada por el tallo).
+        const int n = 48;
+        for (int i = 0; i < n; i++)
+        {
+            float y = 1 - 2 * (i + 0.5f) / n, r = Mathf.Sqrt(1 - y * y), a = i * 2.39996f;
+            var dir = new Vector3(r * Mathf.Cos(a), y, r * Mathf.Sin(a));
+            b.Add(Box, Segment(dir * 0.18f, dir * 0.44f, 0.012f, 0.012f), new Color(0.95f, 0.95f, 0.95f));
+            b.Add(SmallSphere, T(dir * 0.46f, new(0.075f, 0.075f, 0.075f)), White);
+        }
+        return b.Build();
+    }
+
+    /// <summary>
+    /// Hortaliza: dos hojas anchas y onduladas (como de lechuga o acelga) que salen del suelo hacia lados opuestos, con su
+    /// nervio (mide ~1 de ancho; del color de la instancia, un verde que crece y se aviva al madurar).
+    /// </summary>
+    public static ArrayMesh VegetableLeaves()
+    {
+        var b = new Builder();
+        foreach (float yaw in new[] { 0f, Mathf.Pi })
+        {
+            b.Add(Sphere, Leaf(yaw, 0.38f, 0.50f, 0.40f, 0.02f, 0.07f), new Color(0.82f, 0.82f, 0.82f));
+            // El borde ondulado: lóbulos más claros a los lados y en la punta.
+            foreach (float side in new[] { -0.32f, 0.32f })
+                b.Add(Sphere, Leaf(yaw + side, 0.44f, 0.42f, 0.22f, 0.04f, 0.06f), new Color(0.92f, 0.92f, 0.92f));
+            b.Add(Sphere, Leaf(yaw, 0.50f, 0.56f, 0.18f, 0.05f, 0.05f), White);
+            b.Add(Box, Leaf(yaw, 0.42f, 0.44f, 0.035f, 0.05f, 0.03f), new Color(1f, 1f, 0.85f)); // nervio, más claro
         }
         return b.Build();
     }

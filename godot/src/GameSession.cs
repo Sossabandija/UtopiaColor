@@ -16,8 +16,14 @@ namespace UtopiaViewer;
 /// quedan domesticados (ya no le temen) y comen del comedero (F lo llena hasta arriba). Adentro solo crían las parejas que
 /// elige el jugador (R junto a uno y R junto al otro); las crías que nacen ahí también son del jugador, y nacen sin pareja.
 ///
-/// Teclas de acción: E: atrapar el conejo más cercano · Q: soltar el último · C: construir el corral · F: llenar el comedero ·
-/// R: elegir una pareja en el corral · P: pausa (se puede caminar y elegir).
+/// Granja (plant.harvest, en juego.json): un día después de soltar su primera semilla, una planta es cosechable y su cosecha
+/// madura en unos días: frutillas (las de fruto, vuelven a madurar), trigo (las de abrojo) u hortalizas (las sin
+/// especializar); los dientes de león (las de viento) no se cosechan. Lo cosechado se guarda (<see cref="Harvested"/>).
+/// Cualquier planta se puede sacar (T) para plantarla en otro lado (V).
+///
+/// Teclas de acción: E: atrapar el conejo más cercano · Q: soltar el último · X: cosechar la planta más cercana · T: sacar
+/// la planta más cercana · V: plantar la última que sacó · C: construir el corral · F: llenar el comedero · R: elegir una
+/// pareja en el corral · P: pausa (se puede caminar y elegir).
 ///
 /// Desde el inicio anota lo que muestran los gráficos del visor (<see cref="History"/> y <see cref="Metrics"/>), para el menú
 /// de desarrollador: medir cuesta ~2 ms cada 450 ticks (15 s de juego).
@@ -31,11 +37,15 @@ public sealed class GameSession
     /// <summary>A qué distancia (px) alcanza a un conejo para atraparlo o elegirlo.</summary>
     public const float CatchReachPx = 80;
     public const int BagSize = 5;
+    /// <summary>Cuántas plantas sacadas puede llevar.</summary>
+    public const int PlantBagSize = 10;
     const string RabbitSpeciesName = "herbivoro";
     const double MessageSeconds = 2.5;
     const double ReleaseAheadPx = 45;
 
     readonly List<Creature> bag = [];
+    readonly List<Creature> plantBag = [];
+    readonly int[] harvested = new int[Enum.GetValues<HarvestKind>().Length];
     double pendingTicks;
     string message = "";
     double messageLeft;
@@ -43,6 +53,7 @@ public sealed class GameSession
     public GameSession(GameOptions options)
     {
         string path = File.Exists(options.ConfigName) ? options.ConfigName : Path.Combine(Main.FindConfigDir(), options.ConfigName);
+        CrashTrail.Note($"juego: {options.ConfigName}, semilla {options.Seed}, avanza {options.AdvanceDays} días");
         Sim = new Simulation(SimConfig.Load(path), options.Seed);
         ColorGene = Palette.ColorGene(Sim);
         RabbitSpecies = (Sim.FindSpecies(RabbitSpeciesName) ?? Sim.Species.First(sp => !sp.IsPlant)).Index;
@@ -54,6 +65,7 @@ public sealed class GameSession
         (X, Y) = options.StartTile is { } t ? ((t.X + 0.5) * Sim.Map.TileSize, (t.Y + 0.5) * Sim.Map.TileSize) : StartPosition();
         if (options.AutoPen) AutoBuildPen();
         for (int i = 0; i < options.AutoCatch; i++) AutoCatch();
+        if (options.AutoFarm > 0) AutoFarm(options.AutoFarm);
         if (options.AutoPen && Sim.Pen is { } pen) AutoReleaseInPen(pen);
         if (options.AutoPair) AutoPair();
         if (options.Move is { } move)
@@ -75,6 +87,12 @@ public sealed class GameSession
     public IReadOnlyList<Creature> Bag => bag;
     /// <summary>El conejo más cercano a su alcance (aunque esté en su madriguera), o null.</summary>
     public Creature? Target { get; private set; }
+    /// <summary>La planta (plantada) más cercana a su alcance, o null: la que cosecha (X) o saca (T).</summary>
+    public Creature? PlantTarget { get; private set; }
+    /// <summary>Las plantas que sacó, la última es la que planta primero.</summary>
+    public IReadOnlyList<Creature> PlantBag => plantBag;
+    /// <summary>Cuánto ha cosechado de cada cosa.</summary>
+    public int Harvested(HarvestKind kind) => harvested[(int)kind];
     /// <summary>El primero de la pareja que está eligiendo (R), o null.</summary>
     public Creature? Chosen { get; private set; }
     public bool Paused { get; private set; }
@@ -120,13 +138,16 @@ public sealed class GameSession
         if (messageLeft > 0) messageLeft -= delta;
     }
 
-    /// <summary>Las teclas de acción (E, Q, C, F, R, P). Devuelve false si la tecla no es de acción.</summary>
+    /// <summary>Las teclas de acción (E, Q, X, T, V, C, F, R, P). Devuelve false si la tecla no es de acción.</summary>
     public bool HandleKey(Key key)
     {
         switch (key)
         {
             case Key.E: TryCatch(); break;
             case Key.Q: ReleaseLast(); break;
+            case Key.X: TryHarvest(); break;
+            case Key.T: TryUproot(); break;
+            case Key.V: PlantLast(); break;
             case Key.C: BuildPenHere(); break;
             case Key.F: Refill(); break;
             case Key.R: PairUp(); break;
@@ -183,19 +204,26 @@ public sealed class GameSession
 
     // ------------------------------------------------------------------ atrapar y soltar
 
-    /// <summary>El conejo más cercano a menos de CatchReachPx (aunque esté en su madriguera: el anillo dice si se puede).</summary>
+    /// <summary>
+    /// El conejo más cercano a menos de CatchReachPx (aunque esté en su madriguera: el anillo dice si se puede) y la planta
+    /// plantada más cercana a menos de esa distancia.
+    /// </summary>
     void FindTarget()
     {
-        Target = null;
-        double best = CatchReachPx;
+        Target = PlantTarget = null;
+        double best = CatchReachPx, bestPlant = CatchReachPx;
         foreach (var c in Sim.Creatures)
         {
-            if (c.Species != RabbitSpecies || c.Dead) continue;
-            double d = Sim.Map.LoopDistance(X, Y, c.X, c.Y);
-            if (d < best)
+            if (c.Dead) continue;
+            if (c.Species == RabbitSpecies)
             {
-                best = d;
-                Target = c;
+                double d = Sim.Map.LoopDistance(X, Y, c.X, c.Y);
+                if (d < best) (best, Target) = (d, c);
+            }
+            else if (c.IsPlant && c.Landed)
+            {
+                double d = Sim.Map.LoopDistance(X, Y, c.X, c.Y);
+                if (d < bestPlant) (bestPlant, PlantTarget) = (d, c);
             }
         }
     }
@@ -231,6 +259,97 @@ public sealed class GameSession
         Sim.Release(rabbit, rx, ry);
         BagChanged?.Invoke();
         Say(rabbit.Domesticated && Sim.InPen(rabbit.X, rabbit.Y) ? "Lo dejaste en el corral: ahora es tuyo." : "Lo soltaste.");
+    }
+
+    // ------------------------------------------------------------------ granja: cosechar, sacar y plantar
+
+    /// <summary>Cosecha la planta más cercana, si tiene la cosecha madura.</summary>
+    void TryHarvest()
+    {
+        FindTarget();
+        if (PlantTarget is not { } plant) Say("No hay ninguna planta al alcance.");
+        else if (Sim.HarvestKindOf(plant) == HarvestKind.None)
+            Say(plant.Def.Plant.Harvest == null ? "Esta planta no da cosecha." : "Es un diente de león: no se cosecha.");
+        else if (!Sim.IsHarvestable(plant)) Say(plant.FirstSeedTick == long.MinValue
+            ? "Todavía es joven: da cosecha después de florecer."
+            : $"Todavía no da cosecha: le falta {Wait(HarvestableInDays(plant))}.");
+        else if (!Sim.IsRipe(plant)) Say($"{Capitalized(CropName(Sim.HarvestKindOf(plant)))}: maduran en {Wait(Sim.DaysToRipe(plant))}.");
+        else
+        {
+            var kind = Sim.Harvest(plant);
+            harvested[(int)kind]++;
+            PlantTarget = null;
+            Say(kind switch
+            {
+                HarvestKind.Strawberries => "¡Cosechaste frutillas! Vuelven a madurar.",
+                HarvestKind.Wheat => "¡Cosechaste trigo!",
+                _ => "¡Cosechaste una hortaliza!",
+            });
+        }
+    }
+
+    /// <summary>Saca la planta más cercana para plantarla en otro lado.</summary>
+    void TryUproot()
+    {
+        FindTarget();
+        if (PlantTarget is not { } plant) Say("No hay ninguna planta al alcance.");
+        else if (plantBag.Count >= PlantBagSize) Say($"Ya llevas {PlantBagSize} plantas: planta una (V).");
+        else
+        {
+            Sim.Uproot(plant);
+            plantBag.Add(plant);
+            PlantTarget = null;
+            Say($"Sacaste una planta ({plantBag.Count}/{PlantBagSize}). V: plantarla.");
+        }
+    }
+
+    /// <summary>Planta la última que sacó, un poco adelante.</summary>
+    void PlantLast()
+    {
+        if (plantBag.Count == 0)
+        {
+            Say("No llevas plantas (T: sacar una).");
+            return;
+        }
+        double px = X + Math.Cos(Facing) * ReleaseAheadPx, py = Y + Math.Sin(Facing) * ReleaseAheadPx;
+        if (Sim.PlantProblem(px, py) is { } problem)
+        {
+            Say(problem);
+            return;
+        }
+        var plant = plantBag[^1];
+        plantBag.RemoveAt(plantBag.Count - 1);
+        Sim.Replant(plant, px, py);
+        Say(plantBag.Count == 0 ? "La plantaste." : $"La plantaste (llevas {plantBag.Count} más).");
+    }
+
+    /// <summary>Días hasta que <paramref name="plant"/> (adulta) pase a ser cosechable.</summary>
+    double HarvestableInDays(Creature plant) =>
+        plant.Def.Plant.Harvest!.AfterAdultDays - (Sim.Tick - plant.FirstSeedTick) / Sim.Config.World.TicksPerDay;
+
+    /// <summary>Un plazo en días de juego, en días o, si es menos de uno, en horas.</summary>
+    static string Wait(double days) => days >= 1 ? $"{days:0.0} días" : $"{Math.Max(1, Math.Ceiling(days * 24)):0} h";
+
+    static string CropName(HarvestKind kind) => kind switch
+    {
+        HarvestKind.Strawberries => "frutillas",
+        HarvestKind.Wheat => "trigo",
+        HarvestKind.Vegetable => "hortaliza",
+        _ => "",
+    };
+
+    static string Capitalized(string s) => s.Length == 0 ? s : char.ToUpperInvariant(s[0]) + s[1..];
+
+    /// <summary>Qué es la planta al alcance y cómo va su cosecha (para el aviso del centro).</summary>
+    string PlantPrompt(Creature plant)
+    {
+        var kind = Sim.HarvestKindOf(plant);
+        string what = kind == HarvestKind.None
+            ? plant.Def.Plant.Harvest != null ? "Diente de león (no se cosecha)" : "Planta"
+            : !Sim.IsHarvestable(plant) ? $"{Capitalized(CropName(kind))}: aún no da cosecha"
+            : Sim.IsRipe(plant) ? $"X: cosechar {CropName(kind)}"
+            : $"{Capitalized(CropName(kind))}: maduran en {Wait(Sim.DaysToRipe(plant))}";
+        return $"{what}  ·  T: sacar{(plantBag.Count > 0 ? "  ·  V: plantar" : "")}";
     }
 
     // ------------------------------------------------------------------ corral y parejas
@@ -335,10 +454,28 @@ public sealed class GameSession
 
     public string BagText => bag.Count == 0 ? "No llevas conejos" : $"Llevas {bag.Count} de {BagSize} conejos";
 
+    /// <summary>Las plantas que lleva y lo cosechado ("" si nada).</summary>
+    public string FarmText
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (plantBag.Count > 0) parts.Add($"{Plural(plantBag.Count, "planta")} para plantar (V)");
+            var crops = new List<string>();
+            if (Harvested(HarvestKind.Strawberries) is > 0 and var s) crops.Add($"frutillas ×{s}");
+            if (Harvested(HarvestKind.Wheat) is > 0 and var w) crops.Add($"trigo ×{w}");
+            if (Harvested(HarvestKind.Vegetable) is > 0 and var v) crops.Add($"hortalizas ×{v}");
+            if (crops.Count > 0) parts.Add("Cosecha: " + string.Join(", ", crops));
+            return string.Join("  ·  ", parts);
+        }
+    }
+
     /// <summary>El aviso del centro: el último mensaje mientras dura o, si no, qué se puede hacer con el conejo al alcance.</summary>
     public string Prompt =>
         messageLeft > 0 ? message
-        : Target == null ? (Chosen != null ? "Elegiste uno: acércate a su pareja y presiona R" : "")
+        : Target == null ? (Chosen != null ? "Elegiste uno: acércate a su pareja y presiona R"
+                            : PlantTarget != null ? PlantPrompt(PlantTarget)
+                            : plantBag.Count > 0 ? "V: plantar" : "")
         : !Sim.CanCapture(Target) ? "Está dentro de su madriguera"
         : !Sim.InPen(Target.X, Target.Y) ? "E: atrapar"
         : Chosen == null ? "E: atrapar  ·  R: elegir para una pareja"
@@ -347,11 +484,16 @@ public sealed class GameSession
 
     static string Plural(int n, string word) => n == 1 ? $"1 {word}" : $"{n} {word}s";
 
-    /// <summary>Para las capturas: cuántos conejos ven al jugador y cómo está el corral.</summary>
+    /// <summary>Para las capturas: cuántos conejos ven al jugador, cuántos están metidos en un arbusto y cómo está el corral.</summary>
     public void PrintStats()
     {
         int scared = Sim.Creatures.Count(c => c.ThreatIsPlayer), hidden = Sim.Creatures.Count(c => c.ThreatIsPlayer && Sim.InBurrow(c));
         GD.Print($"Conejos que ven al jugador: {scared} (en su madriguera: {hidden})");
+        GD.Print($"En un arbusto (no se dibujan): {Sim.Creatures.Count(c => c.Bush != null && Sim.InBush(c))}");
+        var plants = Sim.Creatures.Where(c => c.IsPlant && c.Landed).ToList();
+        GD.Print($"Plantas: {plants.Count}, cosechables {plants.Count(Sim.IsHarvestable)}, maduras {plants.Count(Sim.IsRipe)} · " +
+                 $"llevas {plantBag.Count} · cosechaste {Harvested(HarvestKind.Strawberries)} frutillas, " +
+                 $"{Harvested(HarvestKind.Wheat)} trigo, {Harvested(HarvestKind.Vegetable)} hortalizas");
         if (Sim.Pen is { } pen)
             GD.Print($"Corral: {Sim.PenPopulation()} animales, {Sim.Creatures.Count(c => c.Domesticated)} domesticados, " +
                      $"{PairCount()} parejas, comedero {pen.Feed}/{pen.Config.MaxFeed}");
@@ -386,6 +528,32 @@ public sealed class GameSession
         bag.Add(rabbit);
     }
 
+    /// <summary>
+    /// Lleva al jugador junto a las <paramref name="n"/> plantas maduras más cercanas y las cosecha; después saca la planta más
+    /// cercana y la planta adelante (o donde quepa).
+    /// </summary>
+    void AutoFarm(int n)
+    {
+        for (int i = 0; i < n; i++)
+        {
+            var ripe = Sim.Creatures.Where(c => c.IsPlant && Sim.IsRipe(c)).MinBy(c => Sim.Map.LoopDistance(X, Y, c.X, c.Y));
+            if (ripe == null) break;
+            (X, Y) = (ripe.X, ripe.Y - 0.3 * Sim.Map.TileSize);
+            harvested[(int)Sim.Harvest(ripe)]++;
+        }
+        var plant = Sim.Creatures.Where(c => Sim.CanUproot(c)).MinBy(c => Sim.Map.LoopDistance(X, Y, c.X, c.Y));
+        if (plant == null) return;
+        Sim.Uproot(plant);
+        plantBag.Add(plant);
+        for (int k = 0; k < 16 && plantBag.Count > 0; k++)
+        {
+            double a = k * Math.PI / 8, px = X + Math.Cos(a) * ReleaseAheadPx, py = Y + Math.Sin(a) * ReleaseAheadPx;
+            if (Sim.PlantProblem(px, py) != null) continue;
+            Sim.Replant(plant, px, py);
+            plantBag.Clear();
+        }
+    }
+
     /// <summary>Vuelve al corral y suelta ahí todos los que lleva.</summary>
     void AutoReleaseInPen(Pen pen)
     {
@@ -412,7 +580,8 @@ public sealed class GameSession
 /// Opciones de línea de comandos del juego (después de "--"), para pruebas y capturas; las mismas en 2D y en 3D:
 ///   --config &lt;archivo.json&gt; (por defecto juego.json)   --seed &lt;n&gt; (1)   --advance-days &lt;d&gt; (2,3: el día 3 a las 7 de
 ///   la mañana)   --at &lt;x&gt;,&lt;y&gt; (casilla donde parte; si no, en tierra cerca del centro)   --auto-catch &lt;n&gt; (lleva al jugador
-///   junto a los n conejos más cercanos y los atrapa)   --auto-pen (construye el corral donde parte y suelta ahí los que
+///   junto a los n conejos más cercanos y los atrapa)   --auto-farm &lt;n&gt; (cosecha las n plantas maduras más cercanas y
+///   trasplanta una)   --auto-pen (construye el corral donde parte y suelta ahí los que
 ///   atrapó)   --auto-pair (con --auto-pen: empareja a dos y elige a un tercero)   --screenshot &lt;ruta.png&gt; (guarda una
 ///   captura a los ~2,5 s, escribe cómo está el juego y cierra)   --map (abre el mapa grande)   --menu (abre el menú)
 ///   --dev-map (opción de desarrollador: ver todo el mapa)   --dev-charts (opción de desarrollador: gráficos)
@@ -427,6 +596,7 @@ public sealed class GameOptions
     public double AdvanceDays { get; private set; } = 2.3;
     public (int X, int Y)? StartTile { get; private set; }
     public int AutoCatch { get; private set; }
+    public int AutoFarm { get; private set; }
     public bool AutoPen { get; private set; }
     public bool AutoPair { get; private set; }
     public string? ScreenshotPath { get; private set; }
@@ -455,6 +625,7 @@ public sealed class GameOptions
                 case "--advance-days": o.AdvanceDays = double.Parse(value, CultureInfo.InvariantCulture); i++; break;
                 case "--at": o.StartTile = Pair(value); i++; break;
                 case "--auto-catch": o.AutoCatch = int.Parse(value, CultureInfo.InvariantCulture); i++; break;
+                case "--auto-farm": o.AutoFarm = int.Parse(value, CultureInfo.InvariantCulture); i++; break;
                 case "--auto-pen": o.AutoPen = true; break;
                 case "--auto-pair": o.AutoPair = true; break;
                 case "--screenshot": o.ScreenshotPath = value; i++; break;

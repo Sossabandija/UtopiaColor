@@ -96,7 +96,7 @@ public partial class ConfigEditor : PanelContainer
     [
         "InitialFood", "BreedMinFood", "PredationHalfWidth", "OldPrey", "Eats", "Speed", "NeedRates", "Inheritance",
         "PreferredStageGene", "DietGene", "DietExponent", "DigestDays", "MateRangeTiles", "Burrows", "Cover", "Epigenetics", "Territory",
-        "FearsPlayer", "FoodChoice", "DietEpigenetics",
+        "FearsPlayer", "FoodChoice",
     ];
 
     sealed class Section

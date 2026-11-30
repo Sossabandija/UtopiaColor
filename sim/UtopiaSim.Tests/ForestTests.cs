@@ -180,13 +180,21 @@ public class ForestTests
         {
             Assert.NotEqual(SleepPlace.None, c.SleepPlace);
             Assert.True(sim.AtSleepPlace(c), $"{c} duerme en {c.SleepPlace} sin estar ahí");
+            Assert.Equal(c.SleepPlace == SleepPlace.Bush, sim.InBush(c)); // dentro de su arbusto (el juego no lo dibuja)
         }
+        Assert.DoesNotContain(rabbits, c => c.SleepPlace != SleepPlace.Bush && sim.InBush(c));
+        // Fuera de su arbusto (a una casilla) ya no está en él, aunque lo tenga reclamado.
+        var sleeper = rabbits.First(c => c.Asleep && c.SleepPlace == SleepPlace.Bush);
+        double x = sleeper.X;
+        sleeper.X = sim.Map.Wrap(x + sim.Map.TileSize);
+        Assert.False(sim.InBush(sleeper));
+        sleeper.X = x;
         Assert.All(sim.Bushes, b => Assert.InRange(b.Claims, 0, b.Capacity));
         Assert.DoesNotContain(rabbits, c => c.SleepPlace != SleepPlace.None && c.TopNeed != Need.Rest);
 
         // De día nadie duerme ni va a dormir.
         RunUntilDay(sim, 1.5);
-        Assert.DoesNotContain(sim.Creatures, c => c.Asleep || c.SleepPlace != SleepPlace.None);
+        Assert.DoesNotContain(sim.Creatures, c => c.Asleep || c.SleepPlace != SleepPlace.None || sim.InBush(c));
         Assert.All(sim.Bushes, b => Assert.Equal(0, b.Claims));
     }
 

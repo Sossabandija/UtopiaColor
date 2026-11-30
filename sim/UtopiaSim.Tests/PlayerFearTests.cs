@@ -109,6 +109,7 @@ public class PlayerFearTests
     {
         var juego = SimConfig.Load(ConfigPath("juego.json"));
         juego.Species.Single(s => s.Name == "herbivoro").FearsPlayer = false;
+        juego.Species.Single(s => s.Name == "planta").Plant!.Harvest = null; // solo lleva la cuenta (HarvestTests)
         var frutos = UtopiaSim.Headless.Experiment.Load(ConfigPath(Path.Combine("experimentos", "frutos.json")));
         Assert.Equal(frutos.Variants().Single(v => v.Name == "conejos+juego").Config.ToJson(), juego.ToJson());
         // Los conejos de "juego" en frutos.json son los de juego+etapa en diploide_juego.json.

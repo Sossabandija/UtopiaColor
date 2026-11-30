@@ -30,12 +30,21 @@
 // a lo que les da menos de lo que gastan en llegar. Antes iban a lo más cercano: al comienzo, con la dieta apenas sobre 0,
 // la mayoría de lo que comían eran frutos de ~0,02 calorías. Así coexiste 60 de 64 semillas sin jugador, contra 49 de 64
 // (experimentos/frutos.json, variante conejos+juego).
+//
+// Cosecha (desde 2026-11-30, plant.harvest): un día después de soltar su primera semilla, una planta pasa a ser
+// cosechable y su cosecha madura en 2 días. Las de fruto dan frutillas (vuelven a madurar), las de abrojo trigo y las sin
+// especializar hortalizas (cosecharlas se lleva la planta); las de viento (dientes de león) no se cosechan. Solo lleva la
+// cuenta: sin el jugador no cambia nada.
 {
   "extends": "ecosistema10.json",
   "genes": [
     { "name": "manchas", "shape": "polygon", "sides": 2, "boundary": "clamp", "vertexNames": ["liso", "manchado"] }
   ],
   "species": [
+    {
+      "name": "planta",
+      "plant": { "harvest": { "afterAdultDays": 1, "ripenDays": 2 } }
+    },
     {
       "name": "herbivoro",
       "fearsPlayer": true,

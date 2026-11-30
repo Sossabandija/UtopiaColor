@@ -35,6 +35,17 @@ static class Palette
     public static readonly Color Danger = new(1.00f, 0.40f, 0.35f);
     /// <summary>Modos de dispersión: fruto, viento, abrojo (mismo orden que las esquinas del gen).</summary>
     public static readonly Color[] Dispersal = [new(1.00f, 0.42f, 0.25f), new(0.55f, 0.85f, 1.00f), new(0.88f, 0.78f, 0.40f)];
+    /// <summary>La cosecha recién empieza (verde pálido); al madurar toma el color de <see cref="Crop"/>.</summary>
+    public static readonly Color CropUnripe = new(0.80f, 0.88f, 0.60f);
+
+    /// <summary>Color de la cosecha madura: frutillas rojas, trigo dorado, hortaliza verde.</summary>
+    public static Color Crop(HarvestKind kind) => kind switch
+    {
+        HarvestKind.Strawberries => new(0.86f, 0.10f, 0.14f),
+        HarvestKind.Wheat => new(0.93f, 0.74f, 0.30f),
+        HarvestKind.Vegetable => new(0.24f, 0.78f, 0.22f),
+        _ => Colors.White,
+    };
     /// <summary>Madrigueras: el hoyo vacío y el borde de tierra; se llenan con el color de su especie según el cupo usado.</summary>
     public static readonly Color BurrowHole = new(0.10f, 0.07f, 0.05f);
     public static readonly Color BurrowRim = new(0.92f, 0.80f, 0.55f);

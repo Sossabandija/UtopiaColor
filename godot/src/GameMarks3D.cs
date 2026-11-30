@@ -5,7 +5,7 @@ namespace UtopiaViewer;
 
 /// <summary>
 /// Las marcas del juego en 3D, encima del mundo: el anillo del conejo al alcance (blanco si se puede atrapar, gris si está
-/// en su madriguera), el de cada domesticado (dorado o, si tiene pareja, del color de su pareja), una línea entre los dos
+/// en su madriguera), el de la planta al alcance (verde claro; dorado si tiene la cosecha madura), el de cada domesticado (dorado o, si tiene pareja, del color de su pareja), una línea entre los dos
 /// de cada pareja, el elegido para formar una pareja (marcas que giran a su alrededor) y los conejos que lleva el jugador,
 /// asomados en su canasto. Las mismas marcas que PlayerView y PenView dibujan en 2D. Los anillos se inclinan como el terreno
 /// y las líneas lo siguen, para que no queden enterrados en las pendientes.
@@ -13,6 +13,9 @@ namespace UtopiaViewer;
 public partial class GameMarks3D : Node3D
 {
     static readonly Color CannotCatch = new(0.6f, 0.6f, 0.6f);
+    static readonly Color PlantRing = new(0.62f, 0.95f, 0.55f);
+    static readonly Color RipeRing = new(1f, 0.82f, 0.25f);
+    const float PlantTargetRing = 0.5f;
     const float Lift = 0.03f;           // los anillos, apenas sobre el suelo
     const float TargetRing = 0.75f;
     const float TameRing = 0.55f;
@@ -39,6 +42,8 @@ public partial class GameMarks3D : Node3D
         bars.Begin();
         if (session.Target is { } target && world.Locate(target, out var t))
             Ring(t, TargetRing, sim.CanCapture(target) ? Colors.White : CannotCatch);
+        if (session.PlantTarget is { } plant && world.Locate(plant, out var pt))
+            Ring(pt, PlantTargetRing, sim.IsRipe(plant) ? RipeRing : PlantRing);
 
         foreach (var c in sim.Creatures)
         {

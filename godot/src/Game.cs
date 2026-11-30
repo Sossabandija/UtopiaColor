@@ -16,7 +16,8 @@ namespace UtopiaViewer;
 public partial class Game : Node
 {
     const float StartZoom = 0.9f;
-    const string Help = "WASD: caminar · E: atrapar · Q: soltar · C: corral · F: comedero · R: pareja · P: pausa · Rueda: zoom";
+    const string Help = "WASD: caminar · E: atrapar · Q: soltar · X: cosechar · T: sacar planta · V: plantar · C: corral · " +
+                        "F: comedero · R: pareja · P: pausa · Rueda: zoom";
 
     GameSession session = null!;
     WorldView world = null!;
@@ -63,6 +64,9 @@ public partial class Game : Node
         player.PixelSize = 1 / world.Camera.Zoom.X;
         player.Target = target != null ? world.NearCamera(target.X, target.Y) - player.Position : null;
         player.TargetCatchable = target != null && session.Sim.CanCapture(target);
+        var plant = session.PlantTarget;
+        player.PlantTarget = plant != null ? world.NearCamera(plant.X, plant.Y) - player.Position : null;
+        player.PlantRipe = plant != null && session.Sim.IsRipe(plant);
         player.Carried.Clear();
         foreach (var rabbit in session.Bag) player.Carried.Add(Palette.ForCreature(rabbit, session.ColorGene));
         player.QueueRedraw();

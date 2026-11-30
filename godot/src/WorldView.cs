@@ -198,12 +198,19 @@ public partial class WorldView : Node2D
                 if (c.Fruits > 0) markers?.Add(pos + new Vector2(-0.6f, -0.6f) * r, 0, Math.Max(minSeed * 2, 5f + 3f * c.Fruits), Palette.Dispersal[0]);
                 if (spots != null && c.PatchValue(colorGene!.Index) is { } plantPatch) spots.Add(pos, 0, 0.45f * r, Palette.FromDisk(plantPatch));
                 if (c.Burrs > 0) markers?.Add(pos + new Vector2(0.6f, -0.6f) * r, 0, Math.Max(minSeed * 2, 5f + 3f * c.Burrs), Palette.Dispersal[2]);
+                // Su cosecha (plant.harvest): un punto abajo que crece y toma el color de lo que da al madurar.
+                if (c.Def.Plant.Harvest != null && sim.Ripeness(c) is var ripe && !double.IsNaN(ripe))
+                    markers?.Add(pos + new Vector2(0, 0.7f) * r, 0, Math.Max(minSeed * 2, 4f + 8f * (float)ripe),
+                        Palette.CropUnripe.Lerp(Palette.Crop(sim.HarvestKindOf(c)), (float)ripe));
             }
             else
             {
-                // Más gordo = más lleno, como en el original. Escondido (madriguera o planta): semitransparente.
+                // Más gordo = más lleno, como en el original. Escondido (madriguera, planta o arbusto): semitransparente; en el
+                // juego, metido en un arbusto no se ve.
                 float s = Math.Max(minAnimal, 16f + 14f * (float)Math.Clamp(c.Needs[Need.Food], 0, 1));
-                if ((c.Burrow != null || c.CoverPlant != null) && (sim.InBurrow(c) || sim.InCover(c))) color.A = 0.45f;
+                bool inBush = c.Bush != null && sim.InBush(c);
+                if (inBush && GameMode) continue;
+                if (inBush || (c.Burrow != null || c.CoverPlant != null) && (sim.InBurrow(c) || sim.InCover(c))) color.A = 0.45f;
                 layers[c.Species].Add(pos, (float)c.Angle, s, color);
                 // Codominancia: dos manchas del otro color en el lomo.
                 if (spots != null && c.PatchValue(colorGene!.Index) is { } patch)

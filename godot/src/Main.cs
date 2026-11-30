@@ -86,6 +86,8 @@ public partial class Main : Node
         world.SelectionChanged += OnSelectionChanged;
 
         BuildUi();
+        CrashTrail.Status = () => sim == null ? "visor sin simulación"
+            : $"visor, {configPicker.Text} semilla {seedBox.Value}: {statusLabel.Text}{(editor.Visible ? ", ajustes abiertos" : "")}";
         LoadConfigList();
         OnPresetSelected();
         if (argSettings) ShowSettings(true);
@@ -254,6 +256,7 @@ public partial class Main : Node
             return;
         }
         runningJson = json;
+        CrashTrail.Note($"simulación nueva: {configPicker.Text}, semilla {seedBox.Value}");
         editor.SetRunning(json);
         UpdateNotice();
         UpdateSoilLegend();

@@ -42,6 +42,7 @@ public partial class GameHud : CanvasLayer
     Label promptLabel = null!;
     Label bagLabel = null!;
     Label penLabel = null!;
+    Label farmLabel = null!;
     HBoxContainer bagRow = null!;
     MapView minimap = null!;
     MapView bigMapView = null!;
@@ -79,6 +80,8 @@ public partial class GameHud : CanvasLayer
         bagColumn.AddChild(penLabel);
         bagLabel = MakeLabel("", 15, Colors.White);
         bagColumn.AddChild(bagLabel);
+        farmLabel = MakeLabel("", 15, Colors.White);
+        bagColumn.AddChild(farmLabel);
         bagRow = new HBoxContainer();
         bagRow.AddThemeConstantOverride("separation", 6);
         bagColumn.AddChild(bagRow);
@@ -107,6 +110,10 @@ public partial class GameHud : CanvasLayer
 
         Session.BagChanged += RefreshBag;
         RefreshBag();
+        CrashTrail.Status = () =>
+            $"juego: {Session.ClockText}, {Session.Sim.Creatures.Count} seres, jugador en ({Session.X:0}, {Session.Y:0}), " +
+            $"lleva {Session.Bag.Count} conejos y {Session.PlantBag.Count} plantas{(bigMap.Visible ? ", mapa abierto" : "")}" +
+            $"{(menu.Visible ? ", menú abierto" : "")}{(ExtraStats != null ? ", " + ExtraStats() : "")}";
         SetDevMap(Options.DevMap);
         SetDevCharts(Options.DevCharts);
         if (Options.Chart >= 0) charts.Select(Options.Chart);
@@ -123,6 +130,8 @@ public partial class GameHud : CanvasLayer
         clockLabel.Text = Session.ClockText;
         keysLabel.Text = $"M: mapa · Esc: menú  ·  {Engine.GetFramesPerSecond():0} fps";
         penLabel.Text = Session.PenText;
+        farmLabel.Text = Session.FarmText;
+        farmLabel.Visible = farmLabel.Text.Length > 0;
         promptLabel.Text = Session.Prompt;
         FitBigMap();
         chartsTimer += delta;
@@ -130,7 +139,7 @@ public partial class GameHud : CanvasLayer
         {
             chartsTimer = 0;
             charts.Refresh();
-            genes.Selected = Session.Target ?? Session.Chosen;
+            genes.Selected = Session.Target ?? Session.Chosen ?? Session.PlantTarget;
         }
         if (screenshotCountdown > 0 && --screenshotCountdown == 0) SaveScreenshotAndQuit();
     }

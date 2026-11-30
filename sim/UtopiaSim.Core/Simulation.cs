@@ -408,6 +408,11 @@ public sealed class Simulation
 
     static bool InHeightRange(double h, RefugeConfig r) => h >= r.MinHeight && h <= r.MaxHeight;
 
+    /// <summary>¿Está dentro del arbusto donde va a dormir (species.sleep)? Para dibujarlo: ahí no se lo ve.</summary>
+    public bool InBush(Creature c) =>
+        c.SleepPlace == SleepPlace.Bush && c.Bush is { } b &&
+        Map.LoopDistance(c.X, c.Y, b.X, b.Y) <= Config.World.Forest!.BushEnterTiles * Map.TileSize;
+
     /// <summary>¿Está escondido en la planta que reclamó (cobertura)? Ahí no es invulnerable: solo se lo ve de cerca.</summary>
     public bool InCover(Creature c) =>
         CoverStillThere(c) && Map.LoopDistance(c.X, c.Y, c.CoverPlant!.X, c.CoverPlant.Y) <= c.Def.Config.Cover!.EnterTiles * Map.TileSize;
@@ -459,6 +464,9 @@ public sealed class Simulation
 
     /// <summary>Plantas extra que caben en la casilla (tx, ty) por tierra revuelta.</summary>
     public int TilledSlots(int tx, int ty) => tileTilled[tx, ty];
+
+    /// <summary>Cuántas plantas hay en la casilla (tx, ty) (las que cuentan para <see cref="PlantCapacity"/>).</summary>
+    public int PlantsOnTile(int tx, int ty) => plantsPerTile[tx, ty];
 
     /// <summary>Para pruebas: fija la tierra revuelta de una casilla.</summary>
     internal void SetTilledSlots(int tx, int ty, int slots) => tileTilled[tx, ty] = slots;
@@ -1017,9 +1025,7 @@ public sealed class Simulation
 
     /// <summary>Lo que un ser pasa a sus crías en el gen g: su gen, o con epigenética no heredable, el gen sin correr.</summary>
     static Vec2 HeritableGene(Creature c, int g) =>
-        g == c.Def.EpigeneticGeneIndex && c.EpigeneticBase is { } inherited ? inherited
-        : g == c.Def.DietGeneIndex && c.DietEpigeneticBase is { } diet ? diet
-        : c.Genes[g];
+        g == c.Def.EpigeneticGeneIndex && c.EpigeneticBase is { } inherited ? inherited : c.Genes[g];
 
     Vec2[] InheritGenes(SpeciesDef sp, Creature parent, Creature? other)
     {
@@ -1378,15 +1384,8 @@ public sealed class Simulation
         Vec2? epigeneticBase = sp.EpigeneticGeneIndex >= 0
             ? MealImprint(sp, genes, a, sp.Config.Diploid != null || sp.Config.Inheritance == Inheritance.Blend ? b : null)
             : null;
-        Vec2? dietBase = null;
-        double dietImprint = 0;
-        if (sp.Config.DietEpigenetics != null)
-            dietBase = DietImprint(sp, genes, a, sp.Config.Diploid != null || sp.Config.Inheritance == Inheritance.Blend ? b : null,
-                out dietImprint);
         var baby = CreateCreature(sp, a.X, a.Y, a.Angle, genes, a.Generation + 1, a, b);
         baby.EpigeneticBase = epigeneticBase;
-        baby.DietEpigeneticBase = dietBase;
-        baby.DietImprint = dietImprint;
         baby.Alleles = alleles;
         expressed.ApplyTo(baby);
         baby.Z = Map.GroundLevel(baby.X, baby.Y) + SpawnHeightAboveGround;
@@ -1421,32 +1420,6 @@ public sealed class Simulation
         var inherited = genes[g];
         genes[g] = space.Project(inherited + (target - inherited) * cfg.Strength);
         return cfg.Heritable || sp.Config.Diploid != null ? null : inherited;
-    }
-
-    /// <summary>
-    /// Epigenética de la dieta: corre la dieta de la cría <c>strength</c> del camino hacia la de un frugívoro si lo último
-    /// que comió la madre fue un fruto, o hacia la de un folívoro si fue una planta entera; con dos padres, hacia el promedio.
-    /// Si ninguno ha comido, no cambia. Devuelve la dieta sin correr si la cría se la pasará así a las suyas (sin diploide),
-    /// o null; <paramref name="shift"/> es cuánto se corrió (en dieta, de 0 a 1).
-    /// </summary>
-    Vec2? DietImprint(SpeciesDef sp, Vec2[] genes, Creature mother, Creature? father, out double shift)
-    {
-        shift = 0;
-        int g = sp.DietGeneIndex;
-        var space = (PolygonSpace)Genes[g].Space;
-        Vec2? Target(bool? fruit) => fruit is bool f ? space.Vertices[f ? 1 : 0] : null; // vértice 1: dieta 1, frugívoro
-        Vec2? meal = (Target(mother.LastMealFruit), Target(father?.LastMealFruit)) switch
-        {
-            ({ } m, { } f) => space.Blend(m, f),
-            ({ } m, null) => m,
-            (null, { } f) => f,
-            _ => null,
-        };
-        if (meal is not { } target) return null;
-        var inherited = genes[g];
-        genes[g] = space.Project(inherited + (target - inherited) * sp.Config.DietEpigenetics!.Strength);
-        shift = space.LinePosition(genes[g]) - space.LinePosition(inherited);
-        return sp.Config.Diploid != null ? null : inherited;
     }
 
     /// <summary>Salto al nacer (o rebote de una semilla) en la dirección dada.</summary>
@@ -1957,6 +1930,119 @@ public sealed class Simulation
         if (InPen(c.X, c.Y)) c.Domesticated = true; // soltado en el corral: ahora es del jugador
         else if (c.Partner != null) Unpair(c);     // las parejas son del corral
         Add(c);
+        gridFresh = false;
+    }
+
+    // ------------------------------------------------------------------ cosecha y trasplante (juego)
+
+    /// <summary>
+    /// Qué da <paramref name="plant"/> al cosecharla (plant.harvest), según su especialización en dispersión
+    /// (<see cref="DispersalZone"/>): fruto → frutillas, abrojo → trigo, sin especializar → hortaliza, viento → nada.
+    /// </summary>
+    public HarvestKind HarvestKindOf(Creature plant)
+    {
+        if (!plant.IsPlant || plant.Def.Plant.Harvest == null) return HarvestKind.None;
+        if (plant.Def.Plant.Dispersal == null) return HarvestKind.Vegetable;
+        return DispersalZone(plant) switch
+        {
+            0 => HarvestKind.Strawberries,
+            1 => HarvestKind.None, // viento: diente de león
+            2 => HarvestKind.Wheat,
+            _ => HarvestKind.Vegetable,
+        };
+    }
+
+    /// <summary>Desde qué tick es cosechable: plant.harvest.afterAdultDays después de su primera semilla (MaxValue si aún no es adulta).</summary>
+    long HarvestableFrom(Creature plant) =>
+        plant.FirstSeedTick == long.MinValue
+            ? long.MaxValue
+            : plant.FirstSeedTick + (long)Math.Round(plant.Def.Plant.Harvest!.AfterAdultDays * Config.World.TicksPerDay);
+
+    /// <summary>¿Está en su etapa cosechable? (Plantada, con algo que dar, y adulta hace plant.harvest.afterAdultDays.)</summary>
+    public bool IsHarvestable(Creature plant) =>
+        HarvestKindOf(plant) != HarvestKind.None && plant.Landed && !plant.Dead && !plant.Captured && Tick >= HarvestableFrom(plant);
+
+    /// <summary>
+    /// Cuánto maduró su cosecha, de 0 (recién empieza: al pasar a cosechable o al cosechar las frutillas) a 1 (madura, a los
+    /// plant.harvest.ripenDays). NaN si no es cosechable.
+    /// </summary>
+    public double Ripeness(Creature plant)
+    {
+        if (!IsHarvestable(plant)) return double.NaN;
+        long start = Math.Max(HarvestableFrom(plant), plant.LastHarvestTick);
+        return Math.Clamp((Tick - start) / (plant.Def.Plant.Harvest!.RipenDays * Config.World.TicksPerDay), 0, 1);
+    }
+
+    /// <summary>¿Tiene la cosecha madura?</summary>
+    public bool IsRipe(Creature plant) => Ripeness(plant) >= 1;
+
+    /// <summary>Días que le faltan a su cosecha para madurar (0 si ya está madura; NaN si no es cosechable).</summary>
+    public double DaysToRipe(Creature plant) => (1 - Ripeness(plant)) * plant.Def.Plant.Harvest!.RipenDays;
+
+    /// <summary>
+    /// El jugador cosecha <paramref name="plant"/> (madura): las frutillas vuelven a madurar desde ahora; el trigo y la
+    /// hortaliza se llevan la planta (sale del mundo, como al sacarla, sin contar como muerte). Se llama entre ticks.
+    /// </summary>
+    public HarvestKind Harvest(Creature plant)
+    {
+        if (!IsRipe(plant)) throw new InvalidOperationException($"{plant.Name} no tiene la cosecha madura.");
+        var kind = HarvestKindOf(plant);
+        if (kind == HarvestKind.Strawberries) plant.LastHarvestTick = Tick;
+        else TakePlant(plant);
+        return kind;
+    }
+
+    /// <summary>¿La puede sacar el jugador? Una planta viva y plantada (no una semilla en el aire).</summary>
+    public bool CanUproot(Creature plant) => plant.IsPlant && plant.Landed && !plant.Dead && !plant.Captured;
+
+    /// <summary>
+    /// El jugador saca <paramref name="plant"/> para plantarla en otro lado (<see cref="Replant"/>): sale del mundo y deja de
+    /// contar en <see cref="Population"/> y en su casilla; guarda su tamaño, sus frutos y abrojos, y su cosecha. Entre ticks.
+    /// </summary>
+    public void Uproot(Creature plant)
+    {
+        if (!CanUproot(plant)) throw new InvalidOperationException($"No se puede sacar a {plant.Name}.");
+        TakePlant(plant);
+    }
+
+    void TakePlant(Creature plant)
+    {
+        if (plant.CoverClaims > 0)
+            foreach (var c in creatures)
+                if (c.CoverPlant == plant) LeaveCover(c); // los que se escondían en ella
+        plant.Captured = true;
+        creatures.Remove(plant);
+        alive[plant.Species]--;
+        plantsPerTile[plant.TileX, plant.TileY]--;
+        activeBurrs -= plant.Burrs;
+        gridFresh = false;
+    }
+
+    /// <summary>Por qué no se puede plantar en (x, y), o null si se puede: en el agua no, ni donde ya no caben más plantas.</summary>
+    public string? PlantProblem(double x, double y)
+    {
+        if (UnderWater(Map.Wrap(x), Map.Wrap(y))) return "En el agua no crece.";
+        var (tx, ty) = Map.TileOf(Map.Wrap(x), Map.Wrap(y));
+        int capacity = PlantCapacity(tx, ty);
+        if (capacity == 0) return "Aquí no crece nada.";
+        if (plantsPerTile[tx, ty] >= capacity) return capacity == 1 ? "Ya hay una planta aquí: no cabe otra." : $"Ya hay {capacity} plantas aquí: no caben más.";
+        return null;
+    }
+
+    /// <summary>El jugador planta en (x, y) una planta que había sacado: vuelve al mundo, plantada, tal como estaba. Entre ticks.</summary>
+    public void Replant(Creature plant, double x, double y)
+    {
+        if (!plant.IsPlant || !plant.Captured) throw new InvalidOperationException($"{plant.Name} no está sacada.");
+        if (PlantProblem(x, y) is { } problem) throw new InvalidOperationException(problem);
+        plant.Captured = false;
+        plant.X = Map.Wrap(x);
+        plant.Y = Map.Wrap(y);
+        plant.Z = Map.GroundLevel(plant.X, plant.Y);
+        (plant.Vx, plant.Vy, plant.Vz) = (0, 0, 0);
+        plant.Landed = true;
+        plant.HeightFactorCache = double.NaN; // otra altura: se calcula de nuevo
+        Add(plant);
+        activeBurrs += plant.Burrs;
         gridFresh = false;
     }
 
@@ -2961,6 +3047,7 @@ public sealed class Simulation
         {
             c.PlantSize -= p.SizeLossOnSeed;
             c.LastSeedTick = Tick;
+            if (c.FirstSeedTick == long.MinValue) c.FirstSeedTick = Tick; // desde ahora es adulta
             c.Children++;
             Reproduce(c);
         }
@@ -3043,7 +3130,6 @@ public sealed class Simulation
         c.Needs[Need.Food] = Math.Min(1, c.Needs[Need.Food] + calories);
         c.LastMealTick = Tick;
         if (c.Def.EpigeneticGeneIndex >= 0) c.LastMealGene = prey.Genes[c.Def.EpigeneticGeneIndex];
-        if (c.Def.Config.DietEpigenetics != null) c.LastMealFruit = meal == MealKind.Fruit;
         c.Meals++;
         double digest = c.Def.Config.DigestDays;
         if (digest > 0) c.DigestUntil = Tick + (long)Math.Round(digest * calories * Config.World.TicksPerDay);

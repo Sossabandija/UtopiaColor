@@ -10,6 +10,12 @@ namespace UtopiaViewer;
 /// casillas, los cerros quedan como murallas al lado del jugador. Lo que está sobre el suelo (un salto, una semilla que
 /// vuela) mantiene su altura real sobre el suelo aplanado. El mundo es un toro: el terreno se repite en 3 × 3 copias y cada ser se pone en la copia más
 /// cercana al foco (el jugador); la niebla esconde el horizonte antes de que se vea algo dos veces.
+/// Las plantas se ven según cómo dispersan sus semillas (plant.dispersal): sin especializar, un tallo con hojas y una flor;
+/// las de fruto, una mata de frutilla con su flor y frutillas; las de abrojo, una mata de pasto con espigas; las de viento,
+/// dientes de león. Con cosecha (plant.harvest), la cosecha crece y cambia de color mientras madura: frutillas de verde a
+/// rojo, espigas del color de la planta al dorado del trigo, y dos hojas de hortaliza que crecen.
+/// Con <see cref="Camera"/>, no se dibuja lo que la niebla tapa del todo ni lo que queda fuera de lo que ve la cámara (salvo
+/// que su sombra caiga adentro), ni los animales metidos en su madriguera o en un arbusto.
 /// </summary>
 public partial class World3D : Node3D
 {
@@ -30,6 +36,13 @@ public partial class World3D : Node3D
     /// <summary>No se dibujan los árboles a menos de esto (unidades) de la línea entre la cámara y el jugador: lo taparían.</summary>
     const float SeeThroughRadius = 0.75f;
     const float BushWidth = 0.75f;
+    static readonly Color BerryRed = Palette.Crop(HarvestKind.Strawberries);
+    static readonly Color BerryUnripe = Palette.CropUnripe;
+    static readonly Color WheatGold = Palette.Crop(HarvestKind.Wheat);
+    static readonly Color VegetableYoung = new(0.62f, 0.80f, 0.40f);
+    static readonly Color VegetableRipe = Palette.Crop(HarvestKind.Vegetable);
+    /// <summary>Lo más lejos (unidades por unidad de altura) que se busca la sombra de algo fuera de la vista: con el sol bajo.</summary>
+    const float MaxShadowPerHeight = 6;
 
     Simulation sim = null!;
     GeneDef? colorGene;
@@ -42,12 +55,20 @@ public partial class World3D : Node3D
     DirectionalLight3D sun = null!;
     DirectionalLight3D moon = null!;
     InstanceLayer3D stems = null!, flowers = null!, seeds = null!, markers = null!, burrows = null!;
+    // Plantas especializadas y su cosecha.
+    InstanceLayer3D berryLeaves = null!, berries = null!, grass = null!, spikes = null!, dandelions = null!, puffs = null!,
+        vegetables = null!;
     InstanceLayer3D? treeLayer, bushLayer; // con bosques
     List<ForestDecor.Tree> trees = [];
     InstanceLayer3D?[] animals = [];
     float[] speciesLength = [];
     double focusX, focusY, cull; // del último Sync (px)
     float frac;
+    // Lo que ve la cámara en este cuadro (unidades): desde dónde, sus planos (normales hacia afuera), hasta dónde llega antes
+    // de que la niebla tape todo, y cuánto se corre la sombra de algo por cada unidad de su altura (cero sin sol).
+    Vector3 eye, shadowPerHeight;
+    Plane[] frustum = [];
+    float viewRange;
 
     /// <summary>
     /// A qué distancia del foco está la cámara (unidades): la niebla empieza un poco más allá del foco y termina
@@ -60,6 +81,12 @@ public partial class World3D : Node3D
     /// no tape al jugador. Null = se dibujan todos.
     /// </summary>
     public (Vector3 From, Vector3 To)? SeeThrough { get; set; }
+
+    /// <summary>
+    /// La cámara que mira el mundo: con ella no se dibuja lo que no ve (fuera de su vista o tapado por la niebla). Null = se
+    /// dibuja todo lo que está a menos de medio mundo del foco.
+    /// </summary>
+    public Camera3D? Camera { get; set; }
 
     /// <summary>Altura (unidades) del suelo dibujado en (x, y) (px).</summary>
     public float GroundY(double x, double y) => (float)(sim.Map.GroundLevel(x, y) * UnitsPerPx * VerticalScale);
@@ -101,6 +128,47 @@ public partial class World3D : Node3D
         return Math.Abs(dx) <= cull && Math.Abs(dy) <= cull;
     }
 
+    /// <summary>
+    /// Lo que ve la cámara en este cuadro: sus planos, con las normales hacia afuera (se da vuelta el que no deja adentro un
+    /// punto justo delante de ella), y hasta dónde llega: la niebla (FogDepthEnd) tapa todo lo que está más lejos.
+    /// </summary>
+    void UpdateView()
+    {
+        viewRange = (float)env.FogDepthEnd;
+        if (Camera == null)
+        {
+            frustum = [];
+            return;
+        }
+        eye = Camera.GlobalPosition;
+        var ahead = eye - Camera.GlobalBasis.Z * (Camera.Near + 0.5f);
+        var planes = Camera.GetFrustum();
+        if (frustum.Length != planes.Count) frustum = new Plane[planes.Count];
+        for (int i = 0; i < planes.Count; i++) frustum[i] = planes[i].DistanceTo(ahead) > 0 ? -planes[i] : planes[i];
+    }
+
+    /// <summary>
+    /// ¿Se ve algo de radio <paramref name="radius"/> y alto <paramref name="height"/> con la base en <paramref name="at"/>
+    /// (unidades)? No si la niebla lo tapa del todo; sí si cae en la vista de la cámara, o si cae su sombra.
+    /// </summary>
+    bool Shown(Vector3 at, float radius, float height)
+    {
+        if (frustum.Length == 0) return true;
+        float reach = viewRange + radius;
+        if ((at - eye).LengthSquared() > reach * reach) return false; // detrás de la niebla
+        if (InView(at, radius)) return true;
+        // Fuera de la vista, su sombra puede caer adentro: se mira también dónde termina (la sombra de su punta).
+        return height > 0 && shadowPerHeight != Vector3.Zero && InView(at + shadowPerHeight * height, radius);
+    }
+
+    /// <summary>¿Cae una esfera en (algo de) la vista de la cámara?</summary>
+    bool InView(Vector3 center, float radius)
+    {
+        foreach (var p in frustum)
+            if (p.DistanceTo(center) > radius) return false;
+        return true;
+    }
+
     /// <summary>¿Queda un árbol en (x, z) (visto desde arriba) entre la cámara y el jugador, o encima del jugador?</summary>
     static bool Blocks(float x, float z, Vector3 from, Vector3 to)
     {
@@ -131,6 +199,13 @@ public partial class World3D : Node3D
         flowers = new InstanceLayer3D(this, Meshes3D.Flower(), colors: true, bounds);
         seeds = new InstanceLayer3D(this, Meshes3D.Ball(), colors: true, bounds, shadows: false);
         markers = new InstanceLayer3D(this, Meshes3D.Ball(), colors: true, bounds, shadows: false);
+        berryLeaves = new InstanceLayer3D(this, Meshes3D.StrawberryLeaves(), colors: false, bounds);
+        berries = new InstanceLayer3D(this, Meshes3D.Strawberry(), colors: true, bounds, shadows: false);
+        grass = new InstanceLayer3D(this, Meshes3D.GrassTuft(), colors: false, bounds);
+        spikes = new InstanceLayer3D(this, Meshes3D.Spike(), colors: true, bounds);
+        dandelions = new InstanceLayer3D(this, Meshes3D.DandelionLeaves(), colors: false, bounds);
+        puffs = new InstanceLayer3D(this, Meshes3D.Puff(), colors: true, bounds);
+        vegetables = new InstanceLayer3D(this, Meshes3D.VegetableLeaves(), colors: true, bounds);
         burrows = new InstanceLayer3D(this, Meshes3D.Burrow(), colors: false, bounds);
         trees = ForestDecor.Trees(sim);
         treeLayer = trees.Count > 0 ? new InstanceLayer3D(this, Meshes3D.Tree(), colors: false, bounds) : null;
@@ -161,51 +236,61 @@ public partial class World3D : Node3D
         env.FogDepthBegin = CameraDistance + 5;
         env.FogDepthEnd = CameraDistance + ViewUnits;
         sun.DirectionalShadowMaxDistance = CameraDistance + 20;
+        UpdateSky(); // primero: la dirección del sol dice dónde caen las sombras
+        UpdateView();
         stems.Begin();
         flowers.Begin();
         seeds.Begin();
         markers.Begin();
+        berryLeaves.Begin();
+        berries.Begin();
+        grass.Begin();
+        spikes.Begin();
+        dandelions.Begin();
+        puffs.Begin();
+        vegetables.Begin();
         foreach (var layer in animals) layer?.Begin();
         int drawn = 0;
         foreach (var c in sim.Creatures)
         {
             if (!Locate(c, out var at)) continue;
             var (x, y, z) = (at.X, at.Y, at.Z);
-            var color = Palette.ForCreature(c, colorGene);
-            drawn++;
             if (c.IsPlant)
             {
                 if (!c.Landed)
                 {
-                    seeds.Add(x, y, z, 0, new Vector3(0.05f, 0.05f, 0.05f), color);
+                    if (!Shown(at, 0.1f, 0)) continue;
+                    seeds.Add(x, y, z, 0, new Vector3(0.05f, 0.05f, 0.05f), Palette.ForCreature(c, colorGene));
+                    drawn++;
                     continue;
                 }
                 float size = (float)Math.Clamp(c.PlantSize, 0, 1);
-                float h = 0.10f + 0.38f * size, d = 0.06f + 0.22f * size;
-                float yaw = c.Id * 2.39996f; // cada planta girada distinto (ángulo de oro)
-                stems.Add(x, y, z, yaw, new Vector3(h, h, h), Colors.White);
-                flowers.Add(x, y + 0.97f * h, z, yaw, new Vector3(d, d, d), color);
-                // Frutos y abrojos: bolitas alrededor de la flor.
-                int fruits = Math.Min(c.Fruits, 3), burrs = Math.Min(c.Burrs, 3);
-                for (int i = 0; i < fruits + burrs; i++)
-                {
-                    float a = yaw + i * 2.1f;
-                    markers.Add(x + 0.55f * d * Mathf.Cos(a), y + 0.9f * h, z + 0.55f * d * Mathf.Sin(a), 0,
-                        new Vector3(0.07f, 0.07f, 0.07f), i < fruits ? Palette.Dispersal[0] : Palette.Dispersal[2]);
-                }
+                float h = 0.10f + 0.38f * size;
+                if (!Shown(at, 0.15f + 0.45f * size, 1.3f * h)) continue;
+                drawn++;
+                DrawPlant(c, at, size, h);
             }
             else if (animals[c.Species] is { } layer)
             {
-                if (sim.InBurrow(c)) continue; // bajo tierra
+                if (sim.InBurrow(c) || sim.InBush(c)) continue; // bajo tierra o metido en un arbusto: no se ve
                 float len = speciesLength[c.Species], fat = (float)Math.Clamp(c.Needs[Need.Food], 0, 1); // más gordo = más lleno
-                layer.Add(x, y, z, (float)c.Angle, new Vector3(len, len * (0.9f + 0.2f * fat), len * (0.75f + 0.5f * fat)), color,
-                    Spots(c, colorGene));
+                if (!Shown(at, len, len)) continue;
+                drawn++;
+                layer.Add(x, y, z, (float)c.Angle, new Vector3(len, len * (0.9f + 0.2f * fat), len * (0.75f + 0.5f * fat)),
+                    Palette.ForCreature(c, colorGene), Spots(c, colorGene));
             }
         }
         stems.End();
         flowers.End();
         seeds.End();
         markers.End();
+        berryLeaves.End();
+        berries.End();
+        grass.End();
+        spikes.End();
+        dandelions.End();
+        puffs.End();
+        vegetables.End();
         foreach (var layer in animals) layer?.End();
         Drawn = drawn;
 
@@ -214,8 +299,9 @@ public partial class World3D : Node3D
         {
             double dx = map.Delta(b.X - focusX), dy = map.Delta(b.Y - focusY);
             if (Math.Abs(dx) > cull || Math.Abs(dy) > cull) continue;
-            burrows.Add((float)((focusX + dx) * UnitsPerPx), GroundY(b.X, b.Y), (float)((focusY + dy) * UnitsPerPx), 0,
-                new Vector3(BurrowWidth, BurrowWidth, BurrowWidth), Colors.White);
+            var at = new Vector3((float)((focusX + dx) * UnitsPerPx), GroundY(b.X, b.Y), (float)((focusY + dy) * UnitsPerPx));
+            if (!Shown(at, BurrowWidth, 0.3f * BurrowWidth)) continue;
+            burrows.Add(at, 0, new Vector3(BurrowWidth, BurrowWidth, BurrowWidth), Colors.White);
         }
         burrows.End();
 
@@ -229,7 +315,9 @@ public partial class World3D : Node3D
                 if (Math.Abs(dx) > cull || Math.Abs(dy) > cull) continue;
                 float h = TreeHeight * t.Size, ux = (float)((focusX + dx) * UnitsPerPx), uz = (float)((focusY + dy) * UnitsPerPx);
                 if (SeeThrough is var (from, to) && Blocks(ux, uz, from, to)) continue;
-                treeLayer.Add(ux, GroundY(t.X, t.Y) - 0.05f, uz, t.Yaw, new Vector3(0.5f * h, h, 0.5f * h), Colors.White);
+                var at = new Vector3(ux, GroundY(t.X, t.Y) - 0.05f, uz);
+                if (!Shown(at, h, h)) continue;
+                treeLayer.Add(at, t.Yaw, new Vector3(0.5f * h, h, 0.5f * h), Colors.White);
             }
             treeLayer.End();
         }
@@ -240,8 +328,9 @@ public partial class World3D : Node3D
             {
                 double dx = map.Delta(b.X - focusX), dy = map.Delta(b.Y - focusY);
                 if (Math.Abs(dx) > cull || Math.Abs(dy) > cull) continue;
-                bushLayer.Add((float)((focusX + dx) * UnitsPerPx), GroundY(b.X, b.Y), (float)((focusY + dy) * UnitsPerPx),
-                    (float)(b.X * 0.013), new Vector3(BushWidth, BushWidth, BushWidth), Colors.White);
+                var at = new Vector3((float)((focusX + dx) * UnitsPerPx), GroundY(b.X, b.Y), (float)((focusY + dy) * UnitsPerPx));
+                if (!Shown(at, BushWidth, BushWidth)) continue;
+                bushLayer.Add(at, (float)(b.X * 0.013), new Vector3(BushWidth, BushWidth, BushWidth), Colors.White);
             }
             bushLayer.End();
         }
@@ -250,8 +339,94 @@ public partial class World3D : Node3D
         water.Position = new Vector3((float)(focusX * UnitsPerPx), WaterY, (float)(focusY * UnitsPerPx));
         double period = sim.Config.World.WavePeriodTicks;
         waterMaterial.SetShaderParameter("phase", (float)((sim.Tick + tickFraction) % period / period * Mathf.Tau));
-        UpdateSky();
     }
+
+    /// <summary>
+    /// Una planta plantada, con la base en <paramref name="at"/>: su forma según cómo dispersa (<see cref="Simulation.DispersalZone"/>),
+    /// sus frutos y abrojos, y su cosecha mientras madura. <paramref name="h"/> es su alto (unidades) según su tamaño.
+    /// </summary>
+    void DrawPlant(Creature c, Vector3 at, float size, float h)
+    {
+        var (x, y, z) = (at.X, at.Y, at.Z);
+        var color = Palette.ForCreature(c, colorGene);
+        float yaw = c.Id * 2.39996f; // cada planta girada distinto (ángulo de oro)
+        int zone = c.Def.Plant.Dispersal != null ? sim.DispersalZone(c) : -1;
+        double ripeness = sim.Ripeness(c); // NaN si no es cosechable
+        float r = double.IsNaN(ripeness) ? -1 : (float)ripeness;
+        int fruits = Math.Min(c.Fruits, 3), burrs = Math.Min(c.Burrs, 3);
+        switch (zone)
+        {
+            case 0: // fruto: mata de frutilla
+            {
+                float w = 0.16f + 0.30f * size;
+                berryLeaves.Add(x, y, z, yaw, new Vector3(w, w, w), Colors.White);
+                float d = 0.05f + 0.13f * size;
+                flowers.Add(x, y + 0.42f * w, z, yaw, new Vector3(d, d, d), color);
+                // Sus frutos (los que comen los animales): frutillas rojas colgando entre las hojas.
+                for (int i = 0; i < fruits; i++)
+                    Berry(x, y, z, yaw + 0.6f + i * 2.1f, 0.30f * w, 0.18f * w, 0.035f + 0.03f * size, BerryRed);
+                // La cosecha: cuatro frutillas que crecen y pasan de verde a rojo.
+                if (r >= 0)
+                    for (int i = 0; i < 4; i++)
+                        Berry(x, y, z, yaw + 1.6f + i * Mathf.Tau / 4, 0.42f * w, 0.10f * w, 0.04f + 0.05f * r,
+                            BerryUnripe.Lerp(BerryRed, r));
+                burrs = Math.Min(burrs, 3);
+                fruits = 0;
+                break;
+            }
+            case 2: // abrojo: pasto con espigas
+            {
+                float g = 0.14f + 0.28f * size;
+                grass.Add(x, y, z, yaw, new Vector3(g, 1.2f * g, g), Colors.White);
+                // Espigas: dos más una por abrojo; con cosecha, crecen y se doran.
+                int n = 2 + burrs;
+                float tall = 1.15f * h * (r >= 0 ? 1 + 0.25f * r : 1);
+                var spikeColor = r >= 0 ? color.Lerp(WheatGold, r) : color;
+                for (int i = 0; i < n; i++)
+                {
+                    float a = yaw + i * Mathf.Tau / n, lean = 0.10f + 0.06f * (i % 2);
+                    var basis = new Basis(Vector3.Up, -a) * new Basis(Vector3.Back, -lean) * Basis.FromScale(new Vector3(tall, tall, tall));
+                    spikes.Add(new Transform3D(basis, new Vector3(x + 0.08f * g * Mathf.Cos(a), y, z + 0.08f * g * Mathf.Sin(a))), spikeColor);
+                }
+                burrs = 0;
+                break;
+            }
+            case 1: // viento: diente de león
+            {
+                float s = 0.16f + 0.30f * size, stalk = 1.05f * h, ball = 0.09f + 0.10f * size;
+                dandelions.Add(x, y, z, yaw, new Vector3(s, stalk, s), Colors.White);
+                puffs.Add(x, y + stalk + 0.4f * ball, z, yaw, new Vector3(ball, ball, ball), Colors.White.Lerp(color, 0.45f));
+                break;
+            }
+            default: // sin especializar: tallo con hojas y flor; su cosecha, dos hojas de hortaliza
+            {
+                float d = 0.06f + 0.22f * size;
+                stems.Add(x, y, z, yaw, new Vector3(h, h, h), Colors.White);
+                flowers.Add(x, y + 0.97f * h, z, yaw, new Vector3(d, d, d), color);
+                if (r >= 0)
+                {
+                    float l = 0.18f + 0.50f * r;
+                    vegetables.Add(x, y, z, yaw + 0.8f, new Vector3(l, l, l), VegetableYoung.Lerp(VegetableRipe, r));
+                }
+                break;
+            }
+        }
+        // Frutos y abrojos de plantas de otro modo: frutillitas y bolitas de abrojo junto a la flor o bajo la bola.
+        float top = zone switch { 1 => 0.85f * h, 0 => 0.42f * (0.16f + 0.30f * size), _ => 0.85f * h }, spread = 0.05f + 0.08f * size;
+        for (int i = 0; i < fruits; i++)
+            Berry(x, y, z, yaw + i * 2.1f, spread, top - 0.03f, 0.04f, BerryRed);
+        for (int i = 0; i < burrs; i++)
+        {
+            float a = yaw + 1.0f + i * 2.1f;
+            markers.Add(x + spread * Mathf.Cos(a), y + top, z + spread * Mathf.Sin(a), 0,
+                new Vector3(0.045f, 0.045f, 0.045f), Palette.Dispersal[2].Darkened(0.35f));
+        }
+    }
+
+    /// <summary>Una frutilla colgando hacia <paramref name="angle"/>, a <paramref name="radius"/> del centro y <paramref name="height"/> del suelo.</summary>
+    void Berry(float x, float y, float z, float angle, float radius, float height, float size, Color color) =>
+        berries.Add(x + radius * Mathf.Cos(angle), y + height + 0.5f * size, z + radius * Mathf.Sin(angle), angle,
+            new Vector3(size, size, size), color);
 
     // ------------------------------------------------------------------ terreno y agua
 
@@ -458,6 +633,8 @@ public partial class World3D : Node3D
         float sunUp = Mathf.Clamp(elevation * 4, 0, 1);
         sun.LightEnergy = 1.25f * sunUp;
         sun.Visible = sunUp > 0;
+        // La sombra de algo de alto h cae a h × esto de su base (la luz va hacia -toSun), con un tope cuando el sol está bajo.
+        shadowPerHeight = sun.Visible ? new Vector3(-toSun.X, 0, -toSun.Z) / Math.Max(toSun.Y, 1 / MaxShadowPerHeight) : Vector3.Zero;
         sun.LightColor = new Color(1f, 0.62f, 0.38f).Lerp(new Color(1f, 0.97f, 0.92f), Mathf.Clamp(elevation * 2, 0, 1));
         moon.LightEnergy = 0.35f * Mathf.Clamp(-elevation * 4, 0, 1);
         moon.Visible = moon.LightEnergy > 0;

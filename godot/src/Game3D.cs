@@ -10,7 +10,8 @@ namespace UtopiaViewer;
 /// (<see cref="Pen3D"/>), las marcas (<see cref="GameMarks3D"/>) y el jugador.
 ///
 /// Controles: WASD o flechas: caminar (relativo a la cámara) · Shift: correr · Espacio: saltar · E: atrapar el conejo más
-/// cercano · Q: soltar el último · C: construir el corral · F: llenar el comedero · R: elegir una pareja en el corral ·
+/// cercano · Q: soltar el último · X: cosechar la planta más cercana · T: sacarla · V: plantar la última que sacaste ·
+/// C: construir el corral · F: llenar el comedero · R: elegir una pareja en el corral ·
 /// P: pausa · arrastrar con el mouse: girar la cámara · rueda: acercar o alejar · M: mapa · Esc: menú (con las opciones de
 /// desarrollador).
 ///
@@ -19,8 +20,8 @@ namespace UtopiaViewer;
 /// </summary>
 public partial class Game3D : Node3D
 {
-    const string Help = "WASD: caminar · Shift: correr · Espacio: saltar · E: atrapar · Q: soltar · C: corral · F: comedero · " +
-                        "R: pareja · P: pausa · Mouse: girar la cámara · Rueda: zoom";
+    const string Help = "WASD: caminar · Shift: correr · Espacio: saltar · E: atrapar · Q: soltar · X: cosechar · " +
+                        "T: sacar planta · V: plantar · C: corral · F: comedero · R: pareja · P: pausa · Mouse: girar la cámara · Rueda: zoom";
     const float RunFactor = 2.5f;
     const float JumpSpeed = 3.2f;            // unidades por segundo: salta ~0,5
     const float Gravity = 9.8f;
@@ -65,6 +66,7 @@ public partial class Game3D : Node3D
         AddChild(player);
         camera = new Camera3D { Fov = 60, Near = 0.05f, Current = true };
         AddChild(camera);
+        world.Camera = camera; // no se dibuja lo que la cámara no ve
         AddChild(new GameHud
         {
             Session = session,
@@ -80,12 +82,13 @@ public partial class Game3D : Node3D
         session.Update(delta);
         world.CameraDistance = distance;
         camera.Far = distance + World3D.ViewUnits + 5;
-        world.SeeThrough = (camera.GlobalPosition, PlayerPosition); // la cámara del cuadro anterior: los árboles no tapan al jugador
+        // Primero el jugador y la cámara: el mundo dibuja solo lo que ve la cámara de este cuadro.
+        PlacePlayer();
+        PlaceCamera();
+        world.SeeThrough = (camera.GlobalPosition, PlayerPosition); // los árboles no tapan al jugador
         world.Sync(session.X, session.Y, session.TickFraction);
         pen.Sync(session.Sim, world);
         caves.Sync(session.Sim, world);
-        PlacePlayer();
-        PlaceCamera();
         marks.Sync(session, world, player.Transform);
     }
 

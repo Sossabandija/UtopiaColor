@@ -141,15 +141,6 @@ public sealed class Creature
     /// Es lo que pasa a sus crías. Null = no se corrió (el gen es el heredado).
     /// </summary>
     public Vec2? EpigeneticBase { get; internal set; }
-    /// <summary>Con dietEpigenetics: si lo último que comió fue un fruto (true) o una planta entera (false). Null = aún no come.</summary>
-    public bool? LastMealFruit { get; internal set; }
-    /// <summary>
-    /// Con dietEpigenetics y sin diploide: la dieta tal como la heredó, antes de correrla hacia lo que comió su madre. Es lo
-    /// que pasa a sus crías. Null = no se corrió.
-    /// </summary>
-    public Vec2? DietEpigeneticBase { get; internal set; }
-    /// <summary>Con dietEpigenetics: cuánto nació corrida su dieta (positivo hacia frugívoro, negativo hacia folívoro).</summary>
-    public double DietImprint { get; internal set; }
     /// <summary>Con saciedad (digestDays): hasta este tick no busca comida.</summary>
     public long DigestUntil { get; internal set; } = long.MinValue;
     /// <summary>Con territorialidad: después de una caza fallida, hasta este tick no busca comida.</summary>
@@ -183,6 +174,10 @@ public sealed class Creature
     /// <summary>Planta: cuántos animales la reclamaron para esconderse.</summary>
     public int CoverClaims { get; internal set; }
     public long LastSeedTick { get; internal set; } = long.MinValue;
+    /// <summary>Planta: cuándo soltó su primera semilla (desde ahí es adulta). long.MinValue = aún no.</summary>
+    public long FirstSeedTick { get; internal set; } = long.MinValue;
+    /// <summary>Planta con cosecha: cuándo la cosechó el jugador por última vez (las frutillas vuelven a madurar). long.MinValue = nunca.</summary>
+    public long LastHarvestTick { get; internal set; } = long.MinValue;
 
     // Casilla donde se cuenta (solo plantas, para el límite por casilla).
     internal int TileX, TileY;

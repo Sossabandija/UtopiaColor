@@ -220,6 +220,9 @@ public sealed class SimConfig
                 Check(p.HeightTolerance > 0, $"{who}: plant.heightTolerance debe ser positivo.");
                 Check(p.SizeLossOnSeed > 0, $"{who}: plant.sizeLossOnSeed debe ser positivo.");
                 Check(p.SeedRangeFactor > 0, $"{who}: plant.seedRangeFactor debe ser positivo.");
+                if (p.Harvest is { } hv)
+                    Check(hv.AfterAdultDays >= 0 && hv.RipenDays > 0,
+                        $"{who}: plant.harvest.afterAdultDays debe ser ≥ 0 y ripenDays positivo.");
                 if (p.Seedling is { } sd)
                 {
                     Check(sd.UntilSize > 0 && sd.UntilSize <= p.SeedAtSize, $"{who}: plant.seedling.untilSize debe estar entre 0 y plant.seedAtSize.");
@@ -331,13 +334,6 @@ public sealed class SimConfig
             {
                 Check(geneNames.Contains(ep.Gene), $"{who}: epigenetics.gene '{ep.Gene}' no existe.");
                 Check(ep.Strength is >= 0 and <= 1, $"{who}: epigenetics.strength debe estar entre 0 y 1.");
-            }
-            if (s.DietEpigenetics is { } de)
-            {
-                Check(s.DietGene != null, $"{who}: dietEpigenetics necesita dietGene.");
-                Check(de.Strength is >= 0 and <= 1, $"{who}: dietEpigenetics.strength debe estar entre 0 y 1.");
-                Check(s.Epigenetics == null || s.Epigenetics.Gene != s.DietGene,
-                    $"{who}: epigenetics.gene no puede ser el dietGene si hay dietEpigenetics.");
             }
             if (s.Diploid is { } dp2)
             {
@@ -766,11 +762,6 @@ public sealed class SpeciesConfig
     /// Animales: epigenética de lo último que comieron. Null = sin efecto, como el original.
     /// </summary>
     public EpigeneticsConfig? Epigenetics { get; set; }
-    /// <summary>
-    /// Animales con dietGene: epigenética de la dieta. La cría nace con la dieta corrida hacia la de un frugívoro si lo
-    /// último que comió su madre fue un fruto, o hacia la de un folívoro si fue una planta entera. Null = sin efecto.
-    /// </summary>
-    public DietEpigeneticsConfig? DietEpigenetics { get; set; }
     /// <summary>Territorialidad: cazar con rivales de su especie cerca sale peor. Null = apagada, como el original.</summary>
     public TerritoryConfig? Territory { get; set; }
     public PlantConfig? Plant { get; set; }
@@ -808,6 +799,11 @@ public sealed class PlantConfig
     public SeedlingConfig? Seedling { get; set; }
     /// <summary>Modos de dispersión de semillas según un gen triangular. Null = apagada (semilla normal, como el original).</summary>
     public DispersalConfig? Dispersal { get; set; }
+    /// <summary>
+    /// Para el juego: la última etapa de la planta, cosechable. Solo lleva la cuenta de cuándo se puede cosechar (no cambia
+    /// la simulación); cosechar, sacar y plantar lo hace el jugador. Null = sin cosecha.
+    /// </summary>
+    public HarvestConfig? Harvest { get; set; }
 }
 
 /// <summary>
@@ -1195,17 +1191,25 @@ public sealed class EpigeneticsConfig
 }
 
 /// <summary>
-/// Epigenética de la dieta (species.dietEpigenetics): la cría nace con su dieta corrida <see cref="Strength"/> del camino
-/// hacia 1 (frugívoro) si lo último que comió su madre fue un fruto, o hacia 0 (folívoro) si fue una planta entera; si
-/// hereda de los dos padres (blend o diploide), hacia el promedio de lo que comieron (0,5 si uno comió fruto y el otro
-/// planta). Si ninguno ha comido, no cambia. Dura una generación: la cría come con la dieta corrida, pero a sus crías les
-/// pasa la dieta sin correr (con diploide se corre lo que se expresa, no los alelos).
+/// La cosecha (plant.harvest, para el juego). Una planta es adulta desde que suelta su primera semilla; <see cref="AfterAdultDays"/>
+/// después pasa a ser cosechable y su cosecha madura en <see cref="RipenDays"/>. Qué da depende de su especialización en
+/// dispersión (<see cref="HarvestKind"/>): las de fruto dan frutillas (vuelven a madurar después de cosecharlas), las de
+/// abrojo trigo y las sin especializar hortalizas (cosecharlas se lleva la planta); las de viento no se cosechan.
 /// </summary>
-public sealed class DietEpigeneticsConfig
+public sealed class HarvestConfig
 {
-    /// <summary>Fracción (0-1) del camino que se corre la dieta de la cría, al nacer y después de la mutación.</summary>
-    public double Strength { get; set; } = 0.1;
+    /// <summary>Días como adulta (desde su primera semilla) hasta que es cosechable.</summary>
+    public double AfterAdultDays { get; set; } = 1;
+    /// <summary>Días que tarda en madurar cada cosecha.</summary>
+    public double RipenDays { get; set; } = 2;
 }
+
+/// <summary>
+/// Qué da una planta al cosecharla (<see cref="HarvestConfig"/>): None (las de viento, o sin plant.harvest), Strawberries (las
+/// de fruto: frutillas, y la planta sigue), Wheat (las de abrojo: trigo) o Vegetable (las sin especializar, o sin
+/// plant.dispersal: una hortaliza); trigo y hortaliza se llevan la planta.
+/// </summary>
+public enum HarvestKind { None, Strawberries, Wheat, Vegetable }
 
 public sealed class DiploidConfig
 {

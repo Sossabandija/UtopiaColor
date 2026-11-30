@@ -4,7 +4,8 @@ namespace UtopiaViewer;
 
 /// <summary>
 /// El jugador en el mundo: un círculo con una marca hacia donde mira, los conejos que lleva (puntos de su color a la espalda)
-/// y un anillo en el conejo que puede atrapar. Se dibuja en coordenadas del mundo, centrado en el jugador.
+/// un anillo en el conejo que puede atrapar y otro en la planta al alcance (verde claro; dorado si tiene la cosecha madura).
+/// Se dibuja en coordenadas del mundo, centrado en el jugador.
 /// </summary>
 public partial class PlayerView : Node2D
 {
@@ -14,6 +15,8 @@ public partial class PlayerView : Node2D
     static readonly Color Shadow = new(0f, 0f, 0f, 0.35f);
     static readonly Color CanCatch = new(1f, 1f, 1f, 0.95f);
     static readonly Color CannotCatch = new(0.6f, 0.6f, 0.6f, 0.8f);
+    static readonly Color PlantRing = new(0.62f, 0.95f, 0.55f, 0.9f);
+    static readonly Color RipeRing = new(1f, 0.82f, 0.25f, 0.95f);
 
     /// <summary>Hacia dónde mira (radianes).</summary>
     public float Facing { get; set; }
@@ -23,6 +26,10 @@ public partial class PlayerView : Node2D
     public Vector2? Target { get; set; }
     /// <summary>¿Lo puede atrapar? (no, si está dentro de su madriguera).</summary>
     public bool TargetCatchable { get; set; }
+    /// <summary>Dónde está la planta más cercana a su alcance, relativo al jugador (null si no hay).</summary>
+    public Vector2? PlantTarget { get; set; }
+    /// <summary>¿Tiene la cosecha madura?</summary>
+    public bool PlantRipe { get; set; }
     /// <summary>Colores de los conejos que lleva.</summary>
     public List<Color> Carried { get; } = [];
 
@@ -34,6 +41,7 @@ public partial class PlayerView : Node2D
             var ring = TargetCatchable ? CanCatch : CannotCatch;
             DrawArc(t, 34, 0, Mathf.Tau, 40, ring, line, true);
         }
+        if (PlantTarget is { } p) DrawArc(p, 24, 0, Mathf.Tau, 32, PlantRipe ? RipeRing : PlantRing, line, true);
 
         // Los conejos que lleva, a la espalda.
         var back = Vector2.FromAngle(Facing + Mathf.Pi);

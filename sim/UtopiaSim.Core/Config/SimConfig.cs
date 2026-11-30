@@ -196,6 +196,8 @@ public sealed class SimConfig
                 Check(ex.PerDay >= 0 && ex.DistanceTiles > 0 && ex.MinFood is >= 0 and <= 1 && ex.MinRest is >= 0 and <= 1 &&
                       ex.Seasons.All(seasonNames.Contains),
                     $"{who}: explore necesita perDay ≥ 0, distanceTiles > 0, minFood y minRest entre 0 y 1, y seasons solo puede tener estaciones de seasons.");
+                Check(ex.CrowdRadiusTiles > 0 && ex.CrowdMin is null or >= 0,
+                    $"{who}: explore.crowdRadiusTiles debe ser positivo y crowdMin ≥ 0.");
             }
             if (s.IdleWander is { } iw)
             {
@@ -999,6 +1001,18 @@ public sealed class ExploreConfig
     public double MinFood { get; set; } = 0.5;
     /// <summary>Solo de día: con el sueño en esto o más (con needs.caps 0,6, 0,9 es con luz 0,75 o más).</summary>
     public double MinRest { get; set; } = 0.9;
+    /// <summary>
+    /// Dispersión por densidad: solo empieza una excursión si tiene más de esto de su especie a crowdRadiusTiles. Null = no
+    /// importa cuántos tenga cerca.
+    /// </summary>
+    public int? CrowdMin { get; set; }
+    /// <summary>Radio (casillas) en que cuenta a los de su especie, para crowdMin y towardEmpty.</summary>
+    public double CrowdRadiusTiles { get; set; } = 3;
+    /// <summary>
+    /// Hacia dónde: de 8 direcciones (en tierra), la que tiene menos de su especie a crowdRadiusTiles del punto de llegada.
+    /// False = una dirección al azar.
+    /// </summary>
+    public bool TowardEmpty { get; set; }
 }
 
 public sealed class IdleWanderConfig

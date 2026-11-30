@@ -2192,9 +2192,32 @@ public sealed class Simulation
             c.TopNeed = -1; // terminó: decide de nuevo qué hacer
             return false;
         }
-        if (!can || !IsBucketTick(c) ||
-            rng.NextDouble() >= ex.PerDay * Config.Movement.TickBucketCount / Config.World.TicksPerDay) return false;
+        if (!can || !IsBucketTick(c)) return false;
+        double crowdRadius = ex.CrowdRadiusTiles * Map.TileSize;
+        if (ex.CrowdMin is int crowdMin && CountNearby(c, crowdRadius) <= crowdMin) return false; // no está amontonado
+        if (rng.NextDouble() >= ex.PerDay * Config.Movement.TickBucketCount / Config.World.TicksPerDay) return false;
         double d = ex.DistanceTiles * Map.TileSize;
+        if (ex.TowardEmpty)
+        {
+            // Hacia donde hay menos de los suyos: de 8 direcciones parejas (con un giro al azar), la de menos vecinos al llegar.
+            double start = rng.Angle(), bestX = 0, bestY = 0;
+            int best = int.MaxValue;
+            for (int k = 0; k < 8; k++)
+            {
+                double a = start + k * Math.PI / 4;
+                double x = Map.Wrap(c.X + d * Math.Cos(a)), y = Map.Wrap(c.Y + d * Math.Sin(a));
+                if (UnderWater(x, y)) continue;
+                int n = CountAround(c, x, y, crowdRadius);
+                if (n >= best) continue;
+                (best, bestX, bestY) = (n, x, y);
+            }
+            if (best == int.MaxValue) return false;
+            if (c.SleepPlace != SleepPlace.None) StopSleeping(c, keepBurrow: false);
+            c.TargetKind = TargetKind.Explore;
+            c.TargetCreature = null;
+            c.TargetPoint = new Vec2(bestX, bestY);
+            return true;
+        }
         for (int i = 0; i < 8; i++)
         {
             double a = rng.Angle();
@@ -2918,27 +2941,30 @@ public sealed class Simulation
     }
 
     /// <summary>Otros vivos de su especie a menos de <paramref name="radius"/> px (posiciones del inicio del tick).</summary>
-    int CountNearby(Creature c, double radius)
+    int CountNearby(Creature c, double radius) => CountAround(c, c.X, c.Y, radius);
+
+    /// <summary>Cuántos de la especie de <paramref name="self"/> (sin contarlo) hay a menos de radius de (x, y).</summary>
+    int CountAround(Creature self, double x, double y, double radius)
     {
         int count = 0, rings = grid.RingsFor(radius);
         if (rings < 0)
         {
-            for (int cell = 0; cell < grid.CellCount; cell++) count += CountIn(grid.Cell(c.Species, cell), c, radius);
+            for (int cell = 0; cell < grid.CellCount; cell++) count += CountIn(grid.Cell(self.Species, cell), self, x, y, radius);
             return count;
         }
         for (int r = 0; r <= rings; r++)
         {
-            grid.CollectRing(c.X, c.Y, r, touchCells);
-            foreach (int cell in touchCells) count += CountIn(grid.Cell(c.Species, cell), c, radius);
+            grid.CollectRing(x, y, r, touchCells);
+            foreach (int cell in touchCells) count += CountIn(grid.Cell(self.Species, cell), self, x, y, radius);
         }
         return count;
     }
 
-    int CountIn(ReadOnlySpan<Creature> cell, Creature self, double radius)
+    int CountIn(ReadOnlySpan<Creature> cell, Creature self, double x, double y, double radius)
     {
         int n = 0;
         foreach (var o in cell)
-            if (o != self && !o.Dead && SameSide(self, o) && Map.LoopDistance(self.X, self.Y, o.X, o.Y) < radius) n++;
+            if (o != self && !o.Dead && SameSide(self, o) && Map.LoopDistance(x, y, o.X, o.Y) < radius) n++;
         return n;
     }
 

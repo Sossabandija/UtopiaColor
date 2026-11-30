@@ -230,6 +230,50 @@ public class WanderTests
         Assert.True(approach / exploring > 1, $"se acercan {approach / exploring:0.00} px por tick");
     }
 
+    static int Neighbors(Simulation sim, Creature c, double x, double y, double radiusTiles) =>
+        sim.Creatures.Count(o => o != c && o.Species == c.Species && sim.Map.LoopDistance(x, y, o.X, o.Y) < radiusTiles * sim.Map.TileSize);
+
+    [Fact]
+    public void Explore_CrowdMin_OnlyTheCrowdedLeave_TowardFewerNeighbors()
+    {
+        var sim = new Simulation(OriginalWith("""
+            { "species": [ { "name": "herbivoro", "explore": { "perDay": 40, "distanceTiles": 6, "minFood": 0.3, "crowdMin": 4,
+                                                               "crowdRadiusTiles": 3, "towardEmpty": true } } ] }
+            """), 1);
+        var exploring = new HashSet<Creature>();
+        int starts = 0, emptier = 0;
+        while (sim.Tick < 2 * sim.Config.World.TicksPerDay)
+        {
+            sim.Step();
+            foreach (var c in sim.Creatures)
+            {
+                if (c.IsPlant) continue;
+                if (c.TargetKind != TargetKind.Explore)
+                {
+                    exploring.Remove(c);
+                    continue;
+                }
+                if (!exploring.Add(c)) continue;
+                // Recién salió (un tick después de decidir): estaba amontonado, y va a donde hay menos de los suyos.
+                starts++;
+                Assert.True(Neighbors(sim, c, c.X, c.Y, 3.2) > 2, $"{c} salió con pocos cerca");
+                if (Neighbors(sim, c, c.TargetPoint.X, c.TargetPoint.Y, 3) < Neighbors(sim, c, c.X, c.Y, 3)) emptier++;
+            }
+        }
+        Assert.True(starts > 30, $"solo {starts} salidas");
+        Assert.True(emptier > 0.8 * starts, $"solo {emptier} de {starts} van a donde hay menos");
+
+        // Con un umbral imposible, nadie sale.
+        var none = new Simulation(OriginalWith("""
+            { "species": [ { "name": "herbivoro", "explore": { "perDay": 40, "minFood": 0.3, "crowdMin": 1000 } } ] }
+            """), 1);
+        for (int i = 0; i < 3000; i++)
+        {
+            none.Step();
+            Assert.DoesNotContain(none.Creatures, c => c.TargetKind == TargetKind.Explore);
+        }
+    }
+
     [Fact]
     public void Explore_OnlyInItsSeasons()
     {
@@ -282,6 +326,8 @@ public class WanderTests
 
     [Theory]
     [InlineData("""{ "species": [ { "name": "herbivoro", "explore": { "distanceTiles": 0 } } ] }""")]
+    [InlineData("""{ "species": [ { "name": "herbivoro", "explore": { "crowdMin": -1 } } ] }""")]
+    [InlineData("""{ "species": [ { "name": "herbivoro", "explore": { "crowdRadiusTiles": 0 } } ] }""")]
     [InlineData("""{ "species": [ { "name": "herbivoro", "explore": { "perDay": -1 } } ] }""")]
     [InlineData("""{ "species": [ { "name": "herbivoro", "explore": { "seasons": [ "verano" ] } } ] }""")] // sin estaciones
     [InlineData("""{ "species": [ { "name": "planta", "explore": {} } ] }""")]

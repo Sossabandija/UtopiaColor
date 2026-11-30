@@ -345,6 +345,9 @@ public class WanderTests
     [InlineData("""{ "species": [ { "name": "herbivoro", "wanderGene": "no_existe" } ] }""")]
     [InlineData("""{ "genes": [ { "name": "rumbo", "shape": "polygon", "sides": 2 } ], "species": [ { "name": "herbivoro", "wanderGene": "rumbo" } ] }""")]
     [InlineData("""{ "species": [ { "name": "planta", "wanderGene": "color" } ] }""")]
+    [InlineData("""{ "species": [ { "name": "planta", "foodChoice": "bestValue" } ] }""")]
+    [InlineData("""{ "species": [ { "name": "herbivoro", "dietEpigenetics": {} } ] }""")]
+    [InlineData("""{ "genes": [ { "name": "dieta", "shape": "polygon", "sides": 2 } ], "species": [ { "name": "herbivoro", "dietGene": "dieta", "dietEpigenetics": { "strength": 1.5 } } ] }""")]
     public void Wander_Validation(string patch)
     {
         Assert.Throws<ConfigException>(() => OriginalWith(patch));

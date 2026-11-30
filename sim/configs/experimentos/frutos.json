@@ -1,0 +1,81 @@
+// Elegir la comida que vale la pena (2026-11-30). Base: ecosistema10.json.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/frutos.json --variants base,conejos,conejos+zorros,juego,conejos+juego,conejos+zorros+juego
+//
+// Hoy (foodChoice nearest) un animal va a lo más cercano que le dé algo, aunque sea casi nada: un conejo con la dieta
+// apenas sobre 0 que no puede comerse una planta entera (por su etapa) se come sus frutos, que le dan 0,5 × dieta
+// calorías. En los primeros 3 días de ecosistema10 (semillas 1-8), el 77% de lo que comen los conejos son frutos de ~0,02
+// calorías; una planta entera da ~0,5-1 (experimentos/diploide_juego.json).
+//
+// Con foodChoice bestValue, de lo que ve elige lo que más calorías le da por cada px de camino, y no va por lo que le da
+// menos de lo que gasta en llegar (la comida que pierde caminando, según needRates y su velocidad). Un conejo gasta
+// ~0,014 de comida por casilla de camino: un fruto de 0,02 vale la pena hasta ~1,4 casillas, y una planta entera de 0,6
+// a 6 casillas rinde más que ese fruto al lado. Un carnívoro gasta ~0,011 por casilla, y una presa le da ~0,6-1,4.
+//
+// Variantes:
+//   conejos  los conejos eligen con bestValue.
+//   zorros   los carnívoros eligen con bestValue.
+//   juego    los conejos de juego.json (sin el miedo, que sin jugador no cambia nada): diploides, con colores recesivos,
+//            liso o manchado, fondo más blanco y la etapa promediada (experimentos/diploide_juego.json, juego+etapa).
+//
+// Resultados (2026-11-30), coexisten al día 100:
+//
+//   variante               semillas 1-32   semillas 33-64   total
+//   base                       19/32           21/32         40/64
+//   conejos                    25/32           18/32         43/64
+//   conejos+zorros             18/32             -
+//   juego                      24/32           25/32         49/64
+//   conejos+juego              29/32           31/32         60/64
+//   conejos+zorros+juego       28/32             -
+//
+// - Con bestValue, al comienzo los conejos comen 1,4 veces más plantas enteras y la mitad de frutos (días 0-3, semillas
+//   1-8: 50% de frutos contra 77%, de 0,035 calorías en promedio contra 0,019), y hay más conejos (días 0-3: ~290-335
+//   contra ~230-255) y más carnívoros en el primer verano (días 3-12: ~34-42 contra ~19-26).
+// - A las plantas no les quita nada: la dieta de los conejos sube un poco más rápido y desde el día ~24 comen más frutos
+//   y siembran más semillas desde el estómago que en la base (días 84-100: ~6.300 por día contra ~4.800-5.000).
+// - En los conejos de juego (con la etapa promediada) suma: 60/64 contra 49/64 (por semilla, 14 coexisten solo con
+//   bestValue y 3 solo sin él; McNemar p ≈ 0,01). Lo que evita son las extinciones de carnívoros: en juego hay 15 en 64
+//   semillas, 12 de carnívoros (3 en el primer verano, 6 en la primavera de los días 84-96); en conejos+juego, 4.
+// - En los conejos de ecosistema10 (haploides) no cambia nada: 43/64 contra 40/64 (p ≈ 0,7). Ahí la etapa preferida
+//   se dispersa (0,13-0,18 en invierno, contra ~0,09 en juego), en invierno quedan ~630-740 plantas (juego ~920-980) y
+//   los conejos se siguen extinguiendo en los inviernos; bestValue cambia extinciones de carnívoros por las de conejos.
+// - Los carnívoros con bestValue no ganan nada (18/32 contra 25/32, y 28/32 contra 29/32): una presa siempre paga el
+//   camino, y elegir la más gorda en vez de la más cercana no les sirve.
+// - Costo (semilla 1, 20 días, un hilo): ~470 ns por animal y tick contra ~400 en ecosistema10; en juego ~450 contra ~475.
+//   Mirar más lejos que lo más cercano cuesta poco, pero con bestValue hay más animales (juego: 4,5k ticks/s contra 7,0k).
+//
+// Adoptado conejos+juego en juego.json (2026-11-30).
+{
+  "base": "../ecosistema10.json",
+  "days": 100,
+  "runs": 32,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "conejos": {
+      "species": [ { "name": "herbivoro", "foodChoice": "bestValue" } ]
+    },
+    "zorros": {
+      "species": [ { "name": "carnivoro", "foodChoice": "bestValue" } ]
+    },
+    "juego": {
+      "genes": [ { "name": "manchas", "shape": "polygon", "sides": 2, "boundary": "clamp", "vertexNames": ["liso", "manchado"] } ],
+      "species": [
+        {
+          "name": "herbivoro",
+          "diploid": {
+            "expressionGene": "manchas",
+            "initialHidden": { "color": { "maxStep": 0.8, "exponent": 0.5 } },
+            "initialHiddenDominance": 0.3,
+            "codominanceBackground": "whitest",
+            "codominanceSwap": 0.01,
+            "incompleteGenes": [ "etapa" ]
+          },
+          "initialGenes": { "manchas": [-1, 0] },
+          "initialJitterByGene": { "manchas": { "maxStep": 1.4, "exponent": 1 } },
+          "mutation": { "manchas": { "maxStep": 0.05, "exponent": 1 } }
+        }
+      ]
+    }
+  }
+}

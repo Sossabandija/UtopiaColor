@@ -105,12 +105,16 @@ public class PlayerFearTests
     /// de experimentos/manchas_blanco.json y la etapa promediada.
     /// </summary>
     [Fact]
-    public void Juego_WithoutFear_IsTheJuegoEtapaVariantOfItsExperiment()
+    public void Juego_WithoutFear_IsTheConejosJuegoVariantOfItsExperiment()
     {
         var juego = SimConfig.Load(ConfigPath("juego.json"));
         juego.Species.Single(s => s.Name == "herbivoro").FearsPlayer = false;
+        var frutos = UtopiaSim.Headless.Experiment.Load(ConfigPath(Path.Combine("experimentos", "frutos.json")));
+        Assert.Equal(frutos.Variants().Single(v => v.Name == "conejos+juego").Config.ToJson(), juego.ToJson());
+        // Los conejos de "juego" en frutos.json son los de juego+etapa en diploide_juego.json.
         var exp = UtopiaSim.Headless.Experiment.Load(ConfigPath(Path.Combine("experimentos", "diploide_juego.json")));
-        Assert.Equal(exp.Variants().Single(v => v.Name == "juego+etapa").Config.ToJson(), juego.ToJson());
+        Assert.Equal(exp.Variants().Single(v => v.Name == "juego+etapa").Config.ToJson(),
+            frutos.Variants().Single(v => v.Name == "juego").Config.ToJson());
         // Los conejos de "juego" son los de manchas_blanco.json.
         var manchas = UtopiaSim.Headless.Experiment.Load(ConfigPath(Path.Combine("experimentos", "manchas_blanco.json")));
         var json = SimConfig.LoadJson(ConfigPath("ecosistema10.json"));

@@ -1017,7 +1017,9 @@ public sealed class Simulation
 
     /// <summary>Lo que un ser pasa a sus crías en el gen g: su gen, o con epigenética no heredable, el gen sin correr.</summary>
     static Vec2 HeritableGene(Creature c, int g) =>
-        g == c.Def.EpigeneticGeneIndex && c.EpigeneticBase is { } inherited ? inherited : c.Genes[g];
+        g == c.Def.EpigeneticGeneIndex && c.EpigeneticBase is { } inherited ? inherited
+        : g == c.Def.DietGeneIndex && c.DietEpigeneticBase is { } diet ? diet
+        : c.Genes[g];
 
     Vec2[] InheritGenes(SpeciesDef sp, Creature parent, Creature? other)
     {
@@ -1376,8 +1378,15 @@ public sealed class Simulation
         Vec2? epigeneticBase = sp.EpigeneticGeneIndex >= 0
             ? MealImprint(sp, genes, a, sp.Config.Diploid != null || sp.Config.Inheritance == Inheritance.Blend ? b : null)
             : null;
+        Vec2? dietBase = null;
+        double dietImprint = 0;
+        if (sp.Config.DietEpigenetics != null)
+            dietBase = DietImprint(sp, genes, a, sp.Config.Diploid != null || sp.Config.Inheritance == Inheritance.Blend ? b : null,
+                out dietImprint);
         var baby = CreateCreature(sp, a.X, a.Y, a.Angle, genes, a.Generation + 1, a, b);
         baby.EpigeneticBase = epigeneticBase;
+        baby.DietEpigeneticBase = dietBase;
+        baby.DietImprint = dietImprint;
         baby.Alleles = alleles;
         expressed.ApplyTo(baby);
         baby.Z = Map.GroundLevel(baby.X, baby.Y) + SpawnHeightAboveGround;
@@ -1412,6 +1421,32 @@ public sealed class Simulation
         var inherited = genes[g];
         genes[g] = space.Project(inherited + (target - inherited) * cfg.Strength);
         return cfg.Heritable || sp.Config.Diploid != null ? null : inherited;
+    }
+
+    /// <summary>
+    /// Epigenética de la dieta: corre la dieta de la cría <c>strength</c> del camino hacia la de un frugívoro si lo último
+    /// que comió la madre fue un fruto, o hacia la de un folívoro si fue una planta entera; con dos padres, hacia el promedio.
+    /// Si ninguno ha comido, no cambia. Devuelve la dieta sin correr si la cría se la pasará así a las suyas (sin diploide),
+    /// o null; <paramref name="shift"/> es cuánto se corrió (en dieta, de 0 a 1).
+    /// </summary>
+    Vec2? DietImprint(SpeciesDef sp, Vec2[] genes, Creature mother, Creature? father, out double shift)
+    {
+        shift = 0;
+        int g = sp.DietGeneIndex;
+        var space = (PolygonSpace)Genes[g].Space;
+        Vec2? Target(bool? fruit) => fruit is bool f ? space.Vertices[f ? 1 : 0] : null; // vértice 1: dieta 1, frugívoro
+        Vec2? meal = (Target(mother.LastMealFruit), Target(father?.LastMealFruit)) switch
+        {
+            ({ } m, { } f) => space.Blend(m, f),
+            ({ } m, null) => m,
+            (null, { } f) => f,
+            _ => null,
+        };
+        if (meal is not { } target) return null;
+        var inherited = genes[g];
+        genes[g] = space.Project(inherited + (target - inherited) * sp.Config.DietEpigenetics!.Strength);
+        shift = space.LinePosition(genes[g]) - space.LinePosition(inherited);
+        return sp.Config.Diploid != null ? null : inherited;
     }
 
     /// <summary>Salto al nacer (o rebote de una semilla) en la dirección dada.</summary>
@@ -2336,7 +2371,9 @@ public sealed class Simulation
                     c.TargetPoint = pen.Feeder;
                     break;
                 }
-                SetTarget(c, FindNearest(c, foodSpecies[c.Species], requireEdible: true, VisionOf(c), bySight: true));
+                SetTarget(c, c.Def.Config.FoodChoice == FoodChoice.BestValue
+                    ? FindBestMeal(c, VisionOf(c))
+                    : FindNearest(c, foodSpecies[c.Species], requireEdible: true, VisionOf(c), bySight: true));
                 if (c.TargetCreature is { } seen && c.Def.Config.FoodMemory != null)
                 {
                     c.FoodMemory = new Vec2(seen.X, seen.Y); // la recuerda donde la vio
@@ -2588,6 +2625,91 @@ public sealed class Simulation
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// foodChoice bestValue: de lo que ve y puede comer, lo que más calorías le da por cada px de camino (a lo menos
+    /// collisionDistancePx), si le da más de lo que gasta en llegar (<see cref="WalkCostPerPx"/>). En un empate, lo más
+    /// cercano. Null si nada vale la pena. Mismas reglas de vista que <see cref="FindNearest"/> con bySight.
+    /// </summary>
+    Creature? FindBestMeal(Creature self, double range)
+    {
+        var speciesList = foodSpecies[self.Species];
+        if (speciesList.Length == 0) return null;
+        sightCutPx = forestTile != null ? forestVisionPx[self.Species] : double.PositiveInfinity;
+        double reach = Config.Movement.CollisionDistancePx;
+        double bestValue = WalkCostPerPx(self), bestDistance = double.PositiveInfinity; // por debajo, no vale la pena
+        double maxCalories = MaxMealCalories(self);
+        Creature? result = null;
+        int rings = grid.RingsFor(range);
+        if (rings < 0)
+        {
+            cellBuffer.Clear();
+            for (int i = 0; i < grid.CellCount; i++) cellBuffer.Add(i);
+            ScanMeals(self, speciesList, range, reach, ref bestValue, ref bestDistance, ref result);
+            return result;
+        }
+        for (int r = 0; r <= rings; r++)
+        {
+            // Más allá, ni la mejor comida posible rinde más que lo que ya encontró.
+            if (r > 0 && maxCalories / Math.Max((r - 1) * grid.CellSize, reach) < bestValue) break;
+            grid.CollectRing(self.X, self.Y, r, cellBuffer);
+            ScanMeals(self, speciesList, range, reach, ref bestValue, ref bestDistance, ref result);
+        }
+        return result;
+    }
+
+    void ScanMeals(Creature self, int[] speciesList, double range, double reach,
+        ref double bestValue, ref double bestDistance, ref Creature? result)
+    {
+        foreach (int s in speciesList)
+        {
+            foreach (int cell in cellBuffer)
+            {
+                foreach (var other in grid.Cell(s, cell))
+                {
+                    if (other == self || other.Dead) continue;
+                    if (pen != null && !SameSide(self, other)) continue; // al otro lado de la cerca: no lo ve
+                    double d = Map.LoopDistance(self.X, self.Y, other.X, other.Y);
+                    if (d >= range) continue;
+                    if (d > sightCutPx && ForestAt(other.X, other.Y)) continue; // en el bosque: de lejos no se lo ve
+                    if (HiddenFrom(other, d)) continue; // escondido en una planta: no lo ve
+                    if (BestMeal(self, other, out double calories) == MealKind.None) continue;
+                    double value = calories / Math.Max(d, reach);
+                    if (value < bestValue || (value == bestValue && d >= bestDistance)) continue;
+                    bestValue = value;
+                    bestDistance = d;
+                    result = other;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Comida que pierde por cada px que camina: needRates de comida × needs.rateScale por tick, dividido por la velocidad a
+    /// la que llega caminando con el hambre que tiene (accel × speed × (1 − hungerSpeedPenalty × comida) × friction /
+    /// (1 − friction) px por tick).
+    /// </summary>
+    double WalkCostPerPx(Creature c)
+    {
+        var m = Config.Movement;
+        double drain = c.Def.Config.NeedRates![Need.Food] * Config.Needs.RateScale;
+        double speed = m.Accel * c.Def.Config.Speed * (1 - m.HungerSpeedPenalty * Math.Min(c.Needs[Need.Food], 1)) *
+                       m.Friction / (1 - m.Friction);
+        return speed > 0 ? drain / speed : double.PositiveInfinity;
+    }
+
+    /// <summary>Lo más que le puede dar una comida a <paramref name="eater"/> (para cortar la búsqueda de FindBestMeal).</summary>
+    double MaxMealCalories(Creature eater)
+    {
+        double max = 0, whole = WholeFactor(eater), fruit = FruitFactor(eater);
+        foreach (int s in foodSpecies[eater.Species])
+        {
+            var sp = Species[s];
+            max = Math.Max(max, sp.Config.CaloriesRate * whole); // tamaño de la planta o comida de la presa: a lo más 1
+            if (sp.Plant.Dispersal?.Fruit is { } f) max = Math.Max(max, f.Calories * fruit);
+        }
+        return max;
     }
 
     void GetTargetPosition(Creature c, double lookAhead, out double x, out double y)
@@ -2921,6 +3043,7 @@ public sealed class Simulation
         c.Needs[Need.Food] = Math.Min(1, c.Needs[Need.Food] + calories);
         c.LastMealTick = Tick;
         if (c.Def.EpigeneticGeneIndex >= 0) c.LastMealGene = prey.Genes[c.Def.EpigeneticGeneIndex];
+        if (c.Def.Config.DietEpigenetics != null) c.LastMealFruit = meal == MealKind.Fruit;
         c.Meals++;
         double digest = c.Def.Config.DigestDays;
         if (digest > 0) c.DigestUntil = Tick + (long)Math.Round(digest * calories * Config.World.TicksPerDay);

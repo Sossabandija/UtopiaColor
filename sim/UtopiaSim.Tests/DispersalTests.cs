@@ -95,6 +95,175 @@ public class DispersalTests
 
     static long Count(Simulation sim, DispersalCounter counter) => sim.Stats.Dispersal[0, (int)counter];
 
+    // ------------------------------------------------------------------ epigenética de la dieta (species.dietEpigenetics)
+
+    /// <summary>Herbívoros generalistas (dieta 0,7: comen frutos y, si no hay, plantas enteras) con dietEpigenetics de fuerza 0,5.</summary>
+    static Simulation DietImprinting(bool diploid)
+    {
+        var config = WithFruit(diet: 0.7);
+        config.Species[1].InitialCount = 60;
+        config.Species[1].DietEpigenetics = new DietEpigeneticsConfig { Strength = 0.5 };
+        if (diploid) config.Species[1].Diploid = new DiploidConfig();
+        return new Simulation(config, seed: 2);
+    }
+
+    static Vec2 DietTarget(Simulation sim, int g, bool fruit) => ((PolygonSpace)sim.Genes[g].Space).Vertices[fruit ? 1 : 0];
+
+    [Fact]
+    public void DietEpigenetics_BabyDietMovesTowardTheMothersLastMeal_ForOneGeneration()
+    {
+        // Un solo padre y sin mutación de dieta: la cría nace con la dieta que hereda corrida la mitad hacia 1 si su madre
+        // comió fruto al último, o hacia 0 si comió una planta entera. Lo que hereda (y pasará a las suyas) es la dieta de la
+        // madre sin su propio corrimiento (DietEpigeneticBase).
+        var sim = DietImprinting(diploid: false);
+        int g = sim.Creatures.First(c => !c.IsPlant).Def.DietGeneIndex;
+        var space = (PolygonSpace)sim.Genes[g].Space;
+        // Las iniciales, como si hubieran nacido corridas: muestran dieta 0,75 y heredan 0,7.
+        foreach (var c in sim.Creatures.Where(c => !c.IsPlant))
+        {
+            c.DietEpigeneticBase = c.Genes[g];
+            c.Genes[g] = new Vec2(0.5, 0);
+        }
+        int fruitMothers = 0, wholeMothers = 0, fromShiftedMother = 0;
+        sim.EventRaised += e =>
+        {
+            if (e.Type is SimEventType.Ate or SimEventType.AteFruit && e.Subject.Def.Name == "herbivoro")
+                Assert.Equal(e.Type == SimEventType.AteFruit, e.Subject.LastMealFruit);
+            if (e.Type != SimEventType.Born || e.Subject.Def.Name != "herbivoro") return;
+            var mother = (Creature)e.Other!;
+            var baby = e.Subject;
+            var inherited = mother.DietEpigeneticBase ?? mother.Genes[g];
+            if (mother.LastMealFruit is bool fruit)
+            {
+                var expected = inherited + (DietTarget(sim, g, fruit) - inherited) * 0.5;
+                Assert.Equal(expected.X, baby.Genes[g].X, 9);
+                Assert.Equal(inherited, baby.DietEpigeneticBase);
+                Assert.Equal(space.LinePosition(baby.Genes[g]) - space.LinePosition(inherited), baby.DietImprint, 9);
+                Assert.Equal(fruit, baby.DietImprint > 0);
+                if (fruit) fruitMothers++;
+                else wholeMothers++;
+            }
+            else
+            {
+                Assert.Equal(inherited, baby.Genes[g]);
+                Assert.Null(baby.DietEpigeneticBase);
+            }
+            if (mother.DietEpigeneticBase is { } b && b != mother.Genes[g]) fromShiftedMother++;
+        };
+        for (int i = 0; i < 4 * sim.Config.World.TicksPerDay && (fruitMothers < 3 || wholeMothers < 3 || fromShiftedMother < 1); i++)
+            sim.Step();
+        Assert.True(fruitMothers >= 3 && wholeMothers >= 3, $"crías de madres que comieron fruto {fruitMothers}, planta {wholeMothers}");
+        Assert.True(fromShiftedMother >= 1, "ninguna cría de una madre corrida");
+        Assert.Null(sim.Creatures.First(c => c.IsPlant).LastMealFruit);
+    }
+
+    [Fact]
+    public void DietEpigenetics_Diploid_ShiftsWhatShows_NotTheAlleles()
+    {
+        // Con dos padres, hacia el promedio de lo que comieron; se corre la dieta que se expresa y los alelos quedan iguales.
+        var sim = DietImprinting(diploid: true);
+        int g = sim.Creatures.First(c => !c.IsPlant).Def.DietGeneIndex;
+        var space = sim.Genes[g].Space;
+        int imprinted = 0;
+        sim.EventRaised += e =>
+        {
+            if (e.Type != SimEventType.Born || e.Subject.Def.Name != "herbivoro") return;
+            var baby = e.Subject;
+            var mother = (Creature)e.Other!;
+            var father = sim.Creatures.Single(c => c.Id == (baby.ParentA == mother.Id ? baby.ParentB : baby.ParentA));
+            Allele a = baby.Alleles![2 * g], b = baby.Alleles[2 * g + 1];
+            var shown = Allele.Express(space, a, b, Expression.Dominance);
+            var targets = new[] { mother.LastMealFruit, father.LastMealFruit }
+                .Where(f => f != null).Select(f => DietTarget(sim, g, f!.Value)).ToList();
+            var expected = targets.Count == 0 ? shown
+                : shown + ((targets.Count == 2 ? space.Blend(targets[0], targets[1]) : targets[0]) - shown) * 0.5;
+            Assert.Equal(expected.X, baby.Genes[g].X, 9);
+            Assert.Null(baby.DietEpigeneticBase);
+            // Los alelos son los de los padres, sin correr (dieta sin mutación).
+            Assert.Contains(a.Value, mother.Alleles!.Select(x => x.Value).Concat(father.Alleles!.Select(x => x.Value)));
+            Assert.Contains(b.Value, mother.Alleles!.Select(x => x.Value).Concat(father.Alleles!.Select(x => x.Value)));
+            if (targets.Count > 0 && baby.DietImprint != 0) imprinted++;
+        };
+        for (int i = 0; i < 4 * sim.Config.World.TicksPerDay && imprinted < 5; i++) sim.Step();
+        Assert.True(imprinted >= 5, $"solo {imprinted} crías corridas");
+    }
+
+    // ------------------------------------------------------------------ qué comer (species.foodChoice)
+
+    /// <summary>
+    /// Un herbívoro con hambre y dieta 0,04 (un fruto le da 0,02 calorías); a <paramref name="fruitTiles"/> casillas, una
+    /// planta con frutos que no puede comerse entera (fuera de su etapa) y, si hay <paramref name="wholeTiles"/>, otra sin
+    /// frutos que sí, al otro lado. Devuelve a cuál va (null si a ninguna en tres turnos de re-buscar).
+    /// </summary>
+    static (Creature? Target, Creature Fruiting, Creature? Whole, Simulation Sim) FoodTarget(
+        FoodChoice choice, double fruitTiles, double? wholeTiles)
+    {
+        var config = WithFruit(diet: 0.04);
+        config.Species[0].InitialCount = wholeTiles == null ? 1 : 2;
+        config.Species[1].InitialCount = 1;
+        config.Species[1].FoodChoice = choice;
+        var sim = new Simulation(config, seed: 2);
+        var plants = sim.Creatures.Where(c => c.IsPlant).ToList();
+        var herb = sim.Creatures.Single(c => !c.IsPlant);
+        double tile = sim.Map.TileSize, halfWidth = sim.Config.Predation.HalfWidth, stage = sim.PreferredStage(herb);
+        int color = sim.MatchGene!.Index;
+        foreach (var p in plants) p.Genes[color] = herb.Genes[color];
+        var fruiting = plants[0];
+        fruiting.PlantSize = stage > 0.5 ? stage - 2.2 * halfWidth : stage + 2.2 * halfWidth; // fuera de su ventana
+        fruiting.Fruits = 3;
+        (fruiting.X, fruiting.Y) = (sim.Map.Wrap(herb.X + fruitTiles * tile), herb.Y);
+        Assert.False(sim.CanEat(herb, fruiting));
+        Assert.True(sim.CanEatFruit(herb, fruiting));
+        Creature? whole = null;
+        if (wholeTiles is double w)
+        {
+            whole = plants[1];
+            whole.PlantSize = stage;
+            whole.Fruits = 0;
+            (whole.X, whole.Y) = (sim.Map.Wrap(herb.X - w * tile), herb.Y);
+            Assert.True(sim.CanEat(herb, whole));
+        }
+        for (int i = 0; i < 3 * sim.Config.Movement.TickBucketCount; i++)
+        {
+            Array.Fill(herb.Needs, 1.0);
+            herb.Needs[Need.Food] = 0.3;
+            sim.Step();
+            if (herb.TargetCreature != null) break;
+        }
+        return (herb.TargetCreature, fruiting, whole, sim);
+    }
+
+    [Fact]
+    public void FoodChoice_BestValue_GoesForTheWholePlant_NotTheTinyFruitNextToIt()
+    {
+        var nearest = FoodTarget(FoodChoice.Nearest, fruitTiles: 1, wholeTiles: 4);
+        Assert.Same(nearest.Fruiting, nearest.Target); // lo más cercano, aunque le dé 0,02
+        var best = FoodTarget(FoodChoice.BestValue, fruitTiles: 1, wholeTiles: 4);
+        Assert.Same(best.Whole, best.Target);
+    }
+
+    [Theory]
+    [InlineData(0.5, true)]  // a la mitad de la distancia en que el fruto paga el camino: va
+    [InlineData(2.0, false)] // al doble: gastaría más de lo que le da
+    public void FoodChoice_BestValue_OnlyGoesIfTheMealPaysTheWalk(double timesBreakEven, bool goes)
+    {
+        // La comida que pierde por px caminando: needRates de comida × rateScale por tick, a su velocidad con comida 0,3.
+        var probe = FoodTarget(FoodChoice.Nearest, fruitTiles: 1, wholeTiles: null);
+        var cfg = probe.Sim.Config;
+        var herb = cfg.Species[1];
+        var m = cfg.Movement;
+        double speed = m.Accel * herb.Speed * (1 - m.HungerSpeedPenalty * 0.3) * m.Friction / (1 - m.Friction);
+        double costPerPx = herb.NeedRates![Need.Food] * cfg.Needs.RateScale / speed;
+        double breakEvenTiles = 0.5 * 0.04 / costPerPx / probe.Sim.Map.TileSize;
+        Assert.InRange(2 * breakEvenTiles, 0.5, m.VisionTiles - 1); // lo ve en los dos casos
+
+        var nearest = FoodTarget(FoodChoice.Nearest, timesBreakEven * breakEvenTiles, wholeTiles: null);
+        Assert.Same(nearest.Fruiting, nearest.Target); // nearest va igual
+        var best = FoodTarget(FoodChoice.BestValue, timesBreakEven * breakEvenTiles, wholeTiles: null);
+        Assert.Equal(goes, best.Target == best.Fruiting);
+        if (!goes) Assert.Null(best.Target);
+    }
+
     [Fact]
     public void Frugivore_EatsFruitWithoutKilling_AndCarriesTheSeeds()
     {

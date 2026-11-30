@@ -245,8 +245,9 @@ public sealed class SimConfig
                 }
                 Check(s.DigestDays == 0 && s.MateRangeTiles == null && s.DietGene == null && s.Territory == null && s.Burrows == null && s.Cover == null &&
                       s.Epigenetics == null && s.Sleep == null && s.ForestVisionTiles == null && s.FoodMemory == null && s.WanderGene == null &&
-                      s.BreedCooldownDays == 0 && s.IdleWander == null && s.DigestMinFood == 0 && s.Explore == null,
-                    $"{who}: digestDays, mateRangeTiles, dietGene, territory, burrows, cover, epigenetics, sleep, forestVisionTiles, foodMemory, wanderGene, breedCooldownDays, idleWander, digestMinFood y explore son solo para animales.");
+                      s.BreedCooldownDays == 0 && s.IdleWander == null && s.DigestMinFood == 0 && s.Explore == null &&
+                      s.FoodChoice == FoodChoice.Nearest,
+                    $"{who}: digestDays, mateRangeTiles, dietGene, territory, burrows, cover, epigenetics, sleep, forestVisionTiles, foodMemory, wanderGene, breedCooldownDays, idleWander, digestMinFood, explore y foodChoice son solo para animales.");
             }
             else
             {
@@ -330,6 +331,13 @@ public sealed class SimConfig
             {
                 Check(geneNames.Contains(ep.Gene), $"{who}: epigenetics.gene '{ep.Gene}' no existe.");
                 Check(ep.Strength is >= 0 and <= 1, $"{who}: epigenetics.strength debe estar entre 0 y 1.");
+            }
+            if (s.DietEpigenetics is { } de)
+            {
+                Check(s.DietGene != null, $"{who}: dietEpigenetics necesita dietGene.");
+                Check(de.Strength is >= 0 and <= 1, $"{who}: dietEpigenetics.strength debe estar entre 0 y 1.");
+                Check(s.Epigenetics == null || s.Epigenetics.Gene != s.DietGene,
+                    $"{who}: epigenetics.gene no puede ser el dietGene si hay dietEpigenetics.");
             }
             if (s.Diploid is { } dp2)
             {
@@ -708,6 +716,11 @@ public sealed class SpeciesConfig
     /// <summary>Con dietExponent > 1 un generalista (dieta 0.5) saca menos de ambas cosas: conviene especializarse.</summary>
     public double DietExponent { get; set; } = 1;
     /// <summary>
+    /// Cómo elige qué comer de lo que ve: nearest (por defecto) lo más cercano que le dé algo, aunque sea casi nada;
+    /// bestValue lo que más calorías le da por cada px de camino, y nada que le dé menos de lo que gasta en llegar.
+    /// </summary>
+    public FoodChoice FoodChoice { get; set; } = FoodChoice.Nearest;
+    /// <summary>
     /// Saciedad: después de comer, no vuelve a buscar comida durante digestDays × calorías de esa comida
     /// (una comida de 0.5 calorías con digestDays 1 = medio día sin cazar). 0 = apagada, como el original.
     /// Ojo: saciado no come aunque se le acabe la comida (salvo con digestMinFood).
@@ -753,6 +766,11 @@ public sealed class SpeciesConfig
     /// Animales: epigenética de lo último que comieron. Null = sin efecto, como el original.
     /// </summary>
     public EpigeneticsConfig? Epigenetics { get; set; }
+    /// <summary>
+    /// Animales con dietGene: epigenética de la dieta. La cría nace con la dieta corrida hacia la de un frugívoro si lo
+    /// último que comió su madre fue un fruto, o hacia la de un folívoro si fue una planta entera. Null = sin efecto.
+    /// </summary>
+    public DietEpigeneticsConfig? DietEpigenetics { get; set; }
     /// <summary>Territorialidad: cazar con rivales de su especie cerca sale peor. Null = apagada, como el original.</summary>
     public TerritoryConfig? Territory { get; set; }
     public PlantConfig? Plant { get; set; }
@@ -875,6 +893,15 @@ public sealed class FruitConfig
 /// Swallowed = el animal se los traga con la planta y sus semillas pasan por su estómago como si hubiera comido los frutos.
 /// </summary>
 public enum FruitsOnEatenPlant { Lost, Fall, Swallowed }
+
+/// <summary>
+/// Cómo elige un animal qué comer (species.foodChoice). Nearest: lo más cercano que le dé algo, como el original. BestValue:
+/// lo que más calorías le da por cada px de camino (a lo menos collisionDistancePx, lo que alcanza a comer sin moverse),
+/// sin contar lo que le da menos de lo que gasta en llegar: la comida que pierde caminando hasta ahí (needRates de comida ×
+/// needs.rateScale por tick, a la velocidad a la que llega con el hambre que tiene: accel × speed × (1 −
+/// hungerSpeedPenalty × comida) × friction / (1 − friction) px por tick).
+/// </summary>
+public enum FoodChoice { Nearest, BestValue }
 
 /// <summary>
 /// Epizoocoria: la planta adulta tiene un abrojo con varias semillas que se pega al primer animal que la toca
@@ -1165,6 +1192,19 @@ public sealed class EpigeneticsConfig
     /// Con diploide nunca se hereda (se corre lo que se expresa, no los alelos).
     /// </summary>
     public bool Heritable { get; set; }
+}
+
+/// <summary>
+/// Epigenética de la dieta (species.dietEpigenetics): la cría nace con su dieta corrida <see cref="Strength"/> del camino
+/// hacia 1 (frugívoro) si lo último que comió su madre fue un fruto, o hacia 0 (folívoro) si fue una planta entera; si
+/// hereda de los dos padres (blend o diploide), hacia el promedio de lo que comieron (0,5 si uno comió fruto y el otro
+/// planta). Si ninguno ha comido, no cambia. Dura una generación: la cría come con la dieta corrida, pero a sus crías les
+/// pasa la dieta sin correr (con diploide se corre lo que se expresa, no los alelos).
+/// </summary>
+public sealed class DietEpigeneticsConfig
+{
+    /// <summary>Fracción (0-1) del camino que se corre la dieta de la cría, al nacer y después de la mutación.</summary>
+    public double Strength { get; set; } = 0.1;
 }
 
 public sealed class DiploidConfig

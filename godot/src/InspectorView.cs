@@ -69,6 +69,11 @@ public partial class InspectorView : Control
             double shift = sim.Genes[eg].Space.Distance(inherited, c.Genes[eg]);
             Line($"Epigenética: nació con su {sim.Genes[eg].Name} corrido {shift:0.000} hacia lo que comió su madre (no lo hereda)", Palette.TextDim);
         }
+        // Epigenética de la dieta (dietEpigenetics): corrida hacia los frutos o las plantas enteras, por lo último que comieron.
+        if (c.DietImprint != 0)
+            Line($"Epigenética: nació con la dieta corrida {Math.Abs(c.DietImprint):0.00} hacia " +
+                 $"{(c.DietImprint > 0 ? "los frutos" : "las plantas enteras")}, por lo último que " +
+                 $"{(c.ParentB != null ? "comieron sus padres" : "comió su madre")} (no lo hereda)", Palette.TextDim);
         // Veda (oldPrey de quien la caza): joven, solo se la caza con la ventana normal; vieja, también con la ancha.
         var veda = sim.Species.FirstOrDefault(sp => sp.Config.OldPrey != null && sim.PreySpeciesOf(sp.Index).Contains(c.Species));
         if (!c.Dead && veda?.Config.OldPrey is { } old)

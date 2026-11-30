@@ -1,0 +1,81 @@
+// Deambular con memoria de comida y con un gen de rumbo (2026-11-29). Base: ecosistema9.json.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/deambular.json --variants base,memoria_conejos,memoria_zorros,memoria_conejos+memoria_zorros,rumbo,diploide,rumbo+diploide
+//
+// Hoy, con hambre y sin comida a la vista, un animal deambula al azar: cada 20 ticks se queda quieto, avanza o gira (a la
+// mitad de la aceleración), así que casi no se aleja.
+//
+// Variantes:
+//   memoria_conejos  los conejos recuerdan dónde vieron comida por última vez (species.foodMemory) y, con hambre y sin
+//                    comida a la vista, en 3 de cada 4 turnos de deambular van hacia allá (bias 0,75). Lo olvidan al día,
+//                    o al llegar a 1 casilla sin ver nada.
+//   memoria_zorros   lo mismo para los carnívoros.
+//   rumbo            un gen de disco "rumbo" en conejos y carnívoros (species.wanderGene): la dirección es su rumbo al
+//                    deambular y la distancia al centro, la probabilidad de seguirlo en cada turno. Parten con rumbo y
+//                    fuerza al azar (jitter 1 desde el centro) y muta hasta 0,1 por cría.
+//   diploide         conejos y carnívoros diploides (diploid, dominancia completa): con rumbo, el rumbo tiene dominante y
+//                    recesivo. Cambia también el color, por eso va también solo.
+//
+// Cuánto deambulan hoy (ecosistema9, semillas 1-4, días 3-33; sonda aparte):
+// - Conejos: deambulan con hambre el 9% del tiempo en verano y otoño y el 27% en invierno (van hacia comida el 43%).
+//   Carnívoros: el 7% (en invierno el 95% hiberna).
+// - Deambulando casi no avanzan: 0,8 px por tick (yendo hacia algo, 4-5), y en una racha se alejan ~0,4 casillas.
+// - El 87-89% de las rachas termina viendo comida (mediana ~0,25 h), pero las de más de 1 h son el 65% del tiempo
+//   deambulando, y el 3% (conejos) y 6% (carnívoros) termina muriendo de hambre.
+// - La comida comestible más cercana estaba a ~8-9 casillas (mediana), justo más allá de lo que ven (5,7 y 6,6 en promedio,
+//   con el bosque): a ~2-3 casillas de caminar en la dirección correcta.
+//
+// Resultado (2026-11-29, semillas 1-16, 100 días; una especie con menos de 2 cuenta como extinta):
+//
+//                                    coexisten  extinciones (s = semilla, h = conejos, c = carnívoros, día)
+//   base (ecosistema9)                 13/16    s4 c42, s12 c40, s16 c9
+//   memoria_conejos                    12/16    s1 c40, s4 c40, s14 h35, s16 c8
+//   memoria_zorros                      5/16    s2 h36, s4 h33, s6 c40, s7 h31, s8 h75, s9 h29, s10 c45, s11 h79, s12 h82,
+//                                               s14 h30, s16 c41
+//   memoria_conejos+memoria_zorros     10/16    s1 c42, s4 h34, s5 h76, s7 h31, s10 h30, s15 c16
+//   rumbo                               9/16    s2 c71, s3 h33, s5 c51, s8 c68, s13 h40, s14 h32, s15 h31
+//   diploide                            3/16    13 extinciones, de conejos y de carnívoros
+//   rumbo+diploide                      0/16    13 de conejos (días 29-37 y 74-78), 3 de carnívoros
+//
+// - memoria_conejos: no cambia nada. Deambulando avanzan algo más (0,8 → 1,1 px por tick), pero el tiempo deambulando es
+//   el mismo: lo que recuerdan es casi siempre donde comieron, y ahí ya no queda comida.
+// - memoria_zorros: los conejos se extinguen en los inviernos (8 semillas). Antes del invierno no cazan más (~80 conejos
+//   por día contra ~90), pero llegan menos conejos al invierno (440 contra 540 el día 24, medianas), quedan menos plantas
+//   (mínimo 151 contra 197) y los conejos bajan de 10 en 6 semillas (base, 3). No está claro por qué.
+// - rumbo: 9/16, más conejos extinguidos en el primer invierno y carnívoros en verano. El gen (semillas 1-4): la fuerza
+//   sube de ~0,5 a ~0,7 hasta el día 60 y vuelve a ~0,55; los rumbos se alinean (de 0,07 a 0,5-0,8: casi todos deambulan
+//   hacia el mismo lado), porque descienden de pocos. Con diploide, igual.
+// - diploide: muy malo, sobre todo con conejos diploides (aparte: conejos diploides 3/16, con 9 extinciones de
+//   carnívoros; carnívoros diploides 8/16). Ojo: juego.json tiene conejos diploides y, sin jugador, coexiste en 3/16
+//   (9 extinciones de carnívoros: días 5-16, 40, 65-88). No es que el color de los conejos varíe más (al día 20, 0,17
+//   contra 0,22 de dispersión) ni que los carnívoros puedan comerse menos conejos (~17% contra ~12%); queda por averiguar.
+// - Costo (semilla 1, 30 días, un hilo): ninguna opción cuesta tiempo por sí misma: cada animal cuesta ~290-300 ns por
+//   tick en todas las variantes (y cada planta ~18 ns), así que el tiempo depende de cuántos hay.
+// No adoptado.
+{
+  "base": "../ecosistema9.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "memoria_conejos": {
+      "species": [ { "name": "herbivoro", "foodMemory": { "days": 1, "bias": 0.75, "forgetTiles": 1 } } ]
+    },
+    "memoria_zorros": {
+      "species": [ { "name": "carnivoro", "foodMemory": { "days": 1, "bias": 0.75, "forgetTiles": 1 } } ]
+    },
+    "rumbo": {
+      "genes": [ { "name": "rumbo", "shape": "disk", "boundary": "clamp" } ],
+      "species": [
+        { "name": "herbivoro", "wanderGene": "rumbo", "initialGenes": { "rumbo": [0, 0] },
+          "initialJitterByGene": { "rumbo": { "maxStep": 1, "exponent": 1 } }, "mutation": { "rumbo": { "maxStep": 0.1, "exponent": 1 } } },
+        { "name": "carnivoro", "wanderGene": "rumbo", "initialGenes": { "rumbo": [0, 0] },
+          "initialJitterByGene": { "rumbo": { "maxStep": 1, "exponent": 1 } }, "mutation": { "rumbo": { "maxStep": 0.1, "exponent": 1 } } }
+      ]
+    },
+    "diploide": {
+      "species": [ { "name": "herbivoro", "diploid": {} }, { "name": "carnivoro", "diploid": {} } ]
+    }
+  }
+}

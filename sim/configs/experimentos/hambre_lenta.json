@@ -1,0 +1,64 @@
+// Saciedad como hambre que sube más lento (2026-11-29), sobre las dos opciones más prometedoras: ecosistema9.json tal cual
+// (28/32) y con memoria suave de los carnívoros + deambular en verano (17/32, saciedad3.json). Base: ecosistema9.json.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/hambre_lenta.json --variants zorros075,zorros05,conejos075,conejos05,zorros075+conejos075,zorros05+conejos05,memoria+verano+zorros075,memoria+verano+zorros05,memoria+verano+conejos075,memoria+verano+conejos05,memoria+verano+zorros075+conejos075,memoria+verano+zorros05+conejos05
+//
+// Variantes (zorros075 y zorros05 son la misma opción con distinto valor, igual conejos075 y conejos05):
+//   memoria     los carnívoros recuerdan dónde vieron comida y, con hambre y sin comida a la vista, en 1 de cada 2 turnos
+//               de deambular van hacia allá (foodMemory, bias 0,5: "memoria+mitad" de saciedad3.json).
+//   verano      en verano, de día y sin nada urgente, conejos y carnívoros deambulan en vez de descansar (idleWander).
+//   zorros075   el hambre de los carnívoros sube al 75% de lo normal (needRates de comida 12,375 en vez de 16,5).
+//   zorros05    al 50% (8,25).
+//   conejos075  el hambre de los conejos sube al 75% (13,5 en vez de 18).
+//   conejos05   al 50% (9).
+//
+// Resultado (2026-11-29, semillas 1-16, 100 días; una especie con menos de 2 cuenta como extinta). Sin cambiar el hambre:
+// ecosistema9 13/16, memoria+verano 10/16.
+//
+//                                          coexisten  conejos máx.  extinciones
+//   zorros075                                 1/16         303       carnívoros (13), conejos (2)
+//   zorros05                                  0/16         181       carnívoros (13), conejos (3)
+//   conejos075                                3/16       1.293       conejos (10), carnívoros (3)
+//   conejos05                                 2/16       1.217       conejos (11), carnívoros (2), plantas (1)
+//   zorros075+conejos075                      3/16         588       carnívoros (9), conejos (4)
+//   zorros05+conejos05                        0/16         265       carnívoros (14), conejos (2)
+//   memoria+verano+zorros075                  4/16         245       carnívoros (12)
+//   memoria+verano+zorros05                   0/16         159       carnívoros (13), conejos (3)
+//   memoria+verano+conejos075                 9/16       1.691       conejos (6), carnívoros (1)
+//   memoria+verano+conejos05                  8/16       2.100       conejos (6), carnívoros (1), plantas (1)
+//   memoria+verano+zorros075+conejos075       5/16       1.187       carnívoros (8), conejos (3)
+//   memoria+verano+zorros05+conejos05         0/16         250       carnívoros (14), conejos (2)
+//
+// - Que el hambre suba más lento empeora en todos los casos.
+// - Carnívoros: sobreviven más al comienzo, acaban con los conejos la primera semana (máximo ~160-300 en vez de ~1.700) y
+//   después se mueren de hambre (días 4-10).
+// - Conejos: sobreviven más, comen más plantas y se extinguen en el primer invierno. Con la memoria de los carnívoros
+//   (que cazan más) casi no se nota (9/16 y 8/16 contra 10/16).
+// No adoptado.
+{
+  "base": "../ecosistema9.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "memoria": {
+      "species": [ { "name": "carnivoro", "foodMemory": { "days": 1, "bias": 0.5, "forgetTiles": 1 } } ]
+    },
+    "verano": {
+      "species": [ { "name": "herbivoro", "idleWander": { "seasons": [ "verano" ] } }, { "name": "carnivoro", "idleWander": { "seasons": [ "verano" ] } } ]
+    },
+    "zorros075": {
+      "species": [ { "name": "carnivoro", "needRates": [ 12.375, 5.0, 4.32, 0, 0, -60 ] } ]
+    },
+    "zorros05": {
+      "species": [ { "name": "carnivoro", "needRates": [ 8.25, 5.0, 4.32, 0, 0, -60 ] } ]
+    },
+    "conejos075": {
+      "species": [ { "name": "herbivoro", "needRates": [ 13.5, 3.3, 4.32, 0, 0, -60 ] } ]
+    },
+    "conejos05": {
+      "species": [ { "name": "herbivoro", "needRates": [ 9.0, 3.3, 4.32, 0, 0, -60 ] } ]
+    }
+  }
+}

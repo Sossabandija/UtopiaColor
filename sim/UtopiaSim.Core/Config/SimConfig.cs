@@ -189,6 +189,13 @@ public sealed class SimConfig
             Check(s.InitialFood is null or > 0 and <= 1, $"{who}: initialFood debe estar entre 0 (sin incluir) y 1.");
             Check(s.InitialFood == null || s.Kind == SpeciesKind.Animal, $"{who}: initialFood es solo para animales.");
             Check(s.BreedMinFood is >= 0 and <= 1, $"{who}: breedMinFood debe estar entre 0 y 1.");
+            Check(s.BreedCooldownDays >= 0, $"{who}: breedCooldownDays no puede ser negativo.");
+            if (s.IdleWander is { } iw)
+            {
+                var seasonNames = Seasons?.List.Select(x => x.Name).ToList() ?? [];
+                Check(iw.MinRest is >= 0 and <= 1 && iw.Seasons.All(seasonNames.Contains),
+                    $"{who}: idleWander necesita minRest entre 0 y 1, y seasons solo puede tener estaciones de seasons.");
+            }
             Check(s.PredationHalfWidth is null or > 0, $"{who}: predationHalfWidth debe ser positivo.");
             Check(s.PredationHalfWidth == null || s.Kind == SpeciesKind.Animal, $"{who}: predationHalfWidth es solo para animales.");
             if (s.OldPrey is { } op)
@@ -228,14 +235,16 @@ public sealed class SimConfig
                             $"{who}: plant.dispersal.burr: maxSeeds y maxOnPlant ≥ 1, dropEveryDays > 0.");
                 }
                 Check(s.DigestDays == 0 && s.MateRangeTiles == null && s.DietGene == null && s.Territory == null && s.Burrows == null && s.Cover == null &&
-                      s.Epigenetics == null && s.Sleep == null && s.ForestVisionTiles == null,
-                    $"{who}: digestDays, mateRangeTiles, dietGene, territory, burrows, cover, epigenetics, sleep y forestVisionTiles son solo para animales.");
+                      s.Epigenetics == null && s.Sleep == null && s.ForestVisionTiles == null && s.FoodMemory == null && s.WanderGene == null &&
+                      s.BreedCooldownDays == 0 && s.IdleWander == null && s.DigestMinFood == 0,
+                    $"{who}: digestDays, mateRangeTiles, dietGene, territory, burrows, cover, epigenetics, sleep, forestVisionTiles, foodMemory, wanderGene, breedCooldownDays, idleWander y digestMinFood son solo para animales.");
             }
             else
             {
                 Check(s.NeedRates is { Length: Need.Count }, $"{who}: needRates debe tener {Need.Count} valores ({string.Join(", ", Need.Names)}).");
                 Check(s.Speed >= 0, $"{who}: speed no puede ser negativo.");
                 Check(s.DigestDays >= 0, $"{who}: digestDays no puede ser negativo.");
+                Check(s.DigestMinFood is >= 0 and <= 1, $"{who}: digestMinFood debe estar entre 0 y 1.");
                 Check(s.MateRangeTiles is null or > 0, $"{who}: mateRangeTiles debe ser positivo.");
                 Check(s.ForestVisionTiles is null or >= 0, $"{who}: forestVisionTiles no puede ser negativo.");
                 Check(s.Plant == null, $"{who}: plant es solo para plantas.");
@@ -296,6 +305,12 @@ public sealed class SimConfig
             }
             if (!string.IsNullOrEmpty(s.PreferredStageGene))
                 Check(IsLineGene(s.PreferredStageGene), $"{who}: preferredStageGene '{s.PreferredStageGene}' debe ser un gen polygon de 2 lados (una línea).");
+            if (s.FoodMemory is { } fm)
+                Check(fm.Days > 0 && fm.Bias is >= 0 and <= 1 && fm.ForgetTiles >= 0,
+                    $"{who}: foodMemory necesita days > 0, bias entre 0 y 1 y forgetTiles ≥ 0.");
+            if (!string.IsNullOrEmpty(s.WanderGene))
+                Check(Genes.Any(g => g.Name == s.WanderGene && g.Shape == GeneShape.Disk),
+                    $"{who}: wanderGene '{s.WanderGene}' debe ser un gen de disco (shape disk).");
             if (!string.IsNullOrEmpty(s.DietGene))
             {
                 Check(IsLineGene(s.DietGene), $"{who}: dietGene '{s.DietGene}' debe ser un gen polygon de 2 lados (una línea).");
@@ -619,6 +634,15 @@ public sealed class SpeciesConfig
     /// </summary>
     public double? InitialFood { get; set; }
     /// <summary>
+    /// Animales: después de tener una cría, los dos padres no crían en estos días (no buscan pareja y no aceptan a quien los
+    /// busca). 0 = pueden volver a criar apenas tengan ganas, como el original.
+    /// </summary>
+    public double BreedCooldownDays { get; set; }
+    /// <summary>
+    /// Animales: de día, sin nada urgente, deambulan en vez de descansar (ver <see cref="IdleWanderConfig"/>). Null = descansan.
+    /// </summary>
+    public IdleWanderConfig? IdleWander { get; set; }
+    /// <summary>
     /// Animales: solo crían con al menos esta comida (0-1). Con menos, no buscan pareja y no aceptan a quien los busca.
     /// 0 = siempre, como el original (tener una cría le quita a cada padre 1/3 de su comida).
     /// </summary>
@@ -672,8 +696,14 @@ public sealed class SpeciesConfig
     /// <summary>
     /// Saciedad: después de comer, no vuelve a buscar comida durante digestDays × calorías de esa comida
     /// (una comida de 0.5 calorías con digestDays 1 = medio día sin cazar). 0 = apagada, como el original.
+    /// Ojo: saciado no come aunque se le acabe la comida (salvo con digestMinFood).
     /// </summary>
     public double DigestDays { get; set; }
+    /// <summary>
+    /// La saciedad (digestDays) se corta si la comida baja de esto (0-1): con hambre vuelve a buscar comida aunque no haya
+    /// terminado de digerir. 0 = no se corta, como antes.
+    /// </summary>
+    public double DigestMinFood { get; set; }
     /// <summary>Hasta qué distancia (casillas) encuentra pareja. Null = movement.visionTiles, como el original.</summary>
     public double? MateRangeTiles { get; set; }
     /// <summary>Refugio: zona del terreno donde nadie puede comerse a esta especie. Null = sin refugio, como el original.</summary>
@@ -687,6 +717,15 @@ public sealed class SpeciesConfig
     /// mirando hacia adentro desde afuera. Null = world.forest.visionTiles.
     /// </summary>
     public double? ForestVisionTiles { get; set; }
+    /// <summary>Animales: recuerdan dónde vieron comida por última vez y, con hambre y sin comida a la vista, van hacia allá (ver <see cref="FoodMemoryConfig"/>). Null = no.</summary>
+    public FoodMemoryConfig? FoodMemory { get; set; }
+    /// <summary>
+    /// Animales: un gen de disco que le da a cada uno un rumbo al deambular (con hambre o buscando pareja, sin nada a la
+    /// vista): la dirección del punto en el disco es el rumbo y su distancia al centro, la probabilidad de seguirlo en cada
+    /// turno de deambular (en el centro, al azar como siempre). Se hereda y muta como los demás genes (con diploid, con
+    /// dominancia). Null = deambulan al azar.
+    /// </summary>
+    public string? WanderGene { get; set; }
     /// <summary>Animales: duermen en un lugar (arbusto, madriguera, bosque o cueva; ver <see cref="SleepConfig"/>). Null = donde estén.</summary>
     public SleepConfig? Sleep { get; set; }
     /// <summary>Cobertura: se esconde en plantas grandes, donde los cazadores lo ven solo de cerca. Null = sin cobertura, como el original.</summary>
@@ -920,6 +959,37 @@ public sealed class SleepConfig
     /// a la mitad).
     /// </summary>
     public double DrainFactor { get; set; }
+}
+
+/// <summary>
+/// Memoria de comida: cada vez que ve comida (al buscarla con hambre), recuerda dónde estaba. Si después tiene hambre y no
+/// ve comida, en cada turno de deambular (cada movement.tickBucketCount ticks) va hacia ese lugar con probabilidad bias, y
+/// si no, deambula al azar como siempre. Lo olvida a los days días, o al llegar a forgetTiles del lugar sin ver nada.
+/// </summary>
+/// <summary>
+/// Deambular sin nada que hacer: de día (el sueño en minRest o más), si lo más urgente es descansar, deambula en vez de
+/// quedarse quieto o ir a dormir, solo en las estaciones de seasons (vacío = todo el año). Con foodMemory, en su turno de
+/// re-buscar se fija si ve comida y la recuerda.
+/// </summary>
+public sealed class IdleWanderConfig
+{
+    /// <summary>Estaciones (por nombre) en que deambula; vacío = todo el año.</summary>
+    public List<string> Seasons { get; set; } = [];
+    /// <summary>
+    /// Solo con el sueño en esto o más (la necesidad va de needs.caps de sueño a medianoche a 1 a mediodía): con caps 0,6,
+    /// 0,9 es con luz 0,75 o más.
+    /// </summary>
+    public double MinRest { get; set; } = 0.9;
+}
+
+public sealed class FoodMemoryConfig
+{
+    /// <summary>Cuánto dura el recuerdo (días).</summary>
+    public double Days { get; set; } = 1;
+    /// <summary>En cada turno de deambular con hambre, probabilidad de ir hacia lo recordado (0-1).</summary>
+    public double Bias { get; set; } = 0.75;
+    /// <summary>A qué distancia del lugar recordado (casillas) lo olvida si no ve comida.</summary>
+    public double ForgetTiles { get; set; } = 1;
 }
 
 public sealed class BurrowConfig

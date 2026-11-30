@@ -23,6 +23,8 @@ public sealed class Simulation
     const double FleeAimWindow = 0.25;
     const double MaxVzToJump = 1;
     const double SpawnHeightAboveGround = 0.1;
+    /// <summary>Deambulando hacia un rumbo (foodMemory, wanderGene), avanza si mira a menos de esto (radianes, 45°).</summary>
+    const double WanderAimWindow = Math.PI / 4;
 
     readonly List<Creature> creatures = [];
     readonly Rng rng;
@@ -53,6 +55,7 @@ public sealed class Simulation
     double sightCutPx = double.PositiveInfinity; // FindNearest: a los que están en el bosque, no los ve más allá de esto
     readonly List<Bush> bushes = [];
     readonly int[] sleepPlaces, noDrainPlaces; // por especie: species.sleep.places y noDrainIn, como bits 1 << SleepPlace
+    readonly bool[] biasedWander; // por especie: ¿deambula con foodMemory o wanderGene?
     readonly bool[]? hibernationOpen; // por especie: ¿es tiempo de hibernar? (null si ninguna hiberna)
     bool cavesPending;                // alguno llegó a su cueva en este tick
     readonly bool burrowsChange;      // alguna madriguera se puede derrumbar (por abandono o por el tiempo)
@@ -156,6 +159,7 @@ public sealed class Simulation
             ? (sp.Config.ForestVisionTiles ?? f.VisionTiles) * Map.TileSize
             : double.PositiveInfinity).ToArray();
         sleepPlaces = species.Select(sp => PlaceBits(sp.Config.Sleep?.Places)).ToArray();
+        biasedWander = species.Select(sp => sp.Config.FoodMemory != null || sp.WanderGeneIndex >= 0).ToArray();
         noDrainPlaces = species.Select(sp => PlaceBits(sp.Config.Sleep?.NoDrainIn)).ToArray();
         burrSpecies = species.Where(sp => sp.Plant.Dispersal?.Burr != null && sp.IsPlant).Select(sp => sp.Index).ToArray();
         if (burrSpecies.Length > 0) grid.BurrCounts = new int[grid.BucketCount];
@@ -385,8 +389,8 @@ public sealed class Simulation
         return meal;
     }
 
-    /// <summary>¿Está digiriendo (saciedad) y por eso no busca comida?</summary>
-    public bool IsDigesting(Creature c) => Tick < c.DigestUntil;
+    /// <summary>¿Está digiriendo (saciedad) y por eso no busca comida? Con digestMinFood, no si ya tiene hambre.</summary>
+    public bool IsDigesting(Creature c) => Tick < c.DigestUntil && c.Needs[Need.Food] >= c.Def.Config.DigestMinFood;
 
     /// <summary>¿Está esperando después de una caza fallida (territorialidad)?</summary>
     public bool IsHuntCooldown(Creature c) => Tick < c.HuntCooldownUntil;
@@ -2130,9 +2134,11 @@ public sealed class Simulation
         if (IsBucketTick(c) && c.Def.Config.Territory is { MaxRivalsToBreed: int maxRivals } t)
             c.TooCrowdedToBreed = CountNearby(c, t.RadiusTiles * Map.TileSize) > maxRivals;
         int skip = (IsDigesting(c) || IsHuntCooldown(c) ? 1 << Need.Food : 0) |
-                   (c.TooCrowdedToBreed || !FedEnoughToBreed(c) || (pen != null && !CanBreedInPen(c)) ? 1 << Need.Mate : 0);
+                   (c.TooCrowdedToBreed || !FedEnoughToBreed(c) || Tick < c.BreedReadyTick || (pen != null && !CanBreedInPen(c)) ? 1 << Need.Mate : 0);
         int next = ArgMin(c.Needs, skip);
-        bool sleeps = sleepPlaces[c.Species] != 0 && next == Need.Rest && !(pen != null && InPen(c));
+        bool idle = next == Need.Rest && c.Def.Config.IdleWander is { } iw && c.Needs[Need.Rest] >= iw.MinRest && InSeason(iw.Seasons) &&
+                    !(pen != null && InPen(c));
+        bool sleeps = sleepPlaces[c.Species] != 0 && next == Need.Rest && !idle && !(pen != null && InPen(c));
         if (c.SleepPlace != SleepPlace.None && !sleeps) StopSleeping(c, keepBurrow: next == Need.Safety);
         if (next != Need.Safety)
         {
@@ -2152,6 +2158,10 @@ public sealed class Simulation
         {
             Sleep(c, c.Def.Config.Sleep!);
         }
+        else if (idle)
+        {
+            IdleWander(c);
+        }
         else
         {
             if (IsBucketTick(c) || next != c.TopNeed || research) Search(c, next);
@@ -2160,6 +2170,26 @@ public sealed class Simulation
         c.TopNeed = next;
         ApplyIntent(c);
         if (c.Def.Config.Burrows is { Dig: not null } dig) Dig(c, dig);
+    }
+
+    /// <summary>¿Es una de estas estaciones (por nombre)? Vacío = todo el año.</summary>
+    bool InSeason(List<string> seasons) =>
+        seasons.Count == 0 || Config.Seasons is { } ss && seasons.Contains(ss.List[SeasonIndex].Name);
+
+    /// <summary>
+    /// idleWander: sin nada urgente, de día, deambula. Con foodMemory, en su turno de re-buscar se fija si ve comida y la
+    /// recuerda (sin ir hacia ella).
+    /// </summary>
+    void IdleWander(Creature c)
+    {
+        SetTarget(c, null);
+        if (c.Def.Config.FoodMemory != null && IsBucketTick(c) &&
+            FindNearest(c, foodSpecies[c.Species], requireEdible: true, VisionOf(c), bySight: true) is { } seen)
+        {
+            c.FoodMemory = new Vec2(seen.X, seen.Y);
+            c.FoodMemoryTick = Tick;
+        }
+        c.Intent = Intent.Wander;
     }
 
     void UpdateNeeds(Creature c)
@@ -2246,6 +2276,11 @@ public sealed class Simulation
                     break;
                 }
                 SetTarget(c, FindNearest(c, foodSpecies[c.Species], requireEdible: true, VisionOf(c), bySight: true));
+                if (c.TargetCreature is { } seen && c.Def.Config.FoodMemory != null)
+                {
+                    c.FoodMemory = new Vec2(seen.X, seen.Y); // la recuerda donde la vio
+                    c.FoodMemoryTick = Tick;
+                }
                 break;
             case Need.Water:
                 c.TargetKind = TargetKind.Water;
@@ -2583,13 +2618,27 @@ public sealed class Simulation
 
         if ((it & Intent.Wander) != 0)
         {
-            if (IsBucketTick(c)) c.WanderAction = rng.Below(4); // 0 quieto, 1 avanzar, 2 y 3 girar
+            if (IsBucketTick(c)) c.WanderAction = biasedWander[c.Species] ? ChooseWander(c) : rng.Below(4); // 0 quieto, 1 avanzar, 2 y 3 girar
             double wa = m.WanderAccel * speed * hungerMult;
             switch (c.WanderAction)
             {
                 case 1: c.Vx += cos * wa; c.Vy += sin * wa; break;
                 case 2: c.Angle -= m.TurnSpeed; break;
                 case 3: c.Angle += m.TurnSpeed; break;
+                case 4:
+                    double mdx = Map.Delta(c.FoodMemory.X - c.X), mdy = Map.Delta(c.FoodMemory.Y - c.Y);
+                    if (mdx * mdx + mdy * mdy <= Sq(c.Def.Config.FoodMemory!.ForgetTiles * Map.TileSize))
+                    {
+                        c.FoodMemoryTick = -1; // llegó y no ve nada: lo olvida y se queda quieto hasta su próximo turno
+                        c.WanderAction = 0;
+                        break;
+                    }
+                    SteerWander(c, Math.Atan2(mdy, mdx), wa, cos, sin);
+                    break;
+                case 5:
+                    var heading = c.Genes[c.Def.WanderGeneIndex];
+                    SteerWander(c, Math.Atan2(heading.Y, heading.X), wa, cos, sin);
+                    break;
             }
         }
 
@@ -2597,6 +2646,37 @@ public sealed class Simulation
         if ((it & Intent.TurnNeg) != 0) c.Angle -= m.TurnSpeed;
         if ((it & Intent.TurnPos) != 0) c.Angle += m.TurnSpeed;
         c.Angle = MathUtil.WrapAngle(c.Angle);
+    }
+
+    static double Sq(double x) => x * x;
+
+    /// <summary>
+    /// En su turno de deambular, con foodMemory o wanderGene: con hambre y recordando dónde vio comida, va hacia allá con
+    /// probabilidad foodMemory.bias (4); si no, sigue su rumbo con probabilidad igual al largo de su gen (5); si no, al azar.
+    /// </summary>
+    int ChooseWander(Creature c)
+    {
+        if (c.Def.Config.FoodMemory is { } mem && c.TopNeed == Need.Food && c.FoodMemoryTick >= 0)
+        {
+            if (Tick - c.FoodMemoryTick > mem.Days * Config.World.TicksPerDay) c.FoodMemoryTick = -1; // se le olvidó
+            else if (rng.NextDouble() < mem.Bias) return 4;
+        }
+        if (c.Def.WanderGeneIndex >= 0 && rng.NextDouble() < c.Genes[c.Def.WanderGeneIndex].Length) return 5;
+        return rng.Below(4);
+    }
+
+    /// <summary>Deambula hacia <paramref name="heading"/>: gira hacia allá y avanza si ya mira más o menos hacia allá.</summary>
+    void SteerWander(Creature c, double heading, double wa, double cos, double sin)
+    {
+        double turn = Config.Movement.TurnSpeed;
+        double diff = MathUtil.WrapAngle(heading - c.Angle);
+        if (diff <= -turn) c.Angle -= turn;
+        else if (diff >= turn) c.Angle += turn;
+        if (Math.Abs(diff) < WanderAimWindow)
+        {
+            c.Vx += cos * wa;
+            c.Vy += sin * wa;
+        }
     }
 
     // ------------------------------------------------------------------ física y acciones
@@ -2848,6 +2928,7 @@ public sealed class Simulation
         if (partner.Dead || partner.Captured || partner.Hibernating || partner == c || partner.Species != c.Species) return;
         if (c.TooCrowdedToBreed || partner.TooCrowdedToBreed) return; // territorio: con demasiados rivales cerca no se cría
         if (!FedEnoughToBreed(c) || !FedEnoughToBreed(partner)) return; // breedMinFood: con hambre no se cría
+        if (Tick < c.BreedReadyTick || Tick < partner.BreedReadyTick) return; // breedCooldownDays: crió hace poco
         if (Distance3(c, partner) >= Config.Movement.CollisionDistancePx) return;
         if (pen != null)
         {
@@ -2868,6 +2949,8 @@ public sealed class Simulation
 
         var baby = SpawnBaby(c, partner, c.Def, childFood, childWater);
         c.Needs[Need.Mate] = Math.Min(1, c.Needs[Need.Mate] + Config.Needs.MateCooldown);
+        if (c.Def.Config.BreedCooldownDays > 0)
+            c.BreedReadyTick = partner.BreedReadyTick = Tick + (long)Math.Round(c.Def.Config.BreedCooldownDays * Config.World.TicksPerDay);
         c.Children++;
         partner.Children++;
         c.RecentChild = baby;

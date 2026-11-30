@@ -1,0 +1,78 @@
+// Memoria de los zorros con más saciedad, menos crías y deambular sin hambre en verano (2026-11-29). Base: ecosistema9.json.
+// Todas las variantes que se corren llevan "memoria" (lo pedido); se buscan los valores que mejor equilibran.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/saciedad.json --variants memoria,memoria+zorros075,memoria+zorros1,memoria+conejos025,memoria+conejos05,memoria+crianza05,memoria+crianza1,memoria+verano
+//
+// Variantes (zorros075 y zorros1 son la misma opción con distinto valor, igual conejos025/conejos05 y crianza05/crianza1):
+//   memoria      los carnívoros recuerdan dónde vieron comida por última vez y, con hambre y sin comida a la vista, en 3
+//                de cada 4 turnos de deambular van hacia allá (species.foodMemory, como memoria_zorros de deambular.json).
+//   zorros075    saciedad de los carnívoros (digestDays): 0,75 en vez de 0,5. Después de comer no buscan comida por
+//                digestDays × calorías días (un conejo da hasta 2 calorías).
+//   zorros1      lo mismo con 1.
+//   conejos025   saciedad de los conejos: 0,25 (en ecosistema9, 0: buscan comida apenas es lo más urgente). Una planta da
+//                ~0,3-0,7 calorías.
+//   conejos05    lo mismo con 0,5.
+//   crianza05    después de tener una cría, los dos padres no crían en medio día (species.breedCooldownDays), conejos y
+//                carnívoros.
+//   crianza1     lo mismo con 1 día.
+//   verano       en verano, de día y sin nada urgente, conejos y carnívoros deambulan en vez de descansar o ir a dormir; los
+//                carnívoros, de paso, recuerdan la comida que ven (species.idleWander).
+//
+// Antes (ecosistema9 con memoria de los zorros, semillas 1-4, días 3-23, de día): los conejos tienen como lo más urgente
+// la comida el 58% del tiempo, el peligro el 20% y cuidar a su cría el 11%, y tienen 0,84 crías por individuo y día; los
+// carnívoros cuidan a su cría el 49% del tiempo (y comen el 30%), están saciados el 69% y tienen 1,95 crías por
+// individuo y día, casi todas muertas de hambre. Descansar es lo más urgente de día el 0% (conejos) y el 8% (carnívoros).
+//
+// Resultado (2026-11-29, semillas 1-16, 100 días; una especie con menos de 2 cuenta como extinta). ecosistema9 sin
+// memoria: 13/16.
+//
+//                         coexisten  días hasta la 1ª extinción  qué se extingue
+//   memoria                  5/16          60                   conejos en los inviernos (8), carnívoros (3)
+//   memoria+zorros075        1/16          17                   carnívoros (15)
+//   memoria+zorros1          0/16           5                   carnívoros (16)
+//   memoria+conejos025       1/16          10                   carnívoros (13)
+//   memoria+conejos05        0/16           3                   carnívoros (16)
+//   memoria+crianza05        0/16          16                   carnívoros (15)
+//   memoria+crianza1         0/16           6                   carnívoros (16)
+//   memoria+verano           9/16         100                   conejos (4), carnívoros (3)
+//
+// - Solo "verano" ayuda (5 → 9/16).
+// - Más saciedad hunde a los carnívoros en los primeros días: saciado no busca comida aunque se le acabe. Ya con 0,5
+//   (ecosistema9), ~45% de los carnívoros que mueren de hambre en los primeros 4 días estaba saciado; con 1, la mayoría.
+//   Con saciedad, ~65% de los conejos está saciado en cualquier momento aunque su comida media baje a 0,25: mueren de
+//   hambre sin buscar comida, quedan ~100 en vez de ~460, y los carnívoros se quedan sin presas. Por eso la segunda ronda
+//   (saciedad2.json) corta la saciedad con hambre (digestMinFood).
+// - Esperar para criar no deja crecer a los conejos (máximo ~190-480 en vez de ~1.050) y los carnívoros mueren de hambre.
+{
+  "base": "../ecosistema9.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "memoria": {
+      "species": [ { "name": "carnivoro", "foodMemory": { "days": 1, "bias": 0.75, "forgetTiles": 1 } } ]
+    },
+    "zorros075": {
+      "species": [ { "name": "carnivoro", "digestDays": 0.75 } ]
+    },
+    "zorros1": {
+      "species": [ { "name": "carnivoro", "digestDays": 1 } ]
+    },
+    "conejos025": {
+      "species": [ { "name": "herbivoro", "digestDays": 0.25 } ]
+    },
+    "conejos05": {
+      "species": [ { "name": "herbivoro", "digestDays": 0.5 } ]
+    },
+    "crianza05": {
+      "species": [ { "name": "herbivoro", "breedCooldownDays": 0.5 }, { "name": "carnivoro", "breedCooldownDays": 0.5 } ]
+    },
+    "crianza1": {
+      "species": [ { "name": "herbivoro", "breedCooldownDays": 1 }, { "name": "carnivoro", "breedCooldownDays": 1 } ]
+    },
+    "verano": {
+      "species": [ { "name": "herbivoro", "idleWander": { "seasons": [ "verano" ] } }, { "name": "carnivoro", "idleWander": { "seasons": [ "verano" ] } } ]
+    }
+  }
+}

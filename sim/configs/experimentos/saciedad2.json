@@ -1,0 +1,65 @@
+// Segunda ronda de saciedad.json (2026-11-29): la saciedad se corta con hambre, y sobre eso deambular en verano, más
+// saciedad y menos crías. Base: ecosistema9.json. Todas las variantes que se corren llevan "memoria" y "tope".
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/saciedad2.json --variants memoria+tope,memoria+verano+tope,memoria+verano+tope+zorros1,memoria+verano+tope+conejos025,memoria+verano+tope+conejos05,memoria+verano+tope+zorros1+conejos025,memoria+verano+tope+crianza_zorros,memoria+verano+tope+crianza_conejos
+//
+// Variantes (conejos025 y conejos05 son la misma opción con distinto valor):
+//   memoria          los carnívoros recuerdan dónde vieron comida (como en saciedad.json).
+//   verano           en verano, de día y sin nada urgente, deambulan en vez de descansar (como en saciedad.json).
+//   tope             la saciedad se corta si la comida baja de 0,5 (species.digestMinFood), en conejos y carnívoros: sin
+//                    esto, un animal saciado no busca comida aunque se le acabe.
+//   zorros1          saciedad de los carnívoros 1 (en vez de 0,5).
+//   conejos025       saciedad de los conejos 0,25 (en vez de 0).
+//   conejos05        lo mismo con 0,5.
+//   crianza_zorros   los carnívoros no crían de nuevo en medio día (breedCooldownDays 0,5); los conejos, como siempre.
+//   crianza_conejos  los conejos no crían de nuevo en un cuarto de día; los carnívoros, como siempre.
+//
+// Resultado (2026-11-29, semillas 1-16, 100 días):
+//
+//                                             coexisten  conejos máx.  extinciones
+//   memoria+tope                                 0/16         208       carnívoros los días 5-8 (15), conejos (1)
+//   memoria+verano+tope                          0/16         205       carnívoros los días 4-13 (14)
+//   memoria+verano+tope+zorros1                  1/16         270       carnívoros los días 5-23 (14)
+//   memoria+verano+tope+conejos025               2/16         301       carnívoros los días 4-17 (14)
+//   memoria+verano+tope+conejos05                0/16         332       carnívoros los días 5-41 (16)
+//   memoria+verano+tope+crianza_zorros           6/16         378       carnívoros los días 6-9 (9), conejos (1)
+//   memoria+verano+tope+crianza_conejos          0/16         145       carnívoros los días 4-17 (16)
+//   memoria+verano+tope+zorros1+conejos025       1/16         215       carnívoros los días 4-10 (14)
+//
+// - Con el tope todo se hunde al comienzo: los carnívoros ya no se mueren de hambre saciados, así que cazan más, acaban
+//   con los conejos la primera semana (no pasan de ~200-300) y después se mueren de hambre. La saciedad que los mataba
+//   también frenaba la caza.
+// - Lo que más compensa es que los carnívoros críen menos (crianza_zorros, 6/16); más saciedad casi no.
+{
+  "base": "../ecosistema9.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "memoria": {
+      "species": [ { "name": "carnivoro", "foodMemory": { "days": 1, "bias": 0.75, "forgetTiles": 1 } } ]
+    },
+    "verano": {
+      "species": [ { "name": "herbivoro", "idleWander": { "seasons": [ "verano" ] } }, { "name": "carnivoro", "idleWander": { "seasons": [ "verano" ] } } ]
+    },
+    "tope": {
+      "species": [ { "name": "herbivoro", "digestMinFood": 0.5 }, { "name": "carnivoro", "digestMinFood": 0.5 } ]
+    },
+    "zorros1": {
+      "species": [ { "name": "carnivoro", "digestDays": 1 } ]
+    },
+    "conejos025": {
+      "species": [ { "name": "herbivoro", "digestDays": 0.25 } ]
+    },
+    "conejos05": {
+      "species": [ { "name": "herbivoro", "digestDays": 0.5 } ]
+    },
+    "crianza_zorros": {
+      "species": [ { "name": "carnivoro", "breedCooldownDays": 0.5 } ]
+    },
+    "crianza_conejos": {
+      "species": [ { "name": "herbivoro", "breedCooldownDays": 0.25 } ]
+    }
+  }
+}

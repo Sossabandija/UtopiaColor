@@ -25,6 +25,7 @@ public sealed class SpeciesDef
             if (Plant.Dispersal?.Gene == g.Name) DispersalGeneIndex = g.Index;
             if (config.Burrows is { MaxColorDistance: not null } b && b.ColorGene == g.Name) BurrowColorGeneIndex = g.Index;
             if (config.Epigenetics is { } ep && ep.Gene == g.Name) EpigeneticGeneIndex = g.Index;
+            if (config.WanderGene == g.Name) WanderGeneIndex = g.Index;
         }
         Mutation = mutation;
         InitialGenes = initial;
@@ -58,4 +59,7 @@ public sealed class SpeciesDef
 
     /// <summary>Epigenética: índice del gen que se corre hacia lo último que comió la madre, o -1 si no hay.</summary>
     public int EpigeneticGeneIndex { get; } = -1;
+
+    /// <summary>Índice del gen de rumbo al deambular (wanderGene), o -1 si deambula al azar.</summary>
+    public int WanderGeneIndex { get; } = -1;
 }

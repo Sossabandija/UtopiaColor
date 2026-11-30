@@ -22,7 +22,7 @@ sealed record Variant(string Name, string[] Mechanisms, JsonObject Json, SimConf
 /// </summary>
 sealed class Experiment
 {
-    public const int MaxMechanisms = 6;
+    public const int MaxMechanisms = 8;
     static readonly string[] Keys = ["base", "days", "runs", "firstSeed", "mechanisms"];
 
     Experiment(string name, JsonObject baseJson, List<(string Name, JsonObject Patch)> mechanisms)

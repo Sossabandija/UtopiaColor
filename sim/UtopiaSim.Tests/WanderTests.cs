@@ -1,0 +1,239 @@
+using System.Text.Json.Nodes;
+using static UtopiaSim.Tests.SimulationTests;
+
+namespace UtopiaSim.Tests;
+
+/// <summary>Deambular: memoria de comida (species.foodMemory) y gen de rumbo (species.wanderGene).</summary>
+public class WanderTests
+{
+    static SimConfig OriginalWith(string patch) =>
+        SimConfig.FromJson((JsonObject)JsonMerge.Apply(SimConfig.LoadJson(ConfigPath("original.json")),
+            SimConfig.ParseObject(patch, "parche"))!, "parche");
+
+    static bool WandersForFood(Creature c) =>
+        !c.IsPlant && c.TopNeed == Need.Food && c.TargetKind == TargetKind.None && (c.Intent & Intent.Wander) != 0;
+
+    [Fact]
+    public void FoodMemory_TheyRememberWhereTheySawFood_AndGoBackThere()
+    {
+        var sim = new Simulation(OriginalWith("""
+            { "species": [ { "name": "herbivoro", "foodMemory": { "days": 1, "bias": 1, "forgetTiles": 1 } },
+                           { "name": "carnivoro", "foodMemory": { "days": 1, "bias": 1, "forgetTiles": 1 } } ] }
+            """), 1);
+        int buckets = sim.Config.Movement.TickBucketCount;
+        double approach = 0;
+        int steering = 0, sawFood = 0;
+        var before = new Dictionary<Creature, double>();
+        while (sim.Tick < 2 * sim.Config.World.TicksPerDay)
+        {
+            sim.Step();
+            foreach (var c in sim.Creatures)
+            {
+                if (c.IsPlant) continue;
+                if (c.TopNeed == Need.Food && c.TargetKind == TargetKind.Creature)
+                {
+                    Assert.True(c.FoodMemoryTick >= 0, "vio comida y no la recuerda");
+                    sawFood++;
+                }
+                if (!WandersForFood(c)) continue;
+                // Recién en su turno: con bias 1, si recuerda algo (y no llegó ni se le olvidó), va hacia allá.
+                if (sim.Tick % buckets == c.TickBucket)
+                    Assert.True(c.WanderAction == 4 || c.FoodMemoryTick < 0 || c.WanderAction == 0, $"{c}: acción {c.WanderAction}");
+                if (c.WanderAction == 4)
+                {
+                    double d = sim.Map.LoopDistance(c.X, c.Y, c.FoodMemory.X, c.FoodMemory.Y);
+                    if (before.TryGetValue(c, out double prev))
+                    {
+                        approach += prev - d;
+                        steering++;
+                    }
+                    before[c] = d;
+                }
+                else before.Remove(c);
+            }
+        }
+        Assert.True(sawFood > 100);
+        Assert.True(steering > 500, $"solo {steering} ticks yendo hacia lo recordado");
+        Assert.True(approach / steering > 0.5, $"se acerca {approach / steering:0.00} px por tick"); // se acerca, no da vueltas
+    }
+
+    [Fact]
+    public void WanderGene_TheyWanderTowardsTheirHeading()
+    {
+        // Todos con el gen en el borde del disco hacia +x (fuerza 1): al deambular siguen ese rumbo.
+        var sim = new Simulation(OriginalWith("""
+            { "genes": [ { "name": "rumbo", "shape": "disk", "boundary": "clamp" } ],
+              "species": [
+                { "name": "herbivoro", "wanderGene": "rumbo", "initialGenes": { "rumbo": [1, 0] },
+                  "initialJitterByGene": { "rumbo": { "maxStep": 0 } } },
+                { "name": "carnivoro", "wanderGene": "rumbo", "initialGenes": { "rumbo": [1, 0] },
+                  "initialJitterByGene": { "rumbo": { "maxStep": 0 } } } ] }
+            """), 1);
+        double vx = 0, vy = 0;
+        int n = 0;
+        while (sim.Tick < sim.Config.World.TicksPerDay)
+        {
+            sim.Step();
+            foreach (var c in sim.Creatures)
+            {
+                if (c.IsPlant || c.TargetKind != TargetKind.None || (c.Intent & Intent.Wander) == 0 || c.WanderAction != 5) continue;
+                vx += c.Vx;
+                vy += c.Vy;
+                n++;
+            }
+        }
+        Assert.True(n > 500, $"solo {n} ticks siguiendo su rumbo");
+        Assert.True(vx / n > 1, $"velocidad media hacia +x {vx / n:0.00} px/tick");
+        Assert.True(Math.Abs(vy / n) < 0.3 * vx / n, $"velocidad media en y {vy / n:0.00}");
+    }
+
+    [Fact]
+    public void WanderGene_AtTheCenter_TheyWanderAtRandom()
+    {
+        // Fuerza 0 (el centro del disco): nunca siguen el rumbo.
+        var sim = new Simulation(OriginalWith("""
+            { "genes": [ { "name": "rumbo", "shape": "disk", "boundary": "clamp" } ],
+              "species": [ { "name": "herbivoro", "wanderGene": "rumbo", "initialGenes": { "rumbo": [0, 0] },
+                             "initialJitterByGene": { "rumbo": { "maxStep": 0 } } } ] }
+            """), 1);
+        for (int i = 0; i < 2000; i++)
+        {
+            sim.Step();
+            Assert.DoesNotContain(sim.Creatures, c => !c.IsPlant && c.WanderAction == 5);
+        }
+    }
+
+    [Fact]
+    public void BreedCooldown_ParentsDoNotBreedAgainTooSoon()
+    {
+        var sim = new Simulation(OriginalWith("""
+            { "species": [ { "name": "herbivoro", "breedCooldownDays": 0.5 }, { "name": "carnivoro", "breedCooldownDays": 0.5 } ] }
+            """), 1);
+        long cooldown = sim.Config.World.TicksPerDay / 2;
+        var last = new Dictionary<Creature, long>();
+        int births = 0;
+        sim.EventRaised += e =>
+        {
+            if (e.Type != SimEventType.Mated) return;
+            births++;
+            foreach (var parent in new[] { e.Subject, e.Other! })
+            {
+                if (last.TryGetValue(parent, out long t)) Assert.True(sim.Tick - t >= cooldown, $"{parent} crió de nuevo a los {sim.Tick - t} ticks");
+                last[parent] = sim.Tick;
+                Assert.Equal(sim.Tick + cooldown, parent.BreedReadyTick);
+            }
+        };
+        while (sim.Tick < 2 * sim.Config.World.TicksPerDay) sim.Step();
+        Assert.True(births > 20, $"solo {births} crías");
+    }
+
+    [Fact]
+    public void IdleWander_ByDayWithNothingUrgent_TheyWander_AndRememberFood()
+    {
+        // Saciados mucho tiempo y sin poder criar: de día lo más urgente suele ser descansar. Con idleWander deambulan.
+        var sim = new Simulation(OriginalWith("""
+            { "species": [
+                { "name": "herbivoro", "digestDays": 2, "breedCooldownDays": 5, "idleWander": {}, "sleep": {},
+                  "foodMemory": { "days": 1 } },
+                { "name": "carnivoro", "digestDays": 2, "breedCooldownDays": 5, "idleWander": {} } ],
+              "world": { "forest": {} } }
+            """), 1);
+        int idle = 0, remembered = 0;
+        while (sim.Tick < 2 * sim.Config.World.TicksPerDay)
+        {
+            sim.Step();
+            foreach (var c in sim.Creatures)
+            {
+                if (c.IsPlant || c.TopNeed != Need.Rest) continue;
+                if (c.Needs[Need.Rest] >= 0.9)
+                {
+                    Assert.Equal(Intent.Wander, c.Intent);
+                    Assert.False(c.Asleep);
+                    Assert.Equal(TargetKind.None, c.TargetKind);
+                    idle++;
+                    if (c.FoodMemoryTick == sim.Tick) remembered++;
+                }
+                else Assert.NotEqual(Intent.Wander, c.Intent); // al atardecer y de noche, descansa o duerme como siempre
+            }
+        }
+        Assert.True(idle > 1000, $"solo {idle} ticks deambulando sin nada que hacer");
+        Assert.True(remembered > 10, $"solo {remembered} veces recordó comida deambulando");
+    }
+
+    [Fact]
+    public void IdleWander_OnlyInItsSeasons()
+    {
+        // Estaciones de 1 día: invierno, verano. Deambulan sin nada que hacer solo en invierno (el día 1).
+        var sim = new Simulation(OriginalWith("""
+            { "seasons": { "lengthDays": 1, "list": [ { "name": "invierno" }, { "name": "verano" } ] },
+              "species": [ { "name": "herbivoro", "digestDays": 0.5, "breedCooldownDays": 5, "idleWander": { "seasons": [ "invierno" ] } },
+                           { "name": "carnivoro", "digestDays": 0.5, "breedCooldownDays": 5, "idleWander": { "seasons": [ "invierno" ] } } ] }
+            """), 1);
+        int summer = 0, winter = 0, summerIdle = 0;
+        while (sim.Tick < 2 * sim.Config.World.TicksPerDay)
+        {
+            sim.Step();
+            int n = sim.Creatures.Count(c => !c.IsPlant && c.TopNeed == Need.Rest && c.Intent == Intent.Wander);
+            if (sim.Day < 1) winter += n;
+            else
+            {
+                summer += n;
+                summerIdle += sim.Creatures.Count(c => !c.IsPlant && c.TopNeed == Need.Rest && c.Needs[Need.Rest] >= 0.9);
+            }
+        }
+        Assert.True(winter > 100, $"solo {winter} en invierno");
+        Assert.True(summerIdle > 100, $"solo {summerIdle} sin nada que hacer en verano"); // los había, pero no deambulan
+        Assert.Equal(0, summer);
+    }
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(0.5)]
+    public void DigestMinFood_SatietyEndsWhenHungry(double minFood)
+    {
+        // Saciedad larga: sin tope, muchos mueren de hambre saciados; con tope 0,5, nadie está saciado con menos de 0,5.
+        var sim = new Simulation(OriginalWith($$"""
+            { "species": [ { "name": "carnivoro", "digestDays": 3, "digestMinFood": {{minFood.ToString(System.Globalization.CultureInfo.InvariantCulture)}} } ] }
+            """), 1);
+        int starvedSated = 0, satedHungry = 0;
+        sim.EventRaised += e =>
+        {
+            if (e.Type == SimEventType.Died && e.Cause == DeathCause.Starved && !e.Subject.IsPlant && sim.IsDigesting(e.Subject)) starvedSated++;
+        };
+        while (sim.Tick < 2 * sim.Config.World.TicksPerDay)
+        {
+            sim.Step();
+            satedHungry += sim.Creatures.Count(c => !c.IsPlant && sim.IsDigesting(c) && c.Needs[Need.Food] < 0.5);
+        }
+        if (minFood == 0)
+        {
+            Assert.True(starvedSated > 0, "sin tope, ninguno murió de hambre saciado");
+            Assert.True(satedHungry > 0);
+        }
+        else
+        {
+            Assert.Equal(0, starvedSated);
+            Assert.Equal(0, satedHungry);
+        }
+    }
+
+    [Theory]
+    [InlineData("""{ "species": [ { "name": "herbivoro", "digestMinFood": 1.5 } ] }""")]
+    [InlineData("""{ "species": [ { "name": "planta", "digestMinFood": 0.5 } ] }""")]
+    [InlineData("""{ "species": [ { "name": "herbivoro", "breedCooldownDays": -1 } ] }""")]
+    [InlineData("""{ "species": [ { "name": "planta", "breedCooldownDays": 1 } ] }""")]
+    [InlineData("""{ "species": [ { "name": "herbivoro", "idleWander": { "minRest": 1.5 } } ] }""")]
+    [InlineData("""{ "species": [ { "name": "herbivoro", "idleWander": { "seasons": [ "verano" ] } } ] }""")] // sin estaciones
+    [InlineData("""{ "species": [ { "name": "planta", "idleWander": {} } ] }""")]
+    [InlineData("""{ "species": [ { "name": "herbivoro", "foodMemory": { "days": 0 } } ] }""")]
+    [InlineData("""{ "species": [ { "name": "herbivoro", "foodMemory": { "bias": 1.5 } } ] }""")]
+    [InlineData("""{ "species": [ { "name": "herbivoro", "foodMemory": { "forgetTiles": -1 } } ] }""")]
+    [InlineData("""{ "species": [ { "name": "planta", "foodMemory": {} } ] }""")]
+    [InlineData("""{ "species": [ { "name": "herbivoro", "wanderGene": "no_existe" } ] }""")]
+    [InlineData("""{ "genes": [ { "name": "rumbo", "shape": "polygon", "sides": 2 } ], "species": [ { "name": "herbivoro", "wanderGene": "rumbo" } ] }""")]
+    [InlineData("""{ "species": [ { "name": "planta", "wanderGene": "color" } ] }""")]
+    public void Wander_Validation(string patch)
+    {
+        Assert.Throws<ConfigException>(() => OriginalWith(patch));
+    }
+}

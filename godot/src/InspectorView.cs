@@ -128,6 +128,15 @@ public partial class InspectorView : Control
                 c.Def.Config.Hibernation?.MinFood is { } minFood && c.Needs[Need.Food] < minFood)
                 status += $" · con hambre para hibernar (necesita comida {minFood:0.00})";
             if (!c.Dead) Line($"Ahora: {Doing(sim, c)}{status}", Colors.White);
+            if (c.Def.Config.FoodMemory != null && c.FoodMemoryTick >= 0)
+                Line($"Recuerda comida a {sim.Map.LoopDistance(c.X, c.Y, c.FoodMemory.X, c.FoodMemory.Y) / sim.Map.TileSize:0.0} casillas " +
+                     $"(la vio hace {(sim.Tick - c.FoodMemoryTick) / ticksPerDay * 24:0.0} h)");
+            if (c.Def.WanderGeneIndex >= 0)
+            {
+                var heading = c.Genes[c.Def.WanderGeneIndex];
+                double degrees = (Math.Atan2(heading.Y, heading.X) * 180 / Math.PI + 360) % 360;
+                Line($"Rumbo al deambular: {degrees:0}° · lo sigue {100 * heading.Length:0}% de las veces");
+            }
             if (c.Def.StageGeneIndex >= 0) Line($"Prefiere presas en etapa {sim.PreferredStage(c):0.00} (0 = temprano, 1 = tardío)");
             bool seedsWorld = sim.Species.Any(sp => sp.IsPlant && sp.Plant.Dispersal != null);
             string carried = $"{c.SeedsInGut} semillas en el estómago · {c.BurrsCarried} abrojos";

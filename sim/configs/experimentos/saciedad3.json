@@ -1,0 +1,62 @@
+// Tercera ronda de saciedad.json (2026-11-29): sobre memoria+verano (9/16, lo mejor con memoria de los zorros), menos
+// crías de los carnívoros, memoria más suave y un tope bajo. Base: ecosistema9.json. Todas las variantes que se corren
+// llevan "memoria" y "verano".
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/saciedad3.json --variants memoria+verano+crianza05,memoria+verano+crianza025,memoria+verano+mitad,memoria+verano+tope025,memoria+verano+crianza05+mitad
+//
+// Variantes (crianza05 y crianza025 son la misma opción con distinto valor):
+//   memoria     los carnívoros recuerdan dónde vieron comida (como en saciedad.json).
+//   verano      en verano, de día y sin nada urgente, deambulan en vez de descansar (como en saciedad.json).
+//   crianza05   los carnívoros no crían de nuevo en medio día (breedCooldownDays); los conejos, como siempre.
+//   crianza025  lo mismo con un cuarto de día.
+//   mitad       memoria más suave: van hacia lo recordado en 1 de cada 2 turnos de deambular (bias 0,5 en vez de 0,75).
+//   tope025     la saciedad de los carnívoros se corta si su comida baja de 0,25 (digestMinFood; en saciedad2.json, 0,5
+//               para los dos).
+//
+// Resultado (2026-11-29, semillas 1-16, 100 días). memoria+verano (saciedad.json): 9/16; ecosistema9: 13/16.
+//
+//                                     coexisten  extinciones (s = semilla, h = conejos, c = carnívoros, día)
+//   memoria+verano+crianza05             7/16    s1 c8, s2 c19, s4 c7, s7 h76, s8 c40, s9 h35, s11 c42, s13 c6, s16 h31
+//   memoria+verano+crianza025            6/16    s1 c4, s4 c18, s5 c21, s6 c41, s9 c17, s10 c11, s12 h76, s13 c7, s15 h35, s16 c5
+//   memoria+verano+mitad                10/16    s2 c54, s3 c88, s10 h35, s11 h80, s15 c40, s16 c8
+//   memoria+verano+tope025               2/16    12 extinciones de carnívoros, casi todas los días 5-8
+//   memoria+verano+crianza05+mitad      10/16    s8 c40, s12 c9, s13 c9, s14 h29, s15 c45, s16 c52
+//
+// - Lo mejor con memoria: memoria más suave (mitad), 10/16, con o sin menos crías de los carnívoros.
+// - Que los carnívoros críen menos, sin el tope, empeora (con los carnívoros cazando como siempre, se quedan cortos).
+// - Hasta un tope bajo (0,25) hunde el comienzo.
+//
+// Para confirmar (semillas 17-32): memoria+verano+mitad 7/16 (17/32 en total); verano solo, sin memoria (con -r 32),
+// 7/16 y 9/16 (16/32), contra 28/32 de ecosistema9. Deambular en verano ayuda con la memoria de los carnívoros (5 → 9/16)
+// pero empeora sin ella.
+// Costo (semilla 1, 20 días, un hilo): memoria+verano+mitad ~326 ns por animal y tick contra ~312 en ecosistema9 (+4%:
+// los que deambulan sin nada urgente buscan comida para recordarla).
+// Conclusión de las tres rondas: con memoria de los carnívoros, lo mejor es memoria+verano+mitad (17/32), muy por debajo
+// de ecosistema9 sin memoria (28/32). No adoptado.
+{
+  "base": "../ecosistema9.json",
+  "days": 100,
+  "runs": 16,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "memoria": {
+      "species": [ { "name": "carnivoro", "foodMemory": { "days": 1, "bias": 0.75, "forgetTiles": 1 } } ]
+    },
+    "verano": {
+      "species": [ { "name": "herbivoro", "idleWander": { "seasons": [ "verano" ] } }, { "name": "carnivoro", "idleWander": { "seasons": [ "verano" ] } } ]
+    },
+    "crianza05": {
+      "species": [ { "name": "carnivoro", "breedCooldownDays": 0.5 } ]
+    },
+    "crianza025": {
+      "species": [ { "name": "carnivoro", "breedCooldownDays": 0.25 } ]
+    },
+    "mitad": {
+      "species": [ { "name": "carnivoro", "foodMemory": { "bias": 0.5 } } ]
+    },
+    "tope025": {
+      "species": [ { "name": "carnivoro", "digestMinFood": 0.25 } ]
+    }
+  }
+}

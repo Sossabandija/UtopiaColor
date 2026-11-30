@@ -98,7 +98,14 @@ public sealed class Creature
     internal int TickBucket;
     /// <summary>(Especie, celda) de la grilla en el último Rebuild, con abrojos en juego; -1 si nació después.</summary>
     internal int GridBucket = -1;
+    /// <summary>Qué hace al deambular hasta su próximo turno: 0 quieto, 1 avanzar, 2 y 3 girar, 4 hacia la comida que recuerda, 5 hacia su rumbo (wanderGene).</summary>
     internal int WanderAction = -1;
+    /// <summary>Con species.breedCooldownDays: desde qué tick puede volver a criar.</summary>
+    public long BreedReadyTick { get; internal set; }
+    /// <summary>Con species.foodMemory: dónde vio comida por última vez (px).</summary>
+    public Vec2 FoodMemory { get; internal set; }
+    /// <summary>Con species.foodMemory: en qué tick vio esa comida; -1 = no recuerda nada.</summary>
+    public long FoodMemoryTick { get; internal set; } = -1;
 
     // --- Vida y ficha ---
     public bool Dead { get; internal set; }

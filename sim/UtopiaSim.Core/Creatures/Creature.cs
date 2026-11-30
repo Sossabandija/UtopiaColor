@@ -41,10 +41,16 @@ public sealed class Creature
     /// </summary>
     public int HiddenAllele(int g)
     {
-        if (Alleles is not { } al || Expression == Expression.Incomplete) return -1;
+        if (Alleles is not { } al || Averaged(g)) return -1;
         if (g < 64 && (BackgroundByRule >> g & 1) != 0) return (BackgroundIsSecond >> g & 1) != 0 ? 0 : 1;
         return Allele.Hidden(al[2 * g], al[2 * g + 1]);
     }
+
+    /// <summary>
+    /// Genética diploide: ¿expresa el gen <paramref name="g"/> el promedio de sus dos alelos (dominancia incompleta, del
+    /// individuo o de ese gen: diploid.incompleteGenes)?
+    /// </summary>
+    public bool Averaged(int g) => Alleles != null && (Expression == Expression.Incomplete || Def.IsIncompleteGene(g));
 
     /// <summary>Con codominancia: el valor de sus manchas en el gen <paramref name="g"/> (el alelo que no es el fondo), o null.</summary>
     public Vec2? PatchValue(int g) =>

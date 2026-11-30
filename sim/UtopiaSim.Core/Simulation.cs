@@ -962,7 +962,8 @@ public sealed class Simulation
         {
             if (g == eg) continue;
             Allele a = alleles[2 * g], b = alleles[2 * g + 1];
-            if (whitest && Genes[g].Space is DiskSpace)
+            if (sp.IsIncompleteGene(g)) genes[g] = Genes[g].Space.Blend(a.Value, b.Value); // diploid.incompleteGenes
+            else if (whitest && Genes[g].Space is DiskSpace)
             {
                 double wa = a.Value.LengthSquared, wb = b.Value.LengthSquared;
                 int shown = wa < wb ? 0 : wb < wa ? 1 : a.Dominance >= b.Dominance ? 0 : 1;

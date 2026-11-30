@@ -20,6 +20,11 @@
 // - Cuál de los dos colores muestra un liso (y la dieta de todos) lo decide la dominancia: cada alelo lleva un número de 0
 //   a 1 que se hereda con él (y cambia hasta ±0,05 en cada cría), y se ve el mayor.
 // Por qué así, y no dominancia incompleta (el promedio de los dos): experimentos/expresion.json.
+//
+// Etapa (desde 2026-11-30): el tamaño de planta que prefiere comer cada conejo se expresa como el promedio de sus dos
+// alelos (incompleteGenes). Con dominancia completa, su variación quedaba oculta en los recesivos y se acumulaba, entre
+// todos se comían plantas de todos los tamaños y en invierno se acababan: coexistía 5-6 de 32 semillas sin jugador, y
+// con el promedio, 24-25 de 32 (ecosistema10.json, 19-21 de 32; experimentos/diploide_juego.json, variante juego+etapa).
 {
   "extends": "ecosistema10.json",
   "genes": [
@@ -34,7 +39,8 @@
         "initialHidden": { "color": { "maxStep": 0.8, "exponent": 0.5 } },
         "initialHiddenDominance": 0.3,
         "codominanceBackground": "whitest",
-        "codominanceSwap": 0.01
+        "codominanceSwap": 0.01,
+        "incompleteGenes": [ "etapa" ]
       },
       // Lisos (esquina -1), salvo los que la variación inicial lleva más allá del medio: ~14% (salto hasta 1,4, en
       // dirección al azar: la mitad vuelve a la esquina, y de la otra mitad 3 de cada 10 pasan el medio).

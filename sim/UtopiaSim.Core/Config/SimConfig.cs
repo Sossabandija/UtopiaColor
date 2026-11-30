@@ -341,6 +341,9 @@ public sealed class SimConfig
                     $"{who}: diploid.codominanceBackground whitest admite hasta 64 genes.");
                 foreach (var hidden in dp2.InitialHidden.Keys)
                     Check(geneNames.Contains(hidden), $"{who}: diploid.initialHidden: no existe el gen '{hidden}'.");
+                foreach (var averaged in dp2.IncompleteGenes)
+                    Check(geneNames.Contains(averaged) && averaged != dp2.ExpressionGene,
+                        $"{who}: diploid.incompleteGenes: '{averaged}' debe ser un gen que existe y no el expressionGene.");
                 if (dp2.ExpressionGene is { } eg)
                     Check(Genes.Any(g => g.Name == eg && g.Shape == GeneShape.Polygon && g.Sides is 2 or 3),
                         $"{who}: diploid.expressionGene '{eg}' debe ser un gen de 2 o 3 esquinas (shape polygon, sides 2 o 3).");
@@ -1180,6 +1183,13 @@ public sealed class DiploidConfig
     /// expresa siempre con dominancia completa, y se hereda y muta como los demás.
     /// </summary>
     public string? ExpressionGene { get; set; }
+    /// <summary>
+    /// Genes (por nombre) que se expresan siempre con dominancia incompleta (el promedio de los dos alelos), sea cual sea
+    /// el modo del individuo: para rasgos cuantitativos como la dieta. Con dominancia completa, la mitad de los alelos
+    /// quedan ocultos a la selección y esos rasgos evolucionan más lento (experimentos/diploide_juego.json). Vacío = todos
+    /// siguen el modo.
+    /// </summary>
+    public List<string> IncompleteGenes { get; set; } = [];
     /// <summary>
     /// Población inicial, solo en estos genes (por nombre): el segundo alelo varía así alrededor de initialGenes (en vez
     /// de initialJitter) y su dominancia se sortea entre 0 e <see cref="InitialHiddenDominance"/>. Vacío = el segundo alelo

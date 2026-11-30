@@ -362,6 +362,36 @@ public class GeneticsTests
     }
 
     [Fact]
+    public void IncompleteGenes_AlwaysTheAverage_TheRestFollowTheMode()
+    {
+        const string genes = """
+            "genes": [ { "name": "manchas", "shape": "polygon", "sides": 2, "boundary": "clamp" },
+                       { "name": "dieta", "shape": "polygon", "sides": 2, "boundary": "clamp" } ],
+            """;
+        const string spread = """
+            , "initialGenes": { "manchas": [0, 0], "dieta": [0, 0] },
+              "initialJitterByGene": { "manchas": { "maxStep": 1, "exponent": 0.5 }, "dieta": { "maxStep": 1, "exponent": 0.5 } }
+            """;
+        var sim = Rabbits("""{ "dominanceStep": 0, "expressionGene": "manchas", "incompleteGenes": [ "dieta" ] }""", spread, genes);
+        int g = sim.FindGene("color")!.Index, diet = sim.FindGene("dieta")!.Index;
+        var dietSpace = sim.Genes[diet].Space;
+        var rabbits = sim.Creatures.Where(c => c.Def.Name == "herbivoro").Concat(Babies(sim, 20)).ToList();
+        foreach (var c in rabbits)
+        {
+            // La dieta: el promedio de los dos alelos, sea liso o manchado; nada oculto.
+            Assert.Equal(dietSpace.Blend(c.Alleles![2 * diet].Value, c.Alleles[2 * diet + 1].Value), c.Genes[diet]);
+            Assert.True(c.Averaged(diet));
+            Assert.Equal(-1, c.HiddenAllele(diet));
+            Assert.Null(c.PatchValue(diet));
+            // El color sigue el modo de cada uno (liso: el dominante; manchado: el dominante de fondo).
+            Assert.Equal(Allele.Express(sim.Genes[g].Space, c.Alleles[2 * g], c.Alleles[2 * g + 1]), c.Genes[g]);
+            Assert.False(c.Averaged(g));
+        }
+        Assert.Equal([Expression.Dominance, Expression.Codominance], rabbits.Select(c => c.Expression).Distinct().Order());
+        Assert.Contains(rabbits, c => c.Genes[diet] != Allele.Express(dietSpace, c.Alleles![2 * diet], c.Alleles[2 * diet + 1]));
+    }
+
+    [Fact]
     public void Juego_RabbitsStartWithHiddenColors_AFewSpotted()
     {
         var sim = new Simulation(SimConfig.Load(ConfigPath("juego.json")), seed: 1);
@@ -415,6 +445,7 @@ public class GeneticsTests
     [InlineData("""{ "initialHiddenDominance": 1.5 }""")]
     [InlineData("""{ "codominanceSwap": 1.5 }""")]
     [InlineData("""{ "initialHidden": { "nada": { "maxStep": 0.5 } } }""")]
+    [InlineData("""{ "incompleteGenes": [ "nada" ] }""")]
     public void Expression_Validation(string diploid)
     {
         Assert.Throws<ConfigException>(() => OriginalWith($$"""{ "species": [ { "name": "herbivoro", "diploid": {{diploid}} } ] }"""));

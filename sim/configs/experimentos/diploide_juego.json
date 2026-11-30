@@ -1,0 +1,107 @@
+// Por qué juego.json (conejos diploides) coexiste menos que su ecosistema (2026-11-30). Base: ecosistema10.json.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/diploide_juego.json --variants base,diploide,juego -r 32
+//   (y diploide+incompleta, sin_dieta, diploide+sin_dieta, clon, diploide+clon, diploide+dieta, juego+dieta,
+//    diploide+dieta_etapa, juego+dieta_etapa, diploide+etapa, juego+etapa)
+//
+// Variantes:
+//   diploide   conejos diploides con lo de siempre (dominancia completa, los dos alelos sorteados igual al inicio).
+//   juego      los conejos de juego.json (sin el miedo, que sin jugador no cambia nada): diploides con colores recesivos
+//              desde el inicio, el gen manchas (liso o manchado) y el fondo más blanco.
+//   incompleta con diploide: dominancia incompleta (se expresa el promedio de los dos alelos: no hay alelos ocultos).
+//   sin_dieta  el gen de dieta de los conejos no muta (siguen folívoros, como empiezan).
+//   clon       los conejos empiezan todos iguales y no mutan: sin variación genética, ser diploide no cambia los genes.
+//   dieta      con diploide o juego: el gen de dieta se expresa siempre como el promedio de los dos alelos
+//              (diploid.incompleteGenes); el color sigue con dominancia completa.
+//   dieta_etapa con diploide o juego: la dieta y la etapa preferida, como el promedio.
+//   etapa      con diploide o juego: solo la etapa preferida, como el promedio.
+//
+// Resultado (2026-11-30, semillas 1-32, 100 días; una especie con menos de 2 cuenta como extinta):
+//
+//                          coexisten   se extinguen primero: conejos / carnívoros
+//   base (ecosistema10)      19/32       10 / 3
+//   diploide                  6/32       13 / 13
+//   juego                     5/32       11 / 16
+//   diploide+incompleta      23/32        0 / 9
+//   sin_dieta                 0/32        5 / 27    (los carnívoros, ~día 15)
+//   diploide+sin_dieta        0/32        1 / 31
+//   clon                      0/32        0 / 32    (los carnívoros, ~día 14)
+//   diploide+clon             0/32        0 / 32
+//   diploide+dieta            4/32       12 / 16
+//   juego+dieta               1/32        7 / 24
+//   diploide+dieta_etapa     17/32        3 / 12
+//   juego+dieta_etapa        15/32        3 / 14
+//   diploide+etapa           27/32        3 / 2
+//   juego+etapa              24/32        2 / 6
+//
+// - No es un error: sin variación genética (clon), ser diploide no cambia nada (los dos 0/32, el mismo día).
+// - La culpa es la dominancia completa en el gen de etapa (el tamaño de planta que prefiere comer el conejo). Con
+//   dominancia completa, la variación de la etapa queda oculta en los alelos recesivos, la selección no la ve y se
+//   acumula: en invierno la dispersión de la etapa es 0,20-0,21 (base 0,15; promediada 0,08). Con preferencias de todo
+//   tipo, entre todos se comen plantas de todos los tamaños: en invierno quedan ~140 plantas en suelo fértil (base ~185;
+//   con la etapa promediada, ~290), los conejos bajan a ~230 (base ~350; promediada ~455) y se extinguen en el primer
+//   invierno (diploides: 9 semillas; base: 6), o los carnívoros despiertan en primavera sin conejos y se extinguen los
+//   días 40-45 (diploides: 7 semillas; base: 1).
+// - Con la etapa como el promedio de los dos alelos (diploid.incompleteGenes) se arregla: 27/32 los diploides y 24/32
+//   los conejos del juego. El color sigue con dominancia completa (colores ocultos, lisos y manchados, como antes).
+// - Promediar la dieta empeora. Un conejo que no puede comerse una planta entera (por su etapa) pero tiene dieta mayor
+//   que 0, aunque sea 0,01, come sus frutos (0,5 × dieta calorías) y va a la planta que le sirva más cercana, aunque solo
+//   le dé eso: en los primeros 3 días (ecosistema10, semillas 1-8) el 77% de lo que comen los conejos son frutos de ~0,02
+//   calorías. La dieta parte en la esquina folívora (con borde clamp, la mitad de los alelos queda justo en 0): con
+//   dominancia, el 52% de los conejos tiene dieta 0 y no come frutos; con el promedio, el 24%. Con más conejos comiendo
+//   frutos que casi no alimentan hay 16% menos comidas enteras y menos crías al comienzo, y los carnívoros se extinguen
+//   en el primer verano (juego+dieta: 18 semillas antes del día 24).
+// - La dieta tiene que evolucionar (sin_dieta: 0/32).
+//
+// Semillas nuevas (33-64; juego+etapa se eligió entre varias en las semillas 1-32): base 21/32, juego 6/32, juego+etapa
+// 25/32.
+// Adoptado juego+etapa en juego.json (2026-11-30).
+{
+  "base": "../ecosistema10.json",
+  "days": 100,
+  "runs": 32,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "diploide": {
+      "species": [ { "name": "herbivoro", "diploid": {} } ]
+    },
+    "juego": {
+      "genes": [ { "name": "manchas", "shape": "polygon", "sides": 2, "boundary": "clamp", "vertexNames": ["liso", "manchado"] } ],
+      "species": [
+        {
+          "name": "herbivoro",
+          "diploid": {
+            "expressionGene": "manchas",
+            "initialHidden": { "color": { "maxStep": 0.8, "exponent": 0.5 } },
+            "initialHiddenDominance": 0.3,
+            "codominanceBackground": "whitest",
+            "codominanceSwap": 0.01
+          },
+          "initialGenes": { "manchas": [-1, 0] },
+          "initialJitterByGene": { "manchas": { "maxStep": 1.4, "exponent": 1 } },
+          "mutation": { "manchas": { "maxStep": 0.05, "exponent": 1 } }
+        }
+      ]
+    },
+    "incompleta": {
+      "species": [ { "name": "herbivoro", "diploid": { "expression": "incomplete" } } ]
+    },
+    "sin_dieta": {
+      "species": [ { "name": "herbivoro", "mutation": { "dieta": { "maxStep": 0, "exponent": 1 } } } ]
+    },
+    "clon": {
+      "species": [ { "name": "herbivoro", "initialJitter": { "maxStep": 0, "exponent": 1 },
+                     "mutation": { "color": { "maxStep": 0, "exponent": 1 }, "etapa": { "maxStep": 0, "exponent": 1 }, "dieta": { "maxStep": 0, "exponent": 1 } } } ]
+    },
+    "dieta": {
+      "species": [ { "name": "herbivoro", "diploid": { "incompleteGenes": [ "dieta" ] } } ]
+    },
+    "dieta_etapa": {
+      "species": [ { "name": "herbivoro", "diploid": { "incompleteGenes": [ "dieta", "etapa" ] } } ]
+    },
+    "etapa": {
+      "species": [ { "name": "herbivoro", "diploid": { "incompleteGenes": [ "etapa" ] } } ]
+    }
+  }
+}

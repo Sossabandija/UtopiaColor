@@ -154,7 +154,7 @@ public partial class InspectorView : Control
             {
                 string Text(Vec2 v) => g.Space is DiskSpace ? $"tono {DiskSpace.Hue(v):0.00}" : ValueText(g, v);
                 int h = c.HiddenAllele(g.Index);
-                hidden = c.Expression == Expression.Incomplete ? $"promedio de {Text(al[2 * g.Index].Value)} y {Text(al[2 * g.Index + 1].Value)}"
+                hidden = c.Averaged(g.Index) ? $"promedio de {Text(al[2 * g.Index].Value)} y {Text(al[2 * g.Index + 1].Value)}"
                     : h < 0 ? "los dos dominan igual"
                     : c.Expression == Expression.Codominance ? $"manchas: {Text(al[2 * g.Index + h].Value)}"
                     : $"oculto: {Text(al[2 * g.Index + h].Value)}";

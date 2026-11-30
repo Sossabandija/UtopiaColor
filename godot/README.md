@@ -157,7 +157,7 @@ Godot_v4.6.3-stable_mono_win64_console.exe --path godot -- \
 
 ## Juego (prototipo)
 
-La escena `Juego.tscn` es el comienzo del juego: un personaje recorre el mundo visto desde arriba y atrapa conejos (herbívoros) para llevarlos consigo. Se abre con `abrir_juego.bat`, o en el editor abriendo `Juego.tscn` y presionando **F6**. La simulación es la misma del visor, por defecto `juego.json` (`ecosistema10.json`: un mapa de 72 × 72 casillas con manchas grandes de suelo fértil y estéril, bosques, carnívoros que hibernan en invierno si tienen poca hambre y animales que en verano se van de donde hay muchos de los suyos, con conejos que le temen al jugador y llevan dos colores), a 1×: 30 ticks por segundo, así que un día dura 2,5 minutos. Parte el día 3 a las 7 de la mañana, en tierra cerca del centro del mapa.
+La escena `Juego.tscn` es el comienzo del juego: un personaje recorre el mundo visto desde arriba y atrapa conejos (herbívoros) para llevarlos consigo. Se abre con `abrir_juego.bat`, o en el editor abriendo `Juego.tscn` y presionando **F6**. La simulación es la misma del visor, por defecto `juego.json` (`ecosistema10.json`: un mapa de 72 × 72 casillas con manchas grandes de suelo fértil y estéril, bosques, carnívoros que hibernan en invierno si tienen poca hambre y animales que en verano se van de donde hay muchos de los suyos, con conejos que le temen al jugador y llevan dos colores, y cuya preferencia de tamaño de planta es el promedio de sus dos alelos), a 1×: 30 ticks por segundo, así que un día dura 2,5 minutos. Parte el día 3 a las 7 de la mañana, en tierra cerca del centro del mapa.
 
 | Tecla | Hace |
 |---|---|

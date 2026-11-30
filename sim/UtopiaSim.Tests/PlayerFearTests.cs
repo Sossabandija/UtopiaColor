@@ -100,16 +100,22 @@ public class PlayerFearTests
         Assert.False(sim.CanCapture(rabbit));
     }
 
-    /// <summary>Los conejos de juego.json (sin el miedo) son los de experimentos/manchas_blanco.json, sobre ecosistema10.</summary>
+    /// <summary>
+    /// juego.json (sin el miedo) es la variante juego+etapa de experimentos/diploide_juego.json: ecosistema10 con los conejos
+    /// de experimentos/manchas_blanco.json y la etapa promediada.
+    /// </summary>
     [Fact]
-    public void Juego_WithoutFear_IsEcosistema10WithTheRabbitsOfItsExperiment()
+    public void Juego_WithoutFear_IsTheJuegoEtapaVariantOfItsExperiment()
     {
         var juego = SimConfig.Load(ConfigPath("juego.json"));
         juego.Species.Single(s => s.Name == "herbivoro").FearsPlayer = false;
-        var exp = UtopiaSim.Headless.Experiment.Load(ConfigPath(Path.Combine("experimentos", "manchas_blanco.json")));
+        var exp = UtopiaSim.Headless.Experiment.Load(ConfigPath(Path.Combine("experimentos", "diploide_juego.json")));
+        Assert.Equal(exp.Variants().Single(v => v.Name == "juego+etapa").Config.ToJson(), juego.ToJson());
+        // Los conejos de "juego" son los de manchas_blanco.json.
+        var manchas = UtopiaSim.Headless.Experiment.Load(ConfigPath(Path.Combine("experimentos", "manchas_blanco.json")));
         var json = SimConfig.LoadJson(ConfigPath("ecosistema10.json"));
-        foreach (var (_, patch) in exp.Mechanisms) json = (JsonObject)JsonMerge.Apply(json, (JsonObject)patch.DeepClone())!;
-        Assert.Equal(SimConfig.FromJson(json, "esperado").ToJson(), juego.ToJson());
+        foreach (var (_, patch) in manchas.Mechanisms) json = (JsonObject)JsonMerge.Apply(json, (JsonObject)patch.DeepClone())!;
+        Assert.Equal(SimConfig.FromJson(json, "esperado").ToJson(), exp.Variants().Single(v => v.Name == "juego").Config.ToJson());
     }
 
     [Fact]

@@ -308,7 +308,14 @@ public sealed class SimConfig
                     Check(sl.Places.Count > 0 && sl.Places.All(IsPlace) && sl.NoDrainIn.All(IsPlace),
                         $"{who}: sleep.places (al menos uno) y sleep.noDrainIn solo pueden tener bush, burrow, forest o cave.");
                     Check(sl.SearchTiles > 0 && sl.ForceAt is >= 0 and <= 1, $"{who}: sleep.searchTiles debe ser positivo y forceAt estar entre 0 y 1.");
-                    Check(sl.DrainFactor is >= 0 and <= 1, $"{who}: sleep.drainFactor debe estar entre 0 y 1.");
+                    Check(sl.DrainFactor is >= 0 and <= 1 && sl.OtherDrainFactor is >= 0 and <= 1,
+                        $"{who}: sleep.drainFactor y otherDrainFactor deben estar entre 0 y 1.");
+                    if (sl.Hours is { } hours)
+                        Check(hours.Length >= 2 && hours.Length % 2 == 0 && hours.All(h => h is >= 0 and <= 24) &&
+                              Enumerable.Range(0, hours.Length / 2).All(i => hours[2 * i] % 24 != hours[2 * i + 1] % 24) &&
+                              sl.WindDownHours is >= 0 and < 24 && sl.Depth is null or (>= 0 and <= 1),
+                            $"{who}: sleep.hours son pares desde, hasta (horas de 0 a 24, distintas: [10, 16]); windDownHours " +
+                            "entre 0 y 24 (sin llegar) y depth entre 0 y 1.");
                 }
                 if (s.Cover is { } cv)
                     Check(cv.Capacity >= 1 && cv.SearchTiles > 0 && cv.EnterTiles > 0 && cv.VisibleTiles >= 0 && cv.MinPlantSize >= 0,
@@ -390,7 +397,7 @@ public sealed class SimConfig
                 "pen: sizeTiles ≥ 1, capacityPerTile ≥ 0, feedCalories y breedMinFood entre 0 y 1, maxFeed ≥ 0 y startFeed ≥ 0.");
         if (Shop is { } shop)
             Check(new[] { shop.StartMoney, shop.StrawberriesPrice, shop.WheatPrice, shop.VegetablePrice, shop.FencePrice,
-                          shop.FeederPrice, shop.TroughPrice, shop.FeedPrice }.All(v => v >= 0) && shop.FeedPortions >= 1,
+                          shop.FeederPrice, shop.TroughPrice, shop.FeedPrice, shop.HoePrice, shop.FurrowPrice }.All(v => v >= 0) && shop.FeedPortions >= 1,
                 "shop: los precios y el dinero inicial no pueden ser negativos, y feedPortions ≥ 1.");
 
         if (Seasons is { } ss)
@@ -554,6 +561,10 @@ public sealed class ShopConfig
     /// <summary>Un saco de alimento, de feedPortions porciones para el comedero.</summary>
     public int FeedPrice { get; set; } = 8;
     public int FeedPortions { get; set; } = 25;
+    /// <summary>La azada, para hacer surcos (se compra una vez).</summary>
+    public int HoePrice { get; set; } = 25;
+    /// <summary>Hacer un surco (una casilla) con la azada.</summary>
+    public int FurrowPrice { get; set; } = 2;
 }
 
 public sealed class FertilityConfig
@@ -1058,9 +1069,12 @@ public enum SleepPlace { None, Bush, Burrow, Forest, Cave, Open }
 /// cupo más cercano de los de places, a menos de searchTiles (reclamarlo ocupa su cupo); si no hay, al bosque más cercano a
 /// esa distancia, si el bosque está en places. Al llegar se duerme y no se mueve hasta que otra necesidad pese más. Si no
 /// hay ningún lugar a su alcance, o si el sueño llega a forceAt o menos antes de llegar, duerme donde está.
-/// Mientras duerme en un lugar de noDrainIn, la comida y la sed le bajan a drainFactor de lo normal (0 = no le bajan).
+/// Mientras duerme en un lugar de noDrainIn, la comida y la sed le bajan a drainFactor de lo normal (0 = no le bajan), y en
+/// otra parte, a otherDrainFactor.
 /// Dormir en una madriguera protege como siempre; en un arbusto o en el bosque, no (en el bosque solo se lo ve de cerca).
 /// En el corral duerme donde está.
+/// Con hours, el sueño no sigue la luz del día sino su horario: descansa en sus tramos del día (por ejemplo, conejos de 10 a
+/// 16 y zorros de 8 a 17), y le da sueño un poco antes, para que vaya a su lugar.
 /// </summary>
 public sealed class SleepConfig
 {
@@ -1070,7 +1084,8 @@ public sealed class SleepConfig
     public double SearchTiles { get; set; } = 8;
     /// <summary>
     /// Con el sueño en esto o menos (la necesidad va de 1, descansado, a needs.caps de sueño a medianoche), duerme donde
-    /// esté aunque no haya llegado. Con caps 0,6, 0,65 es hacia las 21:20.
+    /// esté aunque no haya llegado. Con caps 0,6, 0,65 es hacia las 21:20. Con hours, el sueño llega a depth al empezar el
+    /// tramo: con forceAt menor que depth, nunca se duerme en el camino.
     /// </summary>
     public double ForceAt { get; set; } = 0.65;
     /// <summary>Dónde no le bajan (o le bajan menos, con drainFactor) la comida y la sed mientras duerme: bush, burrow, forest, cave.</summary>
@@ -1080,6 +1095,63 @@ public sealed class SleepConfig
     /// a la mitad).
     /// </summary>
     public double DrainFactor { get; set; }
+    /// <summary>
+    /// Durmiendo en cualquier otra parte (al aire libre, o en un lugar que no está en noDrainIn), la comida y la sed le bajan
+    /// a esta fracción de lo normal (la comida, además, como a cualquiera que no se mueve: needs.idleHungerFactor). 1 = como
+    /// siempre.
+    /// </summary>
+    public double OtherDrainFactor { get; set; } = 1;
+    /// <summary>
+    /// Horario: los tramos del día en que descansa, como pares desde, hasta en horas (0 = medianoche, 12 = mediodía; un
+    /// tramo puede cruzar la medianoche): [10, 16] es de 10 a 16, y [10, 16, 23, 3], además de 23 a 3. Null = como siempre: el
+    /// sueño sigue la luz del día (needs.caps de sueño a medianoche, 1 a mediodía). Con horario, el sueño vale depth dentro de
+    /// un tramo, baja parejo de 1 a depth en las windDownHours anteriores (le da sueño y va a su lugar) y vale 1 el resto del
+    /// día: al terminar el tramo despierta, salvo que otra necesidad lo retenga. Lo que pide "de día" (explore e idleWander,
+    /// con minRest) pasa a ser "en sus horas despierto".
+    /// </summary>
+    public double[]? Hours { get; set; }
+    /// <summary>Con hours: cuántas horas antes de cada tramo le empieza a dar sueño.</summary>
+    public double WindDownHours { get; set; } = 1.5;
+    /// <summary>
+    /// Con hours: cuánto vale el sueño dentro de un tramo, de 0 a 1 (menos es más sueño: duerme salvo que otra necesidad esté
+    /// más baja). Null = needs.caps de sueño (0,6 empata con las ganas de pareja en su tope, y en el empate gana la pareja).
+    /// </summary>
+    public double? Depth { get; set; }
+
+    /// <summary>
+    /// Con hours: el sueño a la hora <paramref name="hour"/> (de 0 a 24): depth dentro de un tramo, de 1 a depth en las
+    /// windDownHours anteriores, 1 el resto. <paramref name="defaultDepth"/> es el que vale si depth es null.
+    /// </summary>
+    public double RestAt(double hour, double defaultDepth)
+    {
+        double depth = Depth ?? defaultDepth, rest = 1;
+        if (WindowAt(hour) != null) return depth;
+        for (int i = 0; i + 1 < Hours!.Length; i += 2)
+        {
+            double until = (Hours[i] - hour + 24) % 24; // horas hasta que empieza el tramo
+            if (until < WindDownHours) rest = Math.Min(rest, depth + (1 - depth) * until / WindDownHours);
+        }
+        return rest;
+    }
+
+    /// <summary>Con hours: el tramo de descanso en que cae la hora <paramref name="hour"/> (de 0 a 24), o null si cae fuera.</summary>
+    public (double From, double To)? WindowAt(double hour)
+    {
+        for (int i = 0; i + 1 < Hours!.Length; i += 2)
+        {
+            double from = Hours[i], to = Hours[i + 1];
+            if (from < to ? hour >= from && hour < to : hour >= from || hour < to) return (from, to);
+        }
+        return null;
+    }
+
+    /// <summary>Con hours: el próximo tramo que empieza en menos de windDownHours (le está dando sueño), o null.</summary>
+    public (double From, double To)? WindingDownTo(double hour)
+    {
+        for (int i = 0; i + 1 < Hours!.Length; i += 2)
+            if ((Hours[i] - hour + 24) % 24 < WindDownHours && WindowAt(hour) == null) return (Hours[i], Hours[i + 1]);
+        return null;
+    }
 }
 
 /// <summary>
@@ -1109,7 +1181,10 @@ public sealed class ExploreConfig
     public double DistanceTiles { get; set; } = 10;
     /// <summary>Solo con la comida y el agua en esto o más (0-1); si bajan de esto, deja la excursión.</summary>
     public double MinFood { get; set; } = 0.5;
-    /// <summary>Solo de día: con el sueño en esto o más (con needs.caps 0,6, 0,9 es con luz 0,75 o más).</summary>
+    /// <summary>
+    /// Solo de día: con el sueño en esto o más (con needs.caps 0,6, 0,9 es con luz 0,75 o más; con sleep.hours, en sus horas
+    /// despierto).
+    /// </summary>
     public double MinRest { get; set; } = 0.9;
     /// <summary>
     /// Dispersión por densidad: solo empieza una excursión si tiene más de esto de su especie a crowdRadiusTiles. Null = no
@@ -1131,7 +1206,7 @@ public sealed class IdleWanderConfig
     public List<string> Seasons { get; set; } = [];
     /// <summary>
     /// Solo con el sueño en esto o más (la necesidad va de needs.caps de sueño a medianoche a 1 a mediodía): con caps 0,6,
-    /// 0,9 es con luz 0,75 o más.
+    /// 0,9 es con luz 0,75 o más. Con sleep.hours, el sueño sigue su horario: fuera de sus tramos (y del rato antes) vale 1.
     /// </summary>
     public double MinRest { get; set; } = 0.9;
 }

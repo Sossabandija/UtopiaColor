@@ -101,13 +101,13 @@ public class PlayerFearTests
     }
 
     /// <summary>
-    /// juego.json (sin el miedo) es la variante juego+etapa de experimentos/diploide_juego.json: ecosistema10 con los conejos
-    /// de experimentos/manchas_blanco.json y la etapa promediada.
+    /// juego.json (sin el miedo ni el horario: juego_sin_horario.json) es la variante juego+etapa de
+    /// experimentos/diploide_juego.json: ecosistema10 con los conejos de experimentos/manchas_blanco.json y la etapa promediada.
     /// </summary>
     [Fact]
     public void Juego_WithoutFear_IsTheConejosJuegoVariantOfItsExperiment()
     {
-        var juego = SimConfig.Load(ConfigPath("juego.json"));
+        var juego = SimConfig.Load(ConfigPath("juego_sin_horario.json")); // el horario: experimentos/horario.json
         juego.Species.Single(s => s.Name == "herbivoro").FearsPlayer = false;
         juego.Species.Single(s => s.Name == "planta").Plant!.Harvest = null; // solo lleva la cuenta (HarvestTests)
         juego.Shop = null; // los precios del granero no cambian la simulación
@@ -123,10 +123,10 @@ public class PlayerFearTests
         var json = SimConfig.LoadJson(ConfigPath("ecosistema10.json"));
         foreach (var (_, patch) in manchas.Mechanisms) json = (JsonObject)JsonMerge.Apply(json, (JsonObject)patch.DeepClone())!;
         Assert.Equal(SimConfig.FromJson(json, "esperado").ToJson(), exp.Variants().Single(v => v.Name == "juego").Config.ToJson());
-        // juego.json es la variante surcos de experimentos/surcos.json cuando se midió (hoy su base), y sin surcos, la
-        // base de entonces (hoy sin_surcos): las mismas configuraciones.
+        // juego_sin_horario.json (juego.json antes del horario) es la variante surcos de experimentos/surcos.json cuando se
+        // midió (hoy su base), y sin surcos, la base de entonces (hoy sin_surcos): las mismas configuraciones.
         var surcos = UtopiaSim.Headless.Experiment.Load(ConfigPath(Path.Combine("experimentos", "surcos.json")));
-        var conSurcos = SimConfig.Load(ConfigPath("juego.json"));
+        var conSurcos = SimConfig.Load(ConfigPath("juego_sin_horario.json"));
         Assert.Equal(conSurcos.ToJson(), surcos.Variants().Single(v => v.Name == "base").Config.ToJson());
         conSurcos.World.Furrows = null;
         Assert.Equal(conSurcos.ToJson(), surcos.Variants().Single(v => v.Name == "sin_surcos").Config.ToJson());

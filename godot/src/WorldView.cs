@@ -44,6 +44,7 @@ public partial class WorldView : Node2D
     SpeciesLayer[] layers = [];
     SpeciesLayer? markers; // frutos y abrojos sobre las plantas
     SpeciesLayer? spots;   // con codominancia, las manchas del otro color, encima de todo
+    SpeciesLayer? sleepLayer; // con species.sleep, dos burbujas sobre los animales dormidos
     SpeciesLayer? burrowLayer; // madrigueras: sobre las plantas (si no, el pasto las tapa) y bajo los animales
     SpeciesLayer? ruinLayer;   // ruinas de madrigueras derrumbadas, bajo las madrigueras
     SpeciesLayer? tilledLayer; // tierra revuelta: casillas con lugar extra para plantas, bajo todo
@@ -114,6 +115,7 @@ public partial class WorldView : Node2D
         }
         markers?.Free();
         spots?.Free();
+        sleepLayer?.Free();
         burrowLayer?.Free();
         ruinLayer?.Free();
         tilledLayer?.Free();
@@ -145,6 +147,9 @@ public partial class WorldView : Node2D
         foreach (var sp in s.Species.Where(sp => !sp.IsPlant))
             layers[sp.Index] = new SpeciesLayer(creatureRoot, sp, Palette.ForSpecies(sp.Index), Copies());
         spots = colorGene != null && s.Species.Any(sp => sp.Config.Diploid != null)
+            ? new SpeciesLayer(creatureRoot, -1, Meshes.Circle, withBorder: false, default, Copies())
+            : null;
+        sleepLayer = s.Species.Any(sp => sp.Config.Sleep != null)
             ? new SpeciesLayer(creatureRoot, -1, Meshes.Circle, withBorder: false, default, Copies())
             : null;
 
@@ -183,6 +188,7 @@ public partial class WorldView : Node2D
         foreach (var l in layers) l.Begin(sim.Population(l.Species));
         markers?.Begin(2 * sim.Species.Where(sp => sp.IsPlant).Sum(sp => sim.Population(sp.Index)));
         spots?.Begin(2 * sim.Creatures.Count);
+        sleepLayer?.Begin(2 * sim.Creatures.Count);
         foreach (var c in sim.Creatures)
         {
             if (!Place(c.X, c.Y, view, out var pos)) continue;
@@ -206,10 +212,10 @@ public partial class WorldView : Node2D
             else
             {
                 // Más gordo = más lleno, como en el original. Escondido (madriguera, planta o arbusto): semitransparente; en el
-                // juego, metido en un arbusto no se ve.
+                // juego, metido en un arbusto o en su madriguera no se ve (como en el 3D).
                 float s = Math.Max(minAnimal, 16f + 14f * (float)Math.Clamp(c.Needs[Need.Food], 0, 1));
                 bool inBush = c.Bush != null && sim.InBush(c);
-                if (inBush && GameMode) continue;
+                if (GameMode && (inBush || c.Burrow != null && sim.InBurrow(c))) continue;
                 if (inBush || (c.Burrow != null || c.CoverPlant != null) && (sim.InBurrow(c) || sim.InCover(c))) color.A = 0.45f;
                 layers[c.Species].Add(pos, (float)c.Angle, s, color);
                 // Codominancia: dos manchas del otro color en el lomo.
@@ -221,11 +227,20 @@ public partial class WorldView : Node2D
                     spots.Add(pos + new Vector2(-0.25f, 0.22f).Rotated(a) * s, 0, 0.24f * s, patchColor);
                     spots.Add(pos + new Vector2(-0.05f, -0.24f).Rotated(a) * s, 0, 0.18f * s, patchColor);
                 }
+                // Dormido: dos burbujas, una más chica y más arriba (como "zz").
+                if (c.Asleep && sleepLayer != null)
+                {
+                    var bubble = Palette.Sleep;
+                    bubble.A = color.A;
+                    sleepLayer.Add(pos + new Vector2(0.45f, -0.55f) * s, 0, 0.2f * s, bubble);
+                    sleepLayer.Add(pos + new Vector2(0.75f, -0.9f) * s, 0, 0.13f * s, bubble);
+                }
             }
         }
         foreach (var l in layers) l.End();
         markers?.End();
         spots?.End();
+        sleepLayer?.End();
 
         // Tierra revuelta: la casilla se oscurece más mientras más plantas extra quepan.
         if (tilledLayer != null)
@@ -407,6 +422,13 @@ public partial class WorldView : Node2D
     }
 
     /// <summary>Lleva un punto a la copia del mundo más cercana a la cámara (para dibujar la selección).</summary>
+    /// <summary>Agrega <paramref name="node"/> justo encima del terreno y debajo de los seres (los surcos del juego).</summary>
+    public void AddGroundLayer(Node2D node)
+    {
+        AddChild(node);
+        MoveChild(node, terrain.GetIndex() + 1);
+    }
+
     public Vector2 NearCamera(double x, double y)
     {
         if (sim == null) return new Vector2((float)x, (float)y);

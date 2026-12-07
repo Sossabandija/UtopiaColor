@@ -385,6 +385,8 @@ public class FurrowTests
         Assert.Equal(t, sim.Map.TileOf(child.X, child.Y));
         Assert.Equal((mother.Id, father.Id), (child.ParentA, child.ParentB));
         Assert.Equal(Expression.Incomplete, child.Expression);
+        Assert.True(sim.IsHybrid(child) && sim.IsHybrid(Genome.Of(child)));
+        Assert.False(sim.IsHybrid(mother) || sim.IsHybrid(ga));
         // Una copia de cada madre (sin mutación, idénticas), y se ve el promedio.
         var al = child.Alleles!;
         Assert.Equal(sim.Genes.Count * 2, al.Length);

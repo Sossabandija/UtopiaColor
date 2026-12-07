@@ -55,6 +55,7 @@ public sealed partial class Simulation
     double sightCutPx = double.PositiveInfinity; // FindNearest: a los que están en el bosque, no los ve más allá de esto
     readonly List<Bush> bushes = [];
     readonly int[] sleepPlaces, noDrainPlaces; // por especie: species.sleep.places y noDrainIn, como bits 1 << SleepPlace
+    readonly double[]? scheduledRest; // por especie con species.sleep.hours: el sueño a esta hora (NaN sin horario); null si ninguna
     readonly bool[] biasedWander; // por especie: ¿deambula con foodMemory o wanderGene?
     readonly bool[]? hibernationOpen; // por especie: ¿es tiempo de hibernar? (null si ninguna hiberna)
     bool cavesPending;                // alguno llegó a su cueva en este tick
@@ -162,6 +163,7 @@ public sealed partial class Simulation
         sleepPlaces = species.Select(sp => PlaceBits(sp.Config.Sleep?.Places)).ToArray();
         biasedWander = species.Select(sp => sp.Config.FoodMemory != null || sp.WanderGeneIndex >= 0).ToArray();
         noDrainPlaces = species.Select(sp => PlaceBits(sp.Config.Sleep?.NoDrainIn)).ToArray();
+        if (species.Any(sp => sp.Config.Sleep?.Hours != null)) scheduledRest = new double[species.Length];
         burrSpecies = species.Where(sp => sp.Plant.Dispersal?.Burr != null && sp.IsPlant).Select(sp => sp.Index).ToArray();
         if (burrSpecies.Length > 0) grid.BurrCounts = new int[grid.BucketCount];
         refuges = new ((int, int)[,]?, RefugeConfig?)[species.Length];
@@ -184,6 +186,7 @@ public sealed partial class Simulation
             (b.Dig?.AbandonDays != null || b.Collapse?.HalfLifeDays != null || b.ColorLockDays != null));
         arrivalTick = species.Select(sp => (long)Math.Round(sp.Config.ArrivalDay * config.World.TicksPerDay)).ToArray();
         daylight = ComputeDaylight(0);
+        UpdateScheduledRest();
 
         SpawnInitialPopulation();
     }
@@ -200,6 +203,8 @@ public sealed partial class Simulation
     public double Day => (double)Tick / Config.World.TicksPerDay;
     /// <summary>0 = medianoche, 1 = mediodía.</summary>
     public double Daylight => daylight;
+    /// <summary>La hora del día, de 0 (medianoche; el tick 0 es medianoche) a 24.</summary>
+    public double Hour => (double)(Tick % Config.World.TicksPerDay) * 24 / Config.World.TicksPerDay;
     /// <summary>Todos los seres vivos (después de cada <see cref="Step"/> no quedan muertos aquí).</summary>
     public IReadOnlyList<Creature> Creatures => creatures;
     /// <summary>Todas las madrigueras del mapa, de todas las especies (con dig, aparecen y se derrumban).</summary>
@@ -278,6 +283,7 @@ public sealed partial class Simulation
     {
         Tick++;
         daylight = ComputeDaylight(Tick);
+        UpdateScheduledRest();
         if (seasonRng != null) UpdateSeason();
         if (hibernationOpen != null) UpdateHibernation();
         foreach (var sp in Species)
@@ -582,6 +588,15 @@ public sealed partial class Simulation
 
     double ComputeDaylight(long tick) =>
         0.5 - 0.5 * Math.Cos((double)tick / Config.World.TicksPerDay * MathUtil.Tau);
+
+    /// <summary>species.sleep.hours: el sueño de cada especie con horario a esta hora (ver <see cref="SleepConfig.RestAt"/>).</summary>
+    void UpdateScheduledRest()
+    {
+        if (scheduledRest == null) return;
+        double cap = Config.Needs.Caps[Need.Rest], hour = Hour;
+        foreach (var sp in Species)
+            scheduledRest[sp.Index] = sp.Config.Sleep is { Hours: not null } s ? s.RestAt(hour, cap) : double.NaN;
+    }
 
     // ------------------------------------------------------------------ población
 
@@ -2235,13 +2250,15 @@ public sealed partial class Simulation
         var nc = Config.Needs;
         double[] needs = c.Needs;
         double[] rates = c.Def.Config.NeedRates!;
-        // Dormido en un lugar de sleep.noDrainIn: la comida y la sed le bajan a sleep.drainFactor de lo normal (0 = nada).
+        // Dormido: la comida y la sed le bajan a sleep.drainFactor de lo normal en un lugar de sleep.noDrainIn (0 = nada), y a
+        // sleep.otherDrainFactor en otra parte.
         bool restful = c.Asleep && (noDrainPlaces[c.Species] >> (int)c.SleepPlace & 1) != 0;
-        double restfulDrain = restful ? c.Def.Config.Sleep!.DrainFactor : 1;
+        double restfulDrain = restful ? c.Def.Config.Sleep!.DrainFactor : c.Asleep ? c.Def.Config.Sleep!.OtherDrainFactor : 1;
+        bool slowed = restful || restfulDrain != 1;
         for (int i = 0; i < Need.Count; i++)
         {
             double rate = rates[i] * nc.RateScale;
-            if (restful && i <= Need.Water)
+            if (slowed && i <= Need.Water)
             {
                 if (restfulDrain == 0) continue;
                 rate *= restfulDrain;
@@ -2259,7 +2276,7 @@ public sealed partial class Simulation
         }
 
         double restCap = nc.Caps[Need.Rest];
-        needs[Need.Rest] = restCap + (1 - restCap) * daylight;
+        needs[Need.Rest] = scheduledRest is { } sr && !double.IsNaN(sr[c.Species]) ? sr[c.Species] : restCap + (1 - restCap) * daylight;
 
         if (IsBucketTick(c))
         {

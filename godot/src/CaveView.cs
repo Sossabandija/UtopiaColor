@@ -13,7 +13,6 @@ public partial class CaveView : Node2D
     static readonly Color Rock = new(0.46f, 0.44f, 0.42f);
     static readonly Color RockDark = new(0.30f, 0.29f, 0.28f);
     static readonly Color Hole = new(0.04f, 0.04f, 0.05f);
-    static readonly Color Sleep = new(0.80f, 0.85f, 1.00f);
 
     public Simulation? Sim { get; set; }
     public WorldView? View { get; set; }
@@ -37,7 +36,7 @@ public partial class CaveView : Node2D
             if (sleeping > 0)
             {
                 int size = Math.Max(10, (int)(14 * px));
-                DrawString(Palette.Font, at + new Vector2(-r, -r - 4 * px), $"zZ {sleeping}", HorizontalAlignment.Center, 2 * r, size, Sleep);
+                DrawString(Palette.Font, at + new Vector2(-r, -r - 4 * px), $"zZ {sleeping}", HorizontalAlignment.Center, 2 * r, size, Palette.Sleep);
             }
         }
     }

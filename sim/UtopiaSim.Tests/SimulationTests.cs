@@ -52,6 +52,7 @@ public class SimulationTests
     [InlineData("ecosistema9.json")]
     [InlineData("ecosistema10.json")]
     [InlineData("juego.json")]
+    [InlineData("juego_sin_horario.json")]
     public void ShippedConfigsLoad(string file)
     {
         var cfg = SimConfig.Load(ConfigPath(file));

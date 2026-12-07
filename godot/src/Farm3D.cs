@@ -4,10 +4,12 @@ using UtopiaSim;
 namespace UtopiaViewer;
 
 /// <summary>
-/// La granja en 3D: el granero (<see cref="Meshes3D.Barn"/>), las cercas (un poste en cada esquina y al medio de cada tramo,
-/// con dos travesaños que siguen el terreno), los comederos (un cajón que se llena según las porciones que le quedan), los
-/// bebederos (siempre con agua) y, mientras el jugador lleva cercas o mantiene C, el tramo que pondría (transparente) o
-/// sacaría (rojo). Las cercas, comederos y bebederos son una sola malla que se arma de nuevo cuando cambian
+/// La granja en 3D: el granero (<see cref="Meshes3D.Barn"/>), los surcos (tierra oscura con camellones de este a oeste, que
+/// siguen el terreno), las cercas (un poste en cada esquina y al medio de cada tramo, con dos travesaños que siguen el
+/// terreno), los comederos (un cajón que se llena según las porciones que le quedan), los bebederos (siempre con agua),
+/// mientras el jugador lleva cercas o mantiene C, el tramo que pondría (transparente) o sacaría (rojo), y con la azada en la
+/// mano, el borde de la casilla donde haría (blanco) o desharía (rojo) un surco. Los surcos, cercas, comederos y bebederos
+/// son una sola malla que se arma de nuevo cuando cambian
 /// (<see cref="Simulation.FarmVersion"/>), en coordenadas del mapa y repetida en las 3 × 3 copias del toro (la niebla tapa
 /// las lejanas); la comida, otra que se arma cuando cambia lo que queda en algún comedero.
 /// </summary>
@@ -24,11 +26,14 @@ public partial class Farm3D : Node3D
     static readonly float[] RailHeights = [0.22f, 0.44f];
     const float BoxHeight = 0.24f;      // comedero y bebedero
     const float FeedMaxHeight = 0.19f;
+    const float RidgeHeight = 0.07f;    // camellones de los surcos
+    const int FurrowSamples = 4;        // puntos por lado de la casilla donde los surcos siguen el terreno
 
     readonly MeshInstance3D[] fences = new MeshInstance3D[9];
     readonly MeshInstance3D[] feed = new MeshInstance3D[9];
-    MeshInstance3D barn = null!, ghost = null!;
-    StandardMaterial3D ghostMaterial = null!;
+    MeshInstance3D barn = null!, ghost = null!, furrowGhost = null!;
+    StandardMaterial3D ghostMaterial = null!, furrowGhostMaterial = null!;
+    ((int, int) Tile, bool Removes)? furrowGhostShown;
     int version = -1;
     long feedSignature = -1;
     (FenceEdge Edge, bool Removes)? ghostShown;
@@ -60,6 +65,9 @@ public partial class Farm3D : Node3D
         };
         ghost = new MeshInstance3D { MaterialOverride = ghostMaterial, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false };
         AddChild(ghost);
+        furrowGhostMaterial = (StandardMaterial3D)ghostMaterial.Duplicate();
+        furrowGhost = new MeshInstance3D { MaterialOverride = furrowGhostMaterial, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false };
+        AddChild(furrowGhost);
     }
 
     public void Sync(GameSession session)
@@ -83,6 +91,8 @@ public partial class Farm3D : Node3D
         barn.Position = new Vector3((float)(cx * World3D.UnitsPerPx), world.GroundY(cx, cy), (float)(cy * World3D.UnitsPerPx)) +
                         world.CopyOffset(cx, cy);
 
+        SyncFurrowGhost(session);
+
         // El tramo que pondría o sacaría C.
         ghost.Visible = session.ShowFenceTarget;
         if (!ghost.Visible) return;
@@ -101,6 +111,35 @@ public partial class Farm3D : Node3D
         ghost.Position = world.CopyOffset((ga.X + gb.X) / 2, (ga.Y + gb.Y) / 2) + new Vector3(0, removes ? 0.01f : 0, 0);
     }
 
+    /// <summary>Con la azada en la mano: el borde de la casilla que trabajaría, sobre el terreno.</summary>
+    void SyncFurrowGhost(GameSession session)
+    {
+        furrowGhost.Visible = session.ShowFurrowTarget;
+        if (!furrowGhost.Visible) return;
+        var tile = session.FurrowTarget;
+        bool removes = session.FurrowTargetRemoves;
+        double t = sim.Map.TileSize, x0 = tile.X * t, y0 = tile.Y * t;
+        if (furrowGhostShown != (tile, removes))
+        {
+            furrowGhostShown = (tile, removes);
+            var b = new Meshes3D.Builder();
+            var lift = new Vector3(0, 0.05f, 0);
+            for (int i = 0; i < FurrowSamples; i++)
+            {
+                double f0 = (double)i / FurrowSamples, f1 = (double)(i + 1) / FurrowSamples;
+                foreach (var (a, c) in new[]
+                         {
+                             (At(x0 + f0 * t, y0), At(x0 + f1 * t, y0)), (At(x0 + f0 * t, y0 + t), At(x0 + f1 * t, y0 + t)),
+                             (At(x0, y0 + f0 * t), At(x0, y0 + f1 * t)), (At(x0 + t, y0 + f0 * t), At(x0 + t, y0 + f1 * t)),
+                         })
+                    b.Add(Meshes3D.Box, Meshes3D.Segment(a + lift, c + lift, 0.05f, 0.07f), Colors.White);
+            }
+            furrowGhost.Mesh = b.Build();
+            furrowGhostMaterial.AlbedoColor = removes ? Removing : new Color(1, 1, 1, 0.7f);
+        }
+        furrowGhost.Position = world.CopyOffset(x0 + t / 2, y0 + t / 2);
+    }
+
     static void SetMesh(MeshInstance3D[] copies, ArrayMesh? mesh)
     {
         foreach (var copy in copies)
@@ -113,11 +152,12 @@ public partial class Farm3D : Node3D
     /// <summary>Un punto del mapa (px) en el suelo, sin dar la vuelta al toro.</summary>
     Vector3 At(double x, double y) => new((float)(x * World3D.UnitsPerPx), world.GroundY(x, y), (float)(y * World3D.UnitsPerPx));
 
-    /// <summary>Las cercas, los comederos y los bebederos (null si no hay nada).</summary>
+    /// <summary>Los surcos, las cercas, los comederos y los bebederos (null si no hay nada).</summary>
     ArrayMesh? BuildFences()
     {
-        if (sim.FenceCount == 0 && sim.Feeders.Count == 0 && sim.Troughs.Count == 0) return null;
+        if (sim.FenceCount == 0 && sim.Feeders.Count == 0 && sim.Troughs.Count == 0 && sim.FurrowCount == 0) return null;
         var b = new Meshes3D.Builder();
+        foreach (var (tx, ty) in sim.Furrows()) AddFurrow(b, tx, ty);
         var corners = new HashSet<(int, int)>(); // un solo poste en cada esquina, aunque lleguen varios tramos
         foreach (var e in sim.Fences)
         {
@@ -167,6 +207,29 @@ public partial class Farm3D : Node3D
             var up = new Vector3(0, y, 0);
             b.Add(Meshes3D.Box, Meshes3D.Segment(a + up, mid + up, 0.05f, 0.05f), Rail);
             b.Add(Meshes3D.Box, Meshes3D.Segment(mid + up, c + up, 0.05f, 0.05f), Rail);
+        }
+    }
+
+    /// <summary>
+    /// El surco de la casilla (tx, ty): franjas de tierra oscura y, entre ellas, camellones más claros, de oeste a este, en
+    /// tramos que siguen el terreno.
+    /// </summary>
+    void AddFurrow(Meshes3D.Builder b, int tx, int ty)
+    {
+        double t = sim.Map.TileSize, x0 = (tx + 0.03) * t, width = 0.94 * t;
+        float strip = (float)(t / FurrowView.Ridges * World3D.UnitsPerPx);
+        for (int r = 0; r < FurrowView.Ridges; r++)
+        {
+            double y = (ty + (r + 0.5) / FurrowView.Ridges) * t;
+            for (int i = 0; i < FurrowSamples; i++)
+            {
+                var a = At(x0 + width * i / FurrowSamples, y);
+                var c = At(x0 + width * (i + 1) / FurrowSamples, y);
+                b.Add(Meshes3D.Box, Meshes3D.Segment(a + new Vector3(0, 0.012f, 0), c + new Vector3(0, 0.012f, 0), 0.02f, strip * 0.96f),
+                    Palette.FurrowSoil with { A = 1 });
+                b.Add(Meshes3D.Box, Meshes3D.Segment(a + new Vector3(0, RidgeHeight / 2, 0), c + new Vector3(0, RidgeHeight / 2, 0),
+                    RidgeHeight, strip * 0.4f), Palette.FurrowRidge);
+            }
         }
     }
 

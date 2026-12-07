@@ -1,4 +1,5 @@
-// Surcos naturales en el juego (2026-12-06). Base: juego.json, que desde que se adoptaron ya los tiene.
+// Surcos naturales en el juego (2026-12-06). Base: juego_sin_horario.json (juego.json antes del horario de sueño, que se
+// adoptó el 2026-12-07), que desde que se adoptaron ya los tiene: así las variantes son las mismas configuraciones medidas.
 //
 //   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/surcos.json --variants base,sin_surcos,sin_cruza
 //
@@ -31,7 +32,7 @@
 // Adoptado surcos en juego.json (2026-12-07). Las variantes se renombraron para que sigan siendo las mismas
 // configuraciones: la base de ahora es la variante surcos de entonces.
 {
-  "base": "../juego.json",
+  "base": "../juego_sin_horario.json",
   "days": 100,
   "runs": 32,
   "firstSeed": 1,

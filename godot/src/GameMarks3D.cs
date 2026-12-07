@@ -5,7 +5,8 @@ namespace UtopiaViewer;
 
 /// <summary>
 /// Las marcas del juego en 3D, encima del mundo: el anillo del conejo al alcance (blanco si se puede atrapar, gris si está
-/// en su madriguera), el de la planta al alcance (verde claro; dorado si tiene la cosecha madura), el de cada domesticado (dorado o, si tiene pareja, del color de su pareja), una línea entre los dos
+/// en su madriguera), el de la planta al alcance (verde claro; dorado si tiene la cosecha madura), uno rosado en cada hija de
+/// cruza (en el lugar de cruza de su surco), el de cada domesticado (dorado o, si tiene pareja, del color de su pareja), una línea entre los dos
 /// de cada pareja, el elegido para formar una pareja (marcas que giran a su alrededor) y los conejos que lleva el jugador,
 /// asomados en su canasto. Las mismas marcas que PlayerView y PenView dibujan en 2D. Los anillos se inclinan como el terreno
 /// y las líneas lo siguen, para que no queden enterrados en las pendientes.
@@ -19,6 +20,7 @@ public partial class GameMarks3D : Node3D
     const float Lift = 0.03f;           // los anillos, apenas sobre el suelo
     const float TargetRing = 0.75f;
     const float TameRing = 0.55f;
+    const float CrossRing = 0.4f;
     const float ChosenRadius = 0.42f;
     const int ChosenDashes = 8;
     const float CarriedLength = 0.15f;
@@ -47,6 +49,7 @@ public partial class GameMarks3D : Node3D
 
         foreach (var c in sim.Creatures)
         {
+            if (c.InCrossSlot && world.Locate(c, out var cross)) Ring(cross, CrossRing, Palette.Cross);
             if (!c.Domesticated || !world.Locate(c, out var at)) continue;
             Ring(at, TameRing, c.Partner != null ? Palette.PairColor(c) : Palette.Tame);
             // La línea de cada pareja, una vez (desde el de menor número) y si el otro no está en la bolsa.

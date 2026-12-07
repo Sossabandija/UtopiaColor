@@ -7,10 +7,10 @@ namespace UtopiaViewer;
 /// monedas, el corral, lo que lleva y los conejos que lleva (un cuadrado de su color por cada uno), al centro el aviso de
 /// <see cref="GameSession"/> y abajo a la derecha el minimapa (<see cref="MapView"/>).
 ///
-/// Junto al granero, G abre su tienda: vender lo cosechado y comprar cercas, comederos, bebederos y alimento (1-6 o con el
-/// mouse; G o Esc la cierran, y se cierra sola al alejarse). La simulación espera mientras está abierta.
+/// Junto al granero, G abre su tienda: vender lo cosechado y comprar cercas, comederos, bebederos, alimento y la azada (1-7
+/// o con el mouse; G o Esc la cierran, y se cierra sola al alejarse). La simulación espera mientras está abierta.
 ///
-/// Abajo al centro, la barra de herramientas (1-3 eligen; la hoz parte en el 1). I abre el inventario: las herramientas,
+/// Abajo al centro, la barra de herramientas (1-3 eligen; la hoz parte en el 1 y la azada, al comprarla, va al 2). I abre el inventario: las herramientas,
 /// los sacos (con el color, cuántos, lo que valen y la huella de la planta de cada montón; ahí se elige qué semilla plantar
 /// con V y se tira lo que no sirve) y todo lo demás que lleva; la simulación espera mientras está abierto. En el menú (Esc)
 /// están también el inventario y los controles: cada tecla y para qué sirve.
@@ -32,8 +32,8 @@ public partial class GameHud : CanvasLayer
     const float ChartsTop = 112; // debajo de la hora y la ayuda
     const float MenuWidth = 340;
     const float GenesBottomRoom = 150; // lo que deja abajo para el corral y la bolsa
-    const string MapLegend = "Flecha: tú · rojo: el granero · amarillo: tus corrales y cercas · el mapa da la vuelta: tú siempre al centro";
-    const string ComingSoon = "Pronto: herramientas y mejoras (un azadón para hacer surcos, que mejoran la tierra).";
+    const string MapLegend = "Flecha: tú · rojo: el granero · amarillo: tus corrales y cercas · café: surcos · el mapa da la vuelta: tú siempre al centro";
+    const string ComingSoon = "Con la azada (X) se hacen surcos: caben 2 plantas todo el año y una cruza de ellas. Pronto, más herramientas.";
     const string BeingsLegend = "Puntos chicos: plantas · círculos: animales del color de su gen (borde azul: conejos; rojo: depredadores). " +
                                 "En el minimapa, solo los animales.";
 
@@ -69,6 +69,7 @@ public partial class GameHud : CanvasLayer
     MapView bigMapView = null!;
     Control bigMap = null!;
     Label bigMapLegend = null!;
+    Control hotbar = null!;
     Control menu = null!;
     CheckButton devMapBox = null!;
     CheckButton devChartsBox = null!;
@@ -165,6 +166,7 @@ public partial class GameHud : CanvasLayer
         promptLabel.Text = Session.Prompt;
         shopPanel.Visible = Session.ShopOpen;
         if (shopPanel.Visible) RefreshShop();
+        hotbar.Visible = !bigMap.Visible && !controlsPanel.Visible; // no tapa la leyenda del mapa ni los controles
         if (inventoryPanel.Visible) RefreshInventory();
         FitBigMap();
         chartsTimer += delta;
@@ -299,7 +301,7 @@ public partial class GameHud : CanvasLayer
         }
         column.AddChild(new HSeparator());
         column.AddChild(Hint(ComingSoon));
-        column.AddChild(Hint("1-6 o clic: comprar o vender  ·  G o Esc: cerrar. Mientras está abierto, el tiempo no corre."));
+        column.AddChild(Hint($"1-{Session.ShopItems.Count} o clic: comprar o vender  ·  G o Esc: cerrar. Mientras está abierto, el tiempo no corre."));
     }
 
     void RefreshShop()
@@ -321,6 +323,7 @@ public partial class GameHud : CanvasLayer
     void BuildHotbar()
     {
         var bar = new HBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        hotbar = bar;
         bar.AddThemeConstantOverride("separation", 6);
         for (int i = 0; i < Inventory.ToolSlots; i++) bar.AddChild(new ToolSlotView(Session.Items, i));
         bar.SetAnchorsPreset(Control.LayoutPreset.CenterBottom);

@@ -3,8 +3,8 @@ using Godot;
 namespace UtopiaViewer;
 
 /// <summary>
-/// Un espacio de la barra de herramientas: su número, la herramienta dibujada (la hoz: hoja curva y mango) y un borde dorado
-/// si es la que se tiene en la mano.
+/// Un espacio de la barra de herramientas: su número, la herramienta dibujada (la hoz: hoja curva y mango; la azada: mango
+/// largo y una hoja plana que cuelga en la punta) y un borde dorado si es la que se tiene en la mano.
 /// </summary>
 public partial class ToolSlotView : Control
 {
@@ -35,7 +35,21 @@ public partial class ToolSlotView : Control
         DrawRect(rect.Grow(-1), selected ? SelectedBorder : Border, filled: false, width: selected ? 3 : 1.5f);
         DrawString(Palette.Font, new Vector2(6, 16), (Slot + 1).ToString(), HorizontalAlignment.Left, -1, 13,
             selected ? SelectedBorder : Palette.TextDim);
-        if (Items.ToolAt(Slot) == Tool.Sickle) DrawSickle(rect.GetCenter() + new Vector2(2, 3));
+        switch (Items.ToolAt(Slot))
+        {
+            case Tool.Sickle: DrawSickle(rect.GetCenter() + new Vector2(2, 3)); break;
+            case Tool.Hoe: DrawHoe(rect.GetCenter() + new Vector2(1, 4)); break;
+        }
+    }
+
+    /// <summary>La azada: el mango en diagonal y, en su punta de arriba, la hoja plana que cuelga hacia abajo.</summary>
+    void DrawHoe(Vector2 c)
+    {
+        var top = c + new Vector2(8, -13);
+        DrawLine(c + new Vector2(-14, 14), top, Handle, 4, true);                                   // mango
+        Vector2[] blade = [top + new Vector2(-2, -3), top + new Vector2(10, -3), top + new Vector2(10, 9), top + new Vector2(4, 9)];
+        DrawColoredPolygon(blade, Blade);                                                           // hoja
+        DrawLine(blade[2], blade[3], Blade.Lightened(0.4f), 2, true);                               // filo
     }
 
     /// <summary>La hoz: una hoja en media luna, que sube desde el mango y se curva hacia la derecha, y el mango hacia abajo.</summary>

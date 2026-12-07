@@ -5,8 +5,10 @@ namespace UtopiaViewer;
 
 /// <summary>
 /// La granja en 2D: el granero, las cercas (con un poste en cada esquina), los comederos (con cuánto les queda), los
-/// bebederos, el tramo que pondría (blanco) o sacaría (rojo) C, una marca en cada animal domesticado y sus parejas. Se
-/// dibuja en coordenadas del mundo, en la copia del toro más cercana a la cámara.
+/// bebederos, el tramo que pondría (blanco) o sacaría (rojo) C, la casilla donde la azada haría (blanco) o desharía (rojo)
+/// un surco, un anillo rosado en cada hija de cruza (en el lugar de cruza de su surco), una marca en cada animal
+/// domesticado y sus parejas. Los surcos van debajo de los seres (<see cref="FurrowView"/>). Se dibuja en coordenadas del
+/// mundo, en la copia del toro más cercana a la cámara.
 /// </summary>
 public partial class PenView : Node2D
 {
@@ -53,6 +55,27 @@ public partial class PenView : Node2D
             bool removes = session.FenceTargetRemoves;
             DrawEdge(view.NearCamera((a.X + b.X) / 2, (a.Y + b.Y) / 2), e.Vertical, tile,
                 removes ? new Color(1, 0.25f, 0.2f, 0.8f) : new Color(1, 1, 1, 0.45f), removes ? new Color(0.7f, 0.1f, 0.1f, 0.8f) : new Color(1, 1, 1, 0.6f), px);
+        }
+
+        // La casilla que trabajaría la azada.
+        if (session.ShowFurrowTarget)
+        {
+            var (tx, ty) = session.FurrowTarget;
+            var center = view.NearCamera((tx + 0.5) * tile, (ty + 0.5) * tile);
+            bool removes = session.FurrowTargetRemoves;
+            var rect = new Rect2(center - new Vector2(tile, tile) / 2, new Vector2(tile, tile)).Grow(-4);
+            DrawRect(rect, new Color(0, 0, 0, 0.5f), filled: false, width: Math.Max(7f, 4f * px));
+            DrawRect(rect, removes ? new Color(1, 0.3f, 0.25f, 0.9f) : new Color(1, 1, 1, 0.75f), filled: false, width: Math.Max(4f, 2f * px));
+        }
+
+        // Las hijas de cruza, en el lugar de cruza de su surco.
+        foreach (var c in sim.Creatures)
+        {
+            if (!c.InCrossSlot) continue;
+            var at = view.NearCamera(c.X, c.Y);
+            if (!Visible(at, tile)) continue;
+            DrawArc(at, 22, 0, Mathf.Tau, 20, new Color(0, 0, 0, 0.45f), 4.5f * px, true);
+            DrawArc(at, 22, 0, Mathf.Tau, 20, Palette.Cross, 2.5f * px, true);
         }
 
         // Comederos: una caja que se llena según las porciones que le quedan. Bebederos: siempre con agua.

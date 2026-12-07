@@ -5,8 +5,8 @@ namespace UtopiaViewer;
 /// <summary>Lo que se junta en los sacos: una cosecha (frutillas, trigo, hortaliza) o semillas.</summary>
 public enum ItemKind { Strawberries, Wheat, Vegetable, Seeds }
 
-/// <summary>Las herramientas de la barra.</summary>
-public enum Tool { None, Sickle }
+/// <summary>Las herramientas de la barra: la hoz (cosechar) y la azada (hacer surcos; se compra en el granero).</summary>
+public enum Tool { None, Sickle, Hoe }
 
 /// <summary>
 /// Un montón en un saco: cosas iguales, del mismo tipo y clones exactos de la misma planta (<see cref="Genome"/>). Recuerda
@@ -14,17 +14,20 @@ public enum Tool { None, Sickle }
 /// </summary>
 public sealed class ItemStack
 {
-    public ItemStack(ItemKind kind, HarvestKind crop, Genome genome)
+    public ItemStack(ItemKind kind, HarvestKind crop, Genome genome, bool hybrid)
     {
         Kind = kind;
         Crop = crop;
         Genome = genome;
+        Hybrid = hybrid;
     }
 
     public ItemKind Kind { get; }
     /// <summary>Qué cosecha da la planta de donde salió (para las semillas: qué dará la planta que nazca).</summary>
     public HarvestKind Crop { get; }
     public Genome Genome { get; }
+    /// <summary>¿Es de una planta híbrida (una hija de cruza de un surco, o de su linaje)? Su nombre lo dice.</summary>
+    public bool Hybrid { get; }
     public int Count { get; internal set; }
     /// <summary>Lo que paga el granero por todo el montón (las cosechas valen según lo madura que estaban; las semillas, 0).</summary>
     public double Value { get; internal set; }
@@ -33,8 +36,10 @@ public sealed class ItemStack
 
     public bool Matches(ItemKind kind, Genome genome) => Kind == kind && Genome.Equals(genome);
 
-    /// <summary>"hortaliza", "frutillas", "semillas de trigo"...</summary>
-    public string Name => Kind switch
+    /// <summary>"hortaliza", "frutillas", "semillas de trigo"... y, de una planta híbrida, "(cruza)".</summary>
+    public string Name => Hybrid ? $"{BaseName} (cruza)" : BaseName;
+
+    string BaseName => Kind switch
     {
         ItemKind.Strawberries => "frutillas",
         ItemKind.Wheat => "trigo",
@@ -75,6 +80,20 @@ public sealed class Inventory
 
     public Tool ToolAt(int slot) => hotbar[slot];
 
+    /// <summary>¿Tiene esa herramienta en la barra?</summary>
+    public bool Has(Tool tool) => hotbar.Contains(tool);
+
+    /// <summary>Pone <paramref name="tool"/> en el primer espacio libre de la barra; devuelve cuál (-1 si no hay lugar).</summary>
+    public int AddTool(Tool tool)
+    {
+        int slot = Array.IndexOf(hotbar, Tool.None);
+        if (slot >= 0) hotbar[slot] = tool;
+        return slot;
+    }
+
+    /// <summary>En qué espacio de la barra está <paramref name="tool"/> (-1 si no la tiene).</summary>
+    public int SlotOf(Tool tool) => Array.IndexOf(hotbar, tool);
+
     /// <summary>Qué herramienta tiene en la mano (el espacio elegido de la barra).</summary>
     public int SelectedTool { get; set; }
 
@@ -91,12 +110,12 @@ public sealed class Inventory
         return -1;
     }
 
-    /// <summary>Guarda una cosa que vale <paramref name="value"/>; false si no cabe.</summary>
-    public bool Add(ItemKind kind, HarvestKind crop, Genome genome, double value = 0)
+    /// <summary>Guarda una cosa que vale <paramref name="value"/> (<paramref name="hybrid"/>: de una planta híbrida); false si no cabe.</summary>
+    public bool Add(ItemKind kind, HarvestKind crop, Genome genome, double value = 0, bool hybrid = false)
     {
         int slot = SlotFor(kind, genome);
         if (slot < 0) return false;
-        var stack = slots[slot] ??= new ItemStack(kind, crop, genome);
+        var stack = slots[slot] ??= new ItemStack(kind, crop, genome, hybrid);
         stack.Count++;
         stack.Value += value;
         return true;

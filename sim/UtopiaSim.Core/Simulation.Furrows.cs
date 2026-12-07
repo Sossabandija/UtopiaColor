@@ -151,6 +151,12 @@ public sealed partial class Simulation
 
     // ------------------------------------------------------------------ la cruza
 
+    /// <summary>¿Es híbrida? Una planta diploide de una especie que no lo es: una hija de cruza o una de su linaje.</summary>
+    public bool IsHybrid(Creature c) => c.Alleles != null && c.Def.Config.Diploid == null;
+
+    /// <summary>¿Es de una planta híbrida (ver <see cref="IsHybrid(Creature)"/>)?</summary>
+    public bool IsHybrid(Genome g) => g.IsDiploid && Species[g.Species].Config.Diploid == null;
+
     /// <summary>
     /// <paramref name="mother"/> (una planta plantada) suelta una semilla. Si está en un surco con un lugar de cruza libre y
     /// hay otra adulta de su especie en la casilla (la más cercana es el padre), con furrows.crossChance esa semilla es la

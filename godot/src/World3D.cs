@@ -31,6 +31,8 @@ public partial class World3D : Node3D
     const int TerrainPixelsPerTile = 12;
     const float RabbitLength = 0.32f;
     const float PredatorLength = 0.55f;
+    /// <summary>Qué parte de su altura tiene un animal dormido (echado).</summary>
+    const float AsleepHeight = 0.6f;
     const float BurrowWidth = 0.55f;
     const float TreeHeight = 1.5f;
     /// <summary>No se dibujan los árboles a menos de esto (unidades) de la línea entre la cámara y el jugador: lo taparían.</summary>
@@ -276,7 +278,8 @@ public partial class World3D : Node3D
                 float len = speciesLength[c.Species], fat = (float)Math.Clamp(c.Needs[Need.Food], 0, 1); // más gordo = más lleno
                 if (!Shown(at, len, len)) continue;
                 drawn++;
-                layer.Add(x, y, z, (float)c.Angle, new Vector3(len, len * (0.9f + 0.2f * fat), len * (0.75f + 0.5f * fat)),
+                float lying = c.Asleep ? AsleepHeight : 1; // dormido a la vista (al aire libre o en el bosque): echado
+                layer.Add(x, y, z, (float)c.Angle, new Vector3(len, lying * len * (0.9f + 0.2f * fat), len * (0.75f + 0.5f * fat)),
                     Palette.ForCreature(c, colorGene), Spots(c, colorGene));
             }
         }

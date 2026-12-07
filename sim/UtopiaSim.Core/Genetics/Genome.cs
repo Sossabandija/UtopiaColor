@@ -29,6 +29,9 @@ public sealed class Genome : IEquatable<Genome>
 
     public int Species { get; }
 
+    /// <summary>¿Tiene dos copias de cada gen (genética diploide, o una hija de cruza y su linaje)?</summary>
+    public bool IsDiploid => alleles != null;
+
     /// <summary>El valor que se expresa en el gen <paramref name="g"/>.</summary>
     public Vec2 Gene(int g) => genes[g];
 

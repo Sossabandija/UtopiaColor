@@ -76,7 +76,7 @@ public partial class MapView : Control
         DrawRect(area, Border, filled: false, width: 2);
     }
 
-    /// <summary>Los corrales (sus casillas), las cercas y el granero.</summary>
+    /// <summary>Los surcos, los corrales (sus casillas), las cercas y el granero.</summary>
     void DrawFarm(GameSession session, Func<double, double, Vector2> at, float scale)
     {
         var sim = session.Sim;
@@ -88,6 +88,7 @@ public partial class MapView : Control
                 for (int y = 0; y < map.Size; y++)
                     if (sim.EnclosureId((x + 0.5) * t, (y + 0.5) * t) != 0)
                         DrawRect(new Rect2(at((x + 0.5) * t, (y + 0.5) * t) - new Vector2(tile, tile) / 2, new Vector2(tile, tile)), PenFill);
+        foreach (var (x, y) in sim.Furrows()) FurrowView.DrawFurrow(this, at((x + 0.5) * t, (y + 0.5) * t), Math.Max(2f, tile));
         float width = Math.Max(1.5f, 1.2f * MarkScale);
         foreach (var e in sim.Fences)
         {

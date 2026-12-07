@@ -12,8 +12,18 @@ namespace UtopiaViewer;
 /// de acción (<see cref="HandleKey"/>) y lo dibuja a su manera; la pantalla es <see cref="GameHud"/>.
 ///
 /// El jugador parte frente a un granero chico (<see cref="Barn"/>, 2 × 2 casillas donde no crece nada ni entran los
-/// animales). Ahí (G) vende lo cosechado y compra cercas, comederos, bebederos y alimento (precios en shop, en juego.json;
-/// parte con poco dinero: primero hay que cosechar). Las herramientas y mejoras (surcos) vendrán después.
+/// animales), en tierra pobre: frente a tierra cultivable, a unas 7 casillas de la fértil, donde se juntan los conejos
+/// (<see cref="PlaceBarn"/>). Ahí (G) vende lo cosechado y compra cercas, comederos, bebederos y alimento (precios en
+/// shop, en juego.json; parte con poco dinero: primero hay que cosechar) y la azada.
+///
+/// Horario (sleep.hours, en juego.json; sin él, juego_sin_horario.json): conejos y zorros descansan de día. El aviso del
+/// comienzo dice cuándo descansan los conejos, y la línea del reloj, cuando van a esconderse y hasta qué hora descansan.
+///
+/// Surcos (world.furrows): con la azada en la mano, X hace un surco en la casilla de enfrente (cuesta shop.furrowPrice) o
+/// deshace el que hay, si no tiene plantas (manteniendo X y caminando sigue). En un surco caben al menos 2 plantas en todas
+/// las estaciones y una más en su lugar de cruza, donde nace sola la hija de dos plantas adultas de la casilla: una híbrida,
+/// que se ve como el promedio de las dos. Sus semillas cosechadas dan clones híbridos ("(cruza)" en los sacos). También hay
+/// manchas de surcos naturales en la tierra fértil.
 ///
 /// Los conejos le temen al jugador (fearsPlayer, en juego.json): al verlo cerca se meten en su madriguera, donde no se los
 /// puede atrapar, o huyen. Los corrales los hace el jugador: pone tramos de cerca en los bordes de las casillas (C: el
@@ -32,7 +42,8 @@ namespace UtopiaViewer;
 /// no caben, no se puede cosechar. Una semilla plantada (V) da un clon exacto de su planta. Cualquier planta se puede sacar
 /// (T) para plantarla en otro lado (V).
 ///
-/// Teclas de acción: X: usar la herramienta en la mano (la hoz: cosechar la planta más cercana) · 1-3: elegir la
+/// Teclas de acción: X: usar la herramienta en la mano (la hoz: cosechar la planta más cercana; la azada: hacer o deshacer
+/// un surco) · 1-3: elegir la
 /// herramienta · E: atrapar el conejo más cercano · Q: soltar el último · T: sacar la planta, el comedero o el bebedero
 /// más cercano · V: plantar la última planta que sacó o, si no lleva, una semilla · G: el granero (junto a él; 1-6 compran
 /// o venden) · C: poner o sacar cerca · F: poner el comedero o echarle alimento · B: poner el bebedero · R: elegir una
@@ -55,15 +66,27 @@ public sealed class GameSession
     public const int PlantBagSize = 10;
     const string RabbitSpeciesName = "herbivoro";
     const double MessageSeconds = 2.5;
+    /// <summary>Cuánto dura el aviso del comienzo (el horario de los conejos, si tienen).</summary>
+    const double StartMessageSeconds = 7;
     const double ReleaseAheadPx = 45;
     /// <summary>Lado del granero, en casillas.</summary>
     public const int BarnTiles = 2;
     /// <summary>Casillas donde crecen plantas que pide el granero delante de su puerta (de 8 × 5).</summary>
     const int BarnFarmTiles = 12;
+    /// <summary>Hasta qué distancia (casillas) de donde parte el jugador se busca tierra pobre para el granero.</summary>
+    const int BarnSearchTiles = 20;
+    /// <summary>Hasta qué distancia (casillas) del granero se cuenta la tierra rica al elegir dónde ponerlo.</summary>
+    const int BarnPoorTiles = 6;
+    /// <summary>Casillas fértiles que pide el granero a <see cref="BarnFertileReachTiles"/> de su puerta (donde andan los conejos).</summary>
+    const int BarnFertileTiles = 10;
+    /// <summary>Hasta qué distancia (casillas) de la puerta del granero se cuentan las casillas fértiles que pide.</summary>
+    const int BarnFertileReachTiles = 12;
     /// <summary>A qué distancia (casillas) de la pared del granero se puede entrar a comprar y vender.</summary>
     const double BarnReachTiles = 0.8;
     /// <summary>Cuánto adelante del jugador (casillas) se busca el borde donde va la cerca.</summary>
     const double FenceAheadTiles = 0.35;
+    /// <summary>Cuánto adelante del jugador (casillas) está el punto cuya casilla trabaja la azada.</summary>
+    const double FurrowAheadTiles = 0.6;
     /// <summary>A qué distancia (px) alcanza un comedero o un bebedero para llenarlo o sacarlo.</summary>
     const double FeederReachPx = 90;
 
@@ -75,6 +98,9 @@ public sealed class GameSession
     int fences, feederItems, troughItems, feedPortions; // lo que compró y lleva
     bool? fenceMode;        // mientras mantiene C: true pone cercas, false las saca
     FenceEdge? lastFenceEdge;
+    bool? furrowMode;       // mientras mantiene X con la azada: true hace surcos, false los deshace
+    (int X, int Y)? lastFurrowTile;
+    int furrowsMade;        // los que hizo (para las estadísticas)
     double pendingTicks;
     string message = "";
     double messageLeft;
@@ -88,7 +114,7 @@ public sealed class GameSession
         RabbitSpecies = (Sim.FindSpecies(RabbitSpeciesName) ?? Sim.Species.First(sp => !sp.IsPlant)).Index;
         History.Reset(Sim);
         Metrics.Reset(Sim);
-        long start = (long)(options.AdvanceDays * Sim.Config.World.TicksPerDay);
+        long start = (long)Math.Round(options.AdvanceDays * Sim.Config.World.TicksPerDay);
         while (Sim.Tick < start) Step(); // que el mundo ya tenga vida al empezar
 
         seedRng = new Random(unchecked((int)options.Seed * 7919 + 17));
@@ -107,6 +133,7 @@ public sealed class GameSession
         if (options.AutoPair) AutoPair();
         if (options.Move is { } move)
             (X, Y) = (Sim.Map.Wrap(X + move.X * Sim.Map.TileSize), Sim.Map.Wrap(Y + move.Y * Sim.Map.TileSize));
+        if (RabbitHours is { } rest) Say($"Los conejos descansan escondidos {rest}: búscalos el resto del día.", StartMessageSeconds);
         if (options.Script != null) RunScript(options.Script);
         Sim.SetPlayer(X, Y);
     }
@@ -188,6 +215,11 @@ public sealed class GameSession
             if (Input.IsPhysicalKeyPressed(Key.C)) PaintFence(FenceTarget, verbose: false); // mantiene C y camina
             else fenceMode = null;
         }
+        if (furrowMode != null)
+        {
+            if (Input.IsPhysicalKeyPressed(Key.X) && Items.InHand == Tool.Hoe) PaintFurrow(FurrowTarget, verbose: false); // mantiene X y camina
+            else furrowMode = null;
+        }
         FindTarget();
         if (Chosen != null && (Chosen.Dead || Chosen.Captured || !Sim.InPen(Chosen.X, Chosen.Y))) Chosen = null;
         if (messageLeft > 0) messageLeft -= delta;
@@ -207,7 +239,12 @@ public sealed class GameSession
         if (key >= Key.Key1 && key < Key.Key1 + Inventory.ToolSlots)
         {
             Items.SelectedTool = (int)(key - Key.Key1);
-            Say(Items.InHand == Tool.Sickle ? "En la mano: la hoz (X: cosechar)." : "No tienes nada en ese espacio.");
+            Say(Items.InHand switch
+            {
+                Tool.Sickle => "En la mano: la hoz (X: cosechar).",
+                Tool.Hoe => "En la mano: la azada (X: hacer o deshacer un surco; mantén X y camina para seguir).",
+                _ => Items.Has(Tool.Hoe) ? "No tienes nada en ese espacio." : "No tienes nada en ese espacio (la azada se compra en el granero).",
+            });
             return true;
         }
         switch (key)
@@ -232,7 +269,8 @@ public sealed class GameSession
     public static readonly (string Key, string What)[] ActionControls =
     [
         ("X", "Usar lo que tienes en la mano. Con la hoz: cosechar la planta más cercana, desde que madura un 20%. Vale según lo madura que esté; madura del todo da una semilla segura"),
-        ("1, 2, 3", "Elegir la herramienta de la barra (la hoz está en el 1)"),
+        ("X (azada)", "Hacer un surco en la casilla de enfrente, o deshacerlo si no tiene plantas; manteniéndola y caminando, sigue. Caben 2 plantas todo el año y una cruza de ellas"),
+        ("1, 2, 3", "Elegir la herramienta de la barra (la hoz está en el 1; la azada, que se compra en el granero, va al 2)"),
         ("I", "Inventario: herramientas, sacos y todo lo que llevas"),
         ("E", "Atrapar el conejo más cercano (el anillo blanco lo marca)"),
         ("Q", "Soltar el último conejo que atrapaste, un poco adelante"),
@@ -367,6 +405,7 @@ public sealed class GameSession
     void UseTool()
     {
         if (Items.InHand == Tool.Sickle) TryHarvest();
+        else if (Items.InHand == Tool.Hoe) StartFurrow();
         else Say("No tienes nada en la mano: la hoz está en el 1.");
     }
 
@@ -401,14 +440,15 @@ public sealed class GameSession
         var harvest = plant.Def.Plant.Harvest!;
         double ripeness = Sim.Ripeness(plant), value = PriceOf(kind) * ripeness;
         var genome = Genome.Of(plant);
+        bool hybrid = Sim.IsHybrid(plant);
         Sim.Harvest(plant);
         harvested[(int)kind]++;
-        Items.Add(ItemOf(kind), kind, genome, value);
+        Items.Add(ItemOf(kind), kind, genome, value, hybrid);
         int seeds = ripeness >= 1 ? 1 + (seedRng.NextDouble() < harvest.ExtraSeedChance ? 1 : 0)
                                   : seedRng.NextDouble() < harvest.EarlySeedChance ? 1 : 0;
         int kept = 0;
         for (int i = 0; i < seeds; i++)
-            if (Items.Add(ItemKind.Seeds, kind, genome)) kept++;
+            if (Items.Add(ItemKind.Seeds, kind, genome, hybrid: hybrid)) kept++;
         string what = kind switch
         {
             HarvestKind.Strawberries => "frutillas",
@@ -418,7 +458,8 @@ public sealed class GameSession
         string ripe = ripeness >= 1 ? "maduras" : $"al {ripeness:P0}";
         if (kind == HarvestKind.Vegetable) ripe = ripeness >= 1 ? "madura" : ripe;
         string seedText = seeds == 0 ? "" : kept == seeds ? (seeds == 1 ? " y una semilla" : " y dos semillas") : " (las semillas no cupieron)";
-        return $"Cosechaste {what} {ripe} (vale {value:0.#}){seedText}." + (kind == HarvestKind.Strawberries ? " Vuelven a madurar." : "");
+        return $"Cosechaste {what}{(hybrid ? " híbrid" + (kind == HarvestKind.Strawberries ? "as" : "a") : "")} {ripe} (vale {value:0.#}){seedText}." +
+               (kind == HarvestKind.Strawberries ? " Vuelven a madurar." : "");
     }
 
     static ItemKind ItemOf(HarvestKind kind) => kind switch
@@ -552,22 +593,190 @@ public sealed class GameSession
             : Sim.IsRipe(plant) ? $"{name} madura  ·  {use}: cosechar (vale {PriceOf(kind):0}, con semilla)"
             : $"{name} al {Sim.Ripeness(plant):P0}  ·  {use}: cosechar ya (vale {PriceOf(kind) * Sim.Ripeness(plant):0.#}) o esperar " +
               $"{Wait(Sim.DaysToRipe(plant))}";
-        return $"{what}  ·  T: sacar{(plantBag.Count > 0 ? "  ·  V: plantar" : "")}";
+        string lineage = plant.InCrossSlot ? "  ·  hija de cruza" : Sim.IsHybrid(plant) ? "  ·  híbrida" : "";
+        return $"{what}{lineage}  ·  T: sacar{(plantBag.Count > 0 ? "  ·  V: plantar" : "")}";
+    }
+
+    // ------------------------------------------------------------------ surcos
+
+    FurrowConfig Furrows => Sim.Config.World.Furrows ?? new FurrowConfig();
+
+    /// <summary>La casilla de enfrente: donde la azada hace o deshace un surco.</summary>
+    public (int X, int Y) FurrowTarget => Sim.Map.TileOf(
+        Sim.Map.Wrap(X + Math.Cos(Facing) * FurrowAheadTiles * Sim.Map.TileSize),
+        Sim.Map.Wrap(Y + Math.Sin(Facing) * FurrowAheadTiles * Sim.Map.TileSize));
+
+    /// <summary>¿Se marca la casilla de enfrente? Mientras tiene la azada en la mano.</summary>
+    public bool ShowFurrowTarget => Items.InHand == Tool.Hoe;
+
+    /// <summary>¿X deshace el surco marcado (en vez de hacer uno)?</summary>
+    public bool FurrowTargetRemoves => furrowMode is bool making ? !making : Sim.IsFurrow(FurrowTarget.X, FurrowTarget.Y);
+
+    /// <summary>X con la azada: hace un surco en la casilla de enfrente o, si ya hay uno, lo deshace; mientras la mantiene, sigue igual al caminar.</summary>
+    void StartFurrow()
+    {
+        var tile = FurrowTarget;
+        bool make = !Sim.IsFurrow(tile.X, tile.Y);
+        if (make && Money < shop.FurrowPrice)
+        {
+            Say($"No te alcanza: un surco cuesta {shop.FurrowPrice} monedas.");
+            return;
+        }
+        furrowMode = make;
+        lastFurrowTile = null;
+        PaintFurrow(tile, verbose: true);
+    }
+
+    /// <summary>Hace o deshace (según furrowMode) el surco de la casilla <paramref name="tile"/>, si es una nueva.</summary>
+    void PaintFurrow((int X, int Y) tile, bool verbose)
+    {
+        if (lastFurrowTile == tile) return;
+        lastFurrowTile = tile;
+        if (furrowMode == true)
+        {
+            if (Sim.IsFurrow(tile.X, tile.Y)) return;
+            if (Money < shop.FurrowPrice)
+            {
+                Say("Se acabaron las monedas para surcos: vende cosecha en el granero (G).");
+                furrowMode = null;
+                return;
+            }
+            if (Sim.FurrowProblem(tile.X, tile.Y) is { } problem)
+            {
+                if (verbose) Say(problem);
+                return;
+            }
+            Sim.MakeFurrow(tile.X, tile.Y);
+            Money -= shop.FurrowPrice;
+            furrowsMade++;
+            Say($"Hiciste un surco (-{shop.FurrowPrice}): caben {Plural(Sim.PlantCapacity(tile.X, tile.Y), "planta")} y una cruza de ellas.");
+        }
+        else if (furrowMode == false && Sim.IsFurrow(tile.X, tile.Y))
+        {
+            if (Sim.RemoveFurrowProblem(tile.X, tile.Y) is { } problem)
+            {
+                if (verbose) Say(problem);
+                return;
+            }
+            Sim.RemoveFurrow(tile.X, tile.Y);
+            Say("Deshiciste el surco.");
+        }
+    }
+
+    /// <summary>El aviso con la azada en la mano: cómo está la casilla de enfrente y qué hace X.</summary>
+    string FurrowPrompt
+    {
+        get
+        {
+            var (tx, ty) = FurrowTarget;
+            int capacity = Sim.PlantCapacity(tx, ty), plants = Sim.PlantsOnTile(tx, ty);
+            if (Sim.IsFurrow(tx, ty))
+            {
+                string cross = Sim.CrossPlantsOnTile(tx, ty) > 0 ? "con su cruza" : "lugar de cruza libre";
+                string undo = plants + Sim.CrossPlantsOnTile(tx, ty) == 0 ? "  ·  X: deshacerlo" : "";
+                return $"Surco: {plants} de {Plural(capacity, "planta")}, {cross}{undo}";
+            }
+            if (Sim.FurrowProblem(tx, ty) is { } problem) return problem;
+            int after = Math.Max(capacity, Furrows.MinPlants);
+            return $"X: hacer un surco ({shop.FurrowPrice} monedas): {(capacity == 0 ? "aquí no crece nada" : $"caben {capacity}")}, " +
+                   $"con surco {after} y una cruza  ·  mantén X y camina para seguir";
+        }
     }
 
     // ------------------------------------------------------------------ el granero
 
     /// <summary>
-    /// Pone el granero lo más cerca posible de (x, y): en tierra, fuera del bosque, con tierra delante de su puerta (al sur),
-    /// donde parte el jugador, y con tierra seca, sin bosque, donde crecen plantas cerca de la puerta (al menos <see cref="BarnFarmTiles"/>
-    /// casillas en las 8 × 5 de delante), para poder sembrar sin ir lejos. Si no hay un lugar así, el más cercano que cumpla
-    /// lo demás.
+    /// Pone el granero en tierra pobre cerca de (x, y), para que no parta rodeado de conejos (se juntan donde hay plantas),
+    /// pero con tierra fértil a pocos pasos, donde andan los conejos a sus horas y hay plantas silvestres que cosechar: de
+    /// los lugares a menos de <see cref="BarnSearchTiles"/> casillas que sirven (<see cref="BarnFits"/>), tienen tierra seca,
+    /// sin bosque, donde crecen plantas cerca de la puerta (al menos <see cref="BarnFarmTiles"/> casillas en las 8 × 5 de
+    /// delante, para poder sembrar sin ir lejos) y al menos <see cref="BarnFertileTiles"/> casillas fértiles a
+    /// <see cref="BarnFertileReachTiles"/> de la puerta, el que tiene menos tierra rica a <see cref="BarnPoorTiles"/> casillas
+    /// (<see cref="Richness"/>); en empate, el más cercano. Así queda frente a tierra cultivable, a unas 7 casillas de la
+    /// fértil. Si ninguno tiene esa tierra fértil cerca (o el mundo no tiene world.fertility), el de menos tierra rica sin
+    /// pedirla; si no hay ninguno a esa distancia, el más cercano con dónde sembrar, en todo el mapa; y si tampoco, el más
+    /// cercano que sirva.
     /// </summary>
     (int X, int Y) PlaceBarn(double x, double y)
     {
+        var spot = PoorBarnSpot(x, y) ?? NearestBarnSpot(x, y) ?? throw new InvalidOperationException("No hay dónde poner el granero.");
+        Sim.Build(spot.X, spot.Y, BarnTiles, BarnTiles);
+        return spot;
+    }
+
+    /// <summary>El lugar de tierra pobre para el granero (ver <see cref="PlaceBarn"/>), o null si no hay a esa distancia.</summary>
+    (int X, int Y)? PoorBarnSpot(double x, double y)
+    {
         var map = Sim.Map;
         var (cx, cy) = map.TileOf(x, y);
-        int n = map.Size;
+        int n = map.Size, reach = Math.Min(BarnSearchTiles, n / 2);
+        var rich = new int[n, n];
+        var fertile = new bool[n, n];
+        for (int tx = 0; tx < n; tx++)
+        {
+            for (int ty = 0; ty < n; ty++)
+            {
+                rich[tx, ty] = Richness(tx, ty);
+                fertile[tx, ty] = Sim.SoilOf(tx, ty) == Soil.Fertile &&
+                                  !Underwater((tx + 0.5) * map.TileSize, (ty + 0.5) * map.TileSize);
+            }
+        }
+        (int X, int Y)? best = null, bestWithout = null; // con y sin tierra fértil cerca
+        double bestScore = double.MaxValue, bestWithoutScore = double.MaxValue;
+        for (int dx = -reach; dx <= reach; dx++)
+        {
+            for (int dy = -reach; dy <= reach; dy++)
+            {
+                int bx = (cx + dx - BarnTiles / 2 + n) % n, by = (cy + dy - BarnTiles + n) % n;
+                if (!BarnFits(bx, by) || FarmableBeforeBarn(bx, by) < BarnFarmTiles) continue;
+                int sum = 0;
+                for (int i = -BarnPoorTiles; i < BarnTiles + BarnPoorTiles; i++)
+                    for (int j = -BarnPoorTiles; j < BarnTiles + BarnPoorTiles; j++)
+                        sum += rich[(bx + i + n) % n, (by + j + n) % n];
+                double score = sum + 0.01 * Math.Sqrt(dx * dx + dy * dy); // la distancia solo desempata (es < 1)
+                if (score < bestWithoutScore) (bestWithoutScore, bestWithout) = (score, (bx, by));
+                if (score < bestScore && FertileNearDoor(fertile, bx, by) >= BarnFertileTiles) (bestScore, best) = (score, (bx, by));
+            }
+        }
+        return best ?? bestWithout;
+    }
+
+    /// <summary>Casillas fértiles a <see cref="BarnFertileReachTiles"/> o menos de la casilla frente a la puerta del granero en (bx, by).</summary>
+    static int FertileNearDoor(bool[,] fertile, int bx, int by)
+    {
+        int n = fertile.GetLength(0), r = BarnFertileReachTiles, count = 0;
+        for (int dx = -r; dx <= r; dx++)
+            for (int dy = -r; dy <= r; dy++)
+                if (dx * dx + dy * dy <= r * r && fertile[(bx + BarnTiles / 2 + dx + n) % n, (by + BarnTiles + dy + n) % n])
+                    count++;
+        return count;
+    }
+
+    /// <summary>
+    /// Qué tan rica es una casilla para elegir dónde va el granero: fértil 4, cultivable 1, estéril o bajo el agua 0. Sin
+    /// world.fertility, las plantas que caben, al cuadrado (2 plantas cuentan 4).
+    /// </summary>
+    int Richness(int tx, int ty)
+    {
+        double t = Sim.Map.TileSize;
+        if (Underwater((tx + 0.5) * t, (ty + 0.5) * t)) return 0;
+        return Sim.SoilOf(tx, ty) switch
+        {
+            Soil.Fertile => 4,
+            Soil.Cultivable => 1,
+            Soil.Sterile => 0,
+            _ => Sim.PlantCapacity(tx, ty) * Sim.PlantCapacity(tx, ty),
+        };
+    }
+
+    /// <summary>
+    /// El lugar más cercano a (x, y) donde sirve el granero y tiene dónde sembrar delante; si no hay, el más cercano donde
+    /// sirve; null si no sirve en ninguna parte.
+    /// </summary>
+    (int X, int Y)? NearestBarnSpot(double x, double y)
+    {
+        var (cx, cy) = Sim.Map.TileOf(x, y);
+        int n = Sim.Map.Size;
         (int, int)? fallback = null;
         for (int r = 0; r < n; r++)
         {
@@ -577,34 +786,47 @@ public sealed class GameSession
                 {
                     if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != r) continue;
                     int bx = (cx + dx - BarnTiles / 2 + n) % n, by = (cy + dy - BarnTiles + n) % n;
-                    if (Sim.BuildProblem(bx, by, BarnTiles, BarnTiles) != null) continue;
-                    double doorX = (bx + 0.5 * BarnTiles) * map.TileSize, doorY = (by + BarnTiles + 0.5) * map.TileSize;
-                    if (Underwater(map.Wrap(doorX), map.Wrap(doorY))) continue;
-                    bool forest = false;
-                    for (int i = 0; i < BarnTiles; i++)
-                        for (int j = 0; j <= BarnTiles; j++)
-                            forest |= Sim.IsForestTile((bx + i) % n, (by + j) % n);
-                    if (forest) continue;
+                    if (!BarnFits(bx, by)) continue;
                     fallback ??= (bx, by);
-                    int farmable = 0;
-                    for (int i = -3; i < BarnTiles + 3; i++)
-                    {
-                        for (int j = BarnTiles; j < BarnTiles + 5; j++)
-                        {
-                            int tx = (bx + i + n) % n, ty = (by + j) % n;
-                            if (Sim.PlantCapacity(tx, ty) > 0 && !Sim.IsForestTile(tx, ty) &&
-                                !Underwater((tx + 0.5) * map.TileSize, (ty + 0.5) * map.TileSize)) farmable++;
-                        }
-                    }
-                    if (farmable < BarnFarmTiles) continue;
-                    Sim.Build(bx, by, BarnTiles, BarnTiles);
-                    return (bx, by);
+                    if (FarmableBeforeBarn(bx, by) >= BarnFarmTiles) return (bx, by);
                 }
             }
         }
-        var (fx, fy) = fallback ?? throw new InvalidOperationException("No hay dónde poner el granero.");
-        Sim.Build(fx, fy, BarnTiles, BarnTiles);
-        return (fx, fy);
+        return fallback;
+    }
+
+    /// <summary>
+    /// ¿Sirve para el granero, con su esquina de arriba a la izquierda en (bx, by)? En tierra, fuera del bosque y con tierra
+    /// delante de su puerta (al sur), donde parte el jugador.
+    /// </summary>
+    bool BarnFits(int bx, int by)
+    {
+        var map = Sim.Map;
+        int n = map.Size;
+        if (Sim.BuildProblem(bx, by, BarnTiles, BarnTiles) != null) return false;
+        double doorX = (bx + 0.5 * BarnTiles) * map.TileSize, doorY = (by + BarnTiles + 0.5) * map.TileSize;
+        if (Underwater(map.Wrap(doorX), map.Wrap(doorY))) return false;
+        for (int i = 0; i < BarnTiles; i++)
+            for (int j = 0; j <= BarnTiles; j++)
+                if (Sim.IsForestTile((bx + i) % n, (by + j) % n)) return false;
+        return true;
+    }
+
+    /// <summary>Casillas de tierra seca, sin bosque, donde crecen plantas, en las 8 × 5 delante de la puerta del granero.</summary>
+    int FarmableBeforeBarn(int bx, int by)
+    {
+        var map = Sim.Map;
+        int n = map.Size, farmable = 0;
+        for (int i = -3; i < BarnTiles + 3; i++)
+        {
+            for (int j = BarnTiles; j < BarnTiles + 5; j++)
+            {
+                int tx = (bx + i + n) % n, ty = (by + j) % n;
+                if (Sim.PlantCapacity(tx, ty) > 0 && !Sim.IsForestTile(tx, ty) &&
+                    !Underwater((tx + 0.5) * map.TileSize, (ty + 0.5) * map.TileSize)) farmable++;
+            }
+        }
+        return farmable;
     }
 
     /// <summary>¿Está junto al granero (a menos de BarnReachTiles de su pared)?</summary>
@@ -644,6 +866,8 @@ public sealed class GameSession
                 Purchase("Comedero", shop.FeederPrice),
                 Purchase("Bebedero", shop.TroughPrice),
                 Purchase($"Saco de alimento ({shop.FeedPortions} porciones)", shop.FeedPrice),
+                Items.Has(Tool.Hoe) ? new("Azada (para hacer surcos)", shop.HoePrice, false, "ya la tienes")
+                                    : Purchase("Azada (para hacer surcos)", shop.HoePrice),
             ];
         }
     }
@@ -677,6 +901,11 @@ public sealed class GameSession
             case 3: feederItems++; break;
             case 4: troughItems++; break;
             case 5: feedPortions += shop.FeedPortions; break;
+            case 6:
+                int slot = Items.AddTool(Tool.Hoe);
+                Say($"Compraste la azada (-{item.Price}): está en el {slot + 1} de la barra. Con ella en la mano, X hace un surco " +
+                    $"({shop.FurrowPrice} monedas cada uno).");
+                return;
         }
         Say($"Compraste: {item.Name.ToLowerInvariant()} (-{item.Price}).");
     }
@@ -863,10 +1092,10 @@ public sealed class GameSession
 
     // ------------------------------------------------------------------ textos de la pantalla
 
-    void Say(string text)
+    void Say(string text, double seconds = MessageSeconds)
     {
         message = text;
-        messageLeft = MessageSeconds;
+        messageLeft = seconds;
         if (echo) GD.Print($"  aviso: {text}");
     }
 
@@ -879,9 +1108,23 @@ public sealed class GameSession
         {
             double day = Sim.Day, hours = day % 1 * 24;
             string season = Sim.Season is { } se ? $"  ·  {se.Name} {(int)Sim.SeasonDay + 1}/{Math.Ceiling(Sim.Config.Seasons!.LengthDays):0}" : "";
-            return $"Día {(int)day + 1}, {(int)hours:00}:{(int)(hours % 1 * 60):00}{season}{(Paused ? "  ·  EN PAUSA" : "")}";
+            return $"Día {(int)day + 1}, {(int)hours:00}:{(int)(hours % 1 * 60):00}{season}{RabbitRestText}{(Paused ? "  ·  EN PAUSA" : "")}";
         }
     }
+
+    /// <summary>Con horario de sueño (sleep.hours de los conejos): que se van a sus madrigueras, o que descansan y hasta cuándo.</summary>
+    string RabbitRestText => Sim.Species[RabbitSpecies].Config.Sleep is { Hours: not null } s
+        ? s.WindowAt(Sim.Hour) is { } w ? $"  ·  conejos descansando hasta las {HourText(w.To)}"
+          : s.WindingDownTo(Sim.Hour) != null ? "  ·  los conejos van a esconderse"
+          : ""
+        : "";
+
+    /// <summary>Con horario de sueño: cuándo descansan los conejos ("de 10:00 a 16:00"), o null sin horario.</summary>
+    string? RabbitHours => Sim.Species[RabbitSpecies].Config.Sleep?.Hours is { } h
+        ? string.Join(" y ", Enumerable.Range(0, h.Length / 2).Select(i => $"de {HourText(h[2 * i])} a {HourText(h[2 * i + 1])}"))
+        : null;
+
+    static string HourText(double hour) => $"{(int)(hour % 24):00}:{(int)Math.Round(hour % 1 * 60):00}";
 
     /// <summary>El corral donde está el jugador (cuántos, parejas, comedero y bebedero), o cuántos corrales tiene.</summary>
     public string PenText
@@ -958,16 +1201,17 @@ public sealed class GameSession
         get
         {
             if (messageLeft > 0) return message;
-            if (ShopOpen) return "1-6: comprar o vender  ·  G o Esc: cerrar";
+            if (ShopOpen) return $"1-{ShopItems.Count}: comprar o vender  ·  G o Esc: cerrar";
             if (Target != null)
                 return !Sim.CanCapture(Target) ? "Está dentro de su madriguera"
-                    : !Sim.InPen(Target.X, Target.Y) ? "E: atrapar"
+                    : !Sim.InPen(Target.X, Target.Y) ? (Target.Asleep ? "E: atrapar (está durmiendo)" : "E: atrapar")
                     : Chosen == null ? "E: atrapar  ·  R: elegir para una pareja"
                     : Target == Chosen ? (Chosen.Partner != null ? "R: separar la pareja" : "R: dejar de elegirlo")
                     : "R: emparejarlo con el elegido";
             if (Chosen != null) return "Elegiste uno: acércate a su pareja y presiona R";
             if (NearFeeder() is { } feeder)
                 return $"Comedero: {feeder.Feed} de {Sim.MaxFeed}" + (feedPortions > 0 ? "  ·  F: echarle alimento" : "") + "  ·  T: sacarlo";
+            if (ShowFurrowTarget) return FurrowPrompt;
             if (PlantTarget != null) return PlantPrompt(PlantTarget);
             if (NearBarn) return "G: granero (vender la cosecha y comprar)";
             if (ShowFenceTarget)
@@ -994,6 +1238,8 @@ public sealed class GameSession
                  $"llevas {plantBag.Count} · cosechaste {Harvested(HarvestKind.Strawberries)} frutillas, " +
                  $"{Harvested(HarvestKind.Wheat)} trigo, {Harvested(HarvestKind.Vegetable)} hortalizas");
         GD.Print(Items.Summary.Length > 0 ? $"{Items.Summary} (valen {Items.CropValue:0.#})" : "Sacos vacíos");
+        GD.Print($"Surcos: {Sim.FurrowCount} ({furrowsMade} hechos por el jugador) · cruzas {Sim.Stats.Crossed.Sum()} · " +
+                 $"híbridas vivas {Sim.Creatures.Count(c => c.IsPlant && Sim.IsHybrid(c))} · azada: {(Items.Has(Tool.Hoe) ? "sí" : "no")}");
         GD.Print($"Granero en ({Barn.X}, {Barn.Y}) · {MoneyText} · cercas: {Sim.FenceCount} puestas, {fences} en la mano · " +
                  $"comederos {Sim.Feeders.Count} (+{feederItems}), bebederos {Sim.Troughs.Count} (+{troughItems}), alimento {feedPortions}");
         if (Sim.Enclosures.Count > 0)
@@ -1083,7 +1329,8 @@ public sealed class GameSession
     /// --script: pasos separados por ";", al empezar (después de lo demás), escribiendo los avisos en la consola. Cada paso es
     /// una tecla de acción (E, Q, X, T, V, G, C, F, B, R, P o 1-9), "at dx,dy" (el jugador al centro de la casilla dx, dy
     /// desde la que está frente a la puerta del granero, a su izquierda), "face grados" (hacia dónde mira: 0 = este,
-    /// 90 = sur), "walk casillas" (camina hacia adelante) o "days d" (la simulación corre d días).
+    /// 90 = sur), "walk casillas" (camina hacia adelante), "days d" (la simulación corre d días) o "cruza" (el jugador va
+    /// junto a la hija de cruza más cercana, mirándola).
     /// </summary>
     void RunScript(string script)
     {
@@ -1103,6 +1350,17 @@ public sealed class GameSession
                 case "face":
                     Facing = (float)(double.Parse(parts[1], CultureInfo.InvariantCulture) * Math.PI / 180);
                     break;
+                case "cruza":
+                    var cross = Sim.Creatures.Where(c => c.InCrossSlot).MinBy(c => Sim.Map.LoopDistance(X, Y, c.X, c.Y));
+                    if (cross == null)
+                    {
+                        GD.Print("  (no hay ninguna hija de cruza)");
+                        break;
+                    }
+                    (X, Y) = (Sim.Map.Wrap(cross.X), Sim.Map.Wrap(cross.Y + 0.4 * t));
+                    Facing = (float)(-Math.PI / 2);
+                    GD.Print($"  (junto a una hija de cruza en la casilla {Sim.Map.TileOf(cross.X, cross.Y)}; tamaño {cross.PlantSize:0.00})");
+                    break;
                 case "walk":
                     Walk(Math.Cos(Facing), Math.Sin(Facing), double.Parse(parts[1], CultureInfo.InvariantCulture) * t);
                     break;
@@ -1120,7 +1378,7 @@ public sealed class GameSession
                     var key = parts[0].Length == 1 && char.IsDigit(parts[0][0]) ? Key.Key0 + (parts[0][0] - '0') : Enum.Parse<Key>(parts[0], true);
                     FindTarget();
                     if (!HandleKey(key)) GD.Print($"  (no es una tecla de acción: {raw})");
-                    fenceMode = null; // como soltar la tecla
+                    fenceMode = furrowMode = null; // como soltar la tecla
                     break;
             }
         }
@@ -1139,8 +1397,8 @@ public sealed class GameSession
 
 /// <summary>
 /// Opciones de línea de comandos del juego (después de "--"), para pruebas y capturas; las mismas en 2D y en 3D:
-///   --config &lt;archivo.json&gt; (por defecto juego.json)   --seed &lt;n&gt; (1)   --advance-days &lt;d&gt; (2,3: el día 3 a las 7 de
-///   la mañana)   --at &lt;x&gt;,&lt;y&gt; (casilla donde parte; si no, en tierra cerca del centro)   --auto-catch &lt;n&gt; (lleva al jugador
+///   --config &lt;archivo.json&gt; (por defecto juego.json)   --seed &lt;n&gt; (1)   --advance-days &lt;d&gt; (2,708: el día 3 a las 17,
+///   al atardecer)   --at &lt;x&gt;,&lt;y&gt; (casilla donde parte; si no, en tierra cerca del centro; el granero va en la tierra más pobre a 20 casillas)   --auto-catch &lt;n&gt; (lleva al jugador
 ///   junto a los n conejos más cercanos y los atrapa)   --auto-farm &lt;n&gt; (cosecha las n plantas maduras más cercanas y
 ///   trasplanta una)   --auto-pen (construye un corral cuadrado con comedero y bebedero, gratis, cerca de donde parte, y
 ///   suelta ahí los que atrapó)   --money &lt;n&gt; (monedas al empezar)   --fences &lt;n&gt; (tramos de cerca al empezar)
@@ -1155,7 +1413,8 @@ public sealed class GameOptions
 {
     public string ConfigName { get; private set; } = "juego.json";
     public ulong Seed { get; private set; } = 1;
-    public double AdvanceDays { get; private set; } = 2.3;
+    /// <summary>El día 3 a las 17, al atardecer: los conejos ya salieron de su descanso (en juego.json, de 10 a 16).</summary>
+    public double AdvanceDays { get; private set; } = 2 + 17.0 / 24;
     public (int X, int Y)? StartTile { get; private set; }
     public int AutoCatch { get; private set; }
     public int AutoFarm { get; private set; }

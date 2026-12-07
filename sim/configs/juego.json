@@ -40,7 +40,7 @@
 // cosechan. Solo lleva la cuenta: sin el jugador no cambia nada.
 //
 // Granero y corrales (desde 2026-11-30): el jugador parte frente a un granero chico (2 × 2 casillas: ahí no crece nada ni
-// entran los animales), donde vende lo cosechado y compra cercas, comederos, bebederos y alimento (shop: precios en
+// entran los animales; desde 2026-12-07, en tierra pobre, para no partir rodeado de conejos, a unas 7 casillas de la fértil), donde vende lo cosechado y compra cercas, comederos, bebederos y alimento (shop: precios en
 // monedas). Parte con poco: primero hay que cosechar. Los corrales los hace él con cercas en los bordes de las casillas;
 // lo encerrado por todos lados es un corral (pen: 2 animales por casilla). Sin el jugador no cambia nada.
 //
@@ -50,6 +50,16 @@
 // casillas fértiles (una cada 20; ~20 manchas, ~45 casillas). En experimentos/surcos.json (32 semillas, 100 días) la
 // coexistencia no cambia (29/32 con y sin), el mínimo de plantas en invierno sube de ~406 a ~510 y las híbridas llegan a
 // 5,5% de las plantas al día 30 y 13% al día 100.
+//
+// Horario (desde 2026-12-07, sleep.hours; sin él, juego_sin_horario.json): conejos y zorros descansan de día, para que el
+// jugador vea menos conejos. Los conejos de 10 a 16, escondidos en su madriguera o un arbusto (activos al atardecer, de
+// noche y de madrugada); los zorros de 8 a 17, en su cueva o en el bosque. Desde 1,5 horas antes les da sueño y van a su
+// lugar; el sueño les gana a las ganas de pareja (depth 0,45) y no se duermen en el camino (forceAt 0,4). Para que sigan
+// coexistiendo: los conejos comen plantas de un rango de tamaños más angosto (predationHalfWidth 0,16 en vez de 0,21: si
+// duermen mientras crecen las plantas, se las comen enteras y tardan en pasarse a los frutos) y, durmiendo fuera de su
+// madriguera o arbusto, la comida les baja a la mitad; a los zorros, durmiendo, no les baja. Las plantas siguen creciendo
+// con luz. En experimentos/horario.json (semillas 1-64) coexiste 51/64 contra 60/64 sin horario (p ≈ 0,04), y a mediodía,
+// desde el granero, se ven ~8 conejos a 18 casillas contra ~71.
 {
   "extends": "ecosistema10.json",
   "world": { "furrows": { "natural": { "blobsPerFertileTile": 0.05, "minTiles": 1, "maxTiles": 3 } } },
@@ -77,7 +87,13 @@
       // dirección al azar: la mitad vuelve a la esquina, y de la otra mitad 3 de cada 10 pasan el medio).
       "initialGenes": { "manchas": [-1, 0] },
       "initialJitterByGene": { "manchas": { "maxStep": 1.4, "exponent": 1 } },
-      "mutation": { "manchas": { "maxStep": 0.05, "exponent": 1 } }
+      "mutation": { "manchas": { "maxStep": 0.05, "exponent": 1 } },
+      "predationHalfWidth": 0.16,
+      "sleep": { "hours": [10, 16], "windDownHours": 1.5, "depth": 0.45, "forceAt": 0.4, "otherDrainFactor": 0.5 }
+    },
+    {
+      "name": "carnivoro",
+      "sleep": { "places": [ "cave", "forest" ], "hours": [8, 17], "windDownHours": 1.5, "depth": 0.45, "forceAt": 0.4, "otherDrainFactor": 0 }
     }
   ],
   "shop": {
@@ -86,6 +102,8 @@
     "strawberriesPrice": 3, "wheatPrice": 4, "vegetablePrice": 5,
     // Un tramo de cerca es el borde de una casilla: un corral de 3 × 3 lleva 12 (48 monedas).
     "fencePrice": 4, "feederPrice": 30, "troughPrice": 30,
-    "feedPrice": 8, "feedPortions": 25
+    "feedPrice": 8, "feedPortions": 25,
+    // La azada se compra una vez; cada surco (una casilla) cuesta poco.
+    "hoePrice": 25, "furrowPrice": 2
   }
 }

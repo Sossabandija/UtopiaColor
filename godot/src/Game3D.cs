@@ -22,7 +22,7 @@ namespace UtopiaViewer;
 /// </summary>
 public partial class Game3D : Node3D
 {
-    const string Help = "WASD: caminar · Shift: correr · Mouse: girar la cámara · Rueda: zoom · X: usar la herramienta (la hoz cosecha) · 1-3: elegir herramienta";
+    const string Help = "WASD: caminar · Shift: correr · Mouse: girar la cámara · Rueda: zoom · X: usar la herramienta (la hoz cosecha, la azada hace surcos) · 1-3: elegir herramienta";
     static readonly (string, string)[] ViewControls =
     [
         ("WASD o flechas", "Caminar, relativo a hacia dónde mira la cámara (no entra al agua ni al granero)"),

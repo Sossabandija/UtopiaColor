@@ -18,7 +18,7 @@ namespace UtopiaViewer;
 public partial class Game : Node
 {
     const float StartZoom = 0.9f;
-    const string Help = "WASD: caminar · Rueda: zoom · X: usar la herramienta (la hoz cosecha) · 1-3: elegir herramienta";
+    const string Help = "WASD: caminar · Rueda: zoom · X: usar la herramienta (la hoz cosecha, la azada hace surcos) · 1-3: elegir herramienta";
     static readonly (string, string)[] ViewControls =
     [
         ("WASD o flechas", "Caminar (no entra al agua ni al granero)"),
@@ -39,6 +39,7 @@ public partial class Game : Node
         AddChild(world);
         world.SetSimulation(session.Sim);
         world.Camera.Zoom = new Vector2(StartZoom, StartZoom);
+        world.AddGroundLayer(new FurrowView { Session = session, View = world }); // los surcos, debajo de los seres
         penView = new PenView { Session = session, View = world };
         world.AddChild(penView); // la granja, encima de los seres
         player = new PlayerView();

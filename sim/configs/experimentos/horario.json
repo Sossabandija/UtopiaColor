@@ -1,0 +1,63 @@
+// Horario de sueño en el juego (2026-12-07): conejos y zorros que descansan de día, para que el jugador vea menos conejos.
+// Base: juego.json, que desde que se adoptó ya lo tiene; sin_horario es juego_sin_horario.json (el juego.json de antes).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/horario.json
+//
+// Las piezas, que se midieron agregándolas al juego.json de antes (sin_horario las saca todas):
+//   horario  sleep.hours: conejos de 10 a 16 (en su madriguera o un arbusto), zorros de 8 a 17 (en su cueva o en el
+//            bosque); desde 1,5 horas antes les da sueño y van a su lugar (windDownHours), el sueño les gana a las ganas de
+//            pareja (depth 0,45) y no se duermen en el camino (forceAt 0,4). Las plantas siguen creciendo con luz.
+//   tamano   los conejos comen plantas de un rango de tamaños más angosto (predationHalfWidth 0,16; sin horario, 0,21).
+//   hambre   durmiendo fuera de su madriguera o arbusto, a los conejos la comida les baja a la mitad (sleep.otherDrainFactor
+//            0,5), y a los zorros, durmiendo, no les baja (0).
+//
+// Resultados, coexisten al día 100 (un animal con menos de 2 cuenta como extinto):
+//
+//   variante (cuando se midió)   ahora         semillas 1-32   semillas 33-64 (firstSeed 33)   primera extinción (33-64)
+//   base (sin horario)           sin_horario     29/32           31/32                         carnívoros 1 (día 3)
+//   horario+tamano+hambre        base            25/32           26/32                         carnívoros 4 (días 4-6 y 72), conejos 2 (días 75, 87)
+//
+// - Juntas, 60/64 contra 51/64 (McNemar p ≈ 0,04): el horario cuesta ~15 puntos de coexistencia. Las semillas 1-32 sirvieron
+//   para elegir entre 18 variantes; las 33-64, para confirmar.
+// - Conejos a la vista desde la puerta del granero (16 semillas, días 3-11): de 12 a 15 h, ~8 a 18 casillas (base ~71) y
+//   ~0,9 en la pantalla 2D (base ~3,7); de 8 a 16 h, ~18 (base ~70); de 18 a 23 h, ~39 (base ~52). En el mapa hay menos
+//   conejos (~260 en verano, base ~430).
+//
+// Por qué cuesta (pruebas con un prototipo y con estas piezas, semillas 1-32 salvo que diga otra cosa):
+// - Correr 12 horas el horario de siempre (conejos y zorros despiertos de noche, plantas creciendo de día): 13/32. Correr
+//   también el crecimiento de las plantas (como partir el mundo a mediodía): 32/32. Lo que importa es que los conejos coman
+//   mientras crecen las plantas: si duermen mientras crecen, al despertar se comen plantas grandes enteras (etapa ~0,5,
+//   base ~0,35) y tardan en pasarse a los frutos (dieta 0,74 al día 64, base 0,85): matan ~300 plantas por día en vez de
+//   ~5, y en el segundo invierno se acaban las plantas y los conejos.
+// - Con un descanso más de los conejos de 0 a 3: horario 10/32; con hambre (0,5 a los dos) 18/32; con la ventana más
+//   ancha (0,26) 4/32, y con las dos 6/32. Ensanchar la ventana empeora: comen más plantas enteras, los zorros se multiplican
+//   y después se derrumban todos.
+// - Selección con 16 semillas (hoy 15/16), con hambre 0,5 a los dos: con el descanso de 0 a 3 y ventana 0,16, 12/16; 0,12,
+//   11/16; sin él, ventana de siempre 7/16 y 0,16 13/16. El descanso de 0 a 3 dormía a los conejos justo cuando cazan los
+//   zorros (mueren al comienzo). La ventana angosta los hace volver a los frutos (~1 planta entera por día, como la base).
+// - Sin descanso de noche y hambre 0,5 a los dos: ventana 0,14 17/32, 0,16 21/32, 0,18 16/32. Con 0,16: zorros con 0,25
+//   22/32; con 0 25/32 (la elegida); con 0,25 y más ganas de pareja en los conejos (needRates de pareja ×1,5 o ×2) 19/32 y
+//   25/32, y ×1,5 con zorros en 0, 21/32: las diferencias entre estas están dentro del ruido (~±7/32).
+// - Lo que queda: los zorros mueren en los días 4-9 en algunas semillas (al comienzo hay la mitad de conejos: tienen menos
+//   horas despiertos para aparearse) y los conejos, en el segundo invierno.
+//
+// Adoptado horario+tamano+hambre en juego.json (2026-12-07). Las variantes se renombraron para que sigan siendo las mismas
+// configuraciones: la base de ahora es horario+tamano+hambre de entonces. Sin horario, en el juego: --config
+// juego_sin_horario.json.
+{
+  "base": "../juego.json",
+  "days": 100,
+  "runs": 32,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "sin_horario": {
+      "species": [
+        { "name": "herbivoro", "predationHalfWidth": null,
+          "sleep": { "hours": null, "windDownHours": null, "depth": null, "forceAt": null, "otherDrainFactor": null } },
+        { "name": "carnivoro",
+          "sleep": { "places": [ "cave" ], "hours": null, "windDownHours": null, "depth": null, "forceAt": null, "otherDrainFactor": null } }
+      ]
+    }
+  }
+}

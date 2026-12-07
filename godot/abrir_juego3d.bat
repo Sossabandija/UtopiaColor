@@ -1,5 +1,6 @@
 @echo off
 rem Compila y abre el prototipo del juego en 3D (escena Juego3D.tscn), sin pasar por el editor de Godot.
+rem Las opciones van al juego: abrir_juego3d.bat --config juego_sin_horario.json (ver README.md).
 rem Si tu Godot 4.6 .NET esta en otra carpeta, define la variable GODOT con la ruta al .exe.
 if not defined GODOT set "GODOT=%USERPROFILE%\Documents\Godot_v4.6.3-stable_mono_win64\Godot_v4.6.3-stable_mono_win64\Godot_v4.6.3-stable_mono_win64.exe"
 if not exist "%GODOT%" (
@@ -15,4 +16,4 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-start "" "%GODOT%" --path "%~dp0." res://Juego3D.tscn
+start "" "%GODOT%" --path "%~dp0." res://Juego3D.tscn -- %*

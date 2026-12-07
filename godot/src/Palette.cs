@@ -88,6 +88,15 @@ static class Palette
 
     public static Color ForSpecies(int index) => SpeciesColors[index % SpeciesColors.Length];
 
+    /// <summary>Los surcos: la tierra trabajada y sus camellones.</summary>
+    public static readonly Color FurrowSoil = new(0.27f, 0.18f, 0.11f, 0.85f);
+    public static readonly Color FurrowRidge = new(0.45f, 0.31f, 0.18f);
+
+    /// <summary>El anillo de una planta en el lugar de cruza de su surco (una hija de cruza).</summary>
+    public static readonly Color Cross = new(0.95f, 0.50f, 0.90f, 0.9f);
+    /// <summary>Dormir: las burbujas sobre un animal dormido y el "zZ" de las cuevas.</summary>
+    public static readonly Color Sleep = new(0.80f, 0.85f, 1.00f);
+
     /// <summary>El anillo de un animal domesticado (del jugador) sin pareja.</summary>
     public static readonly Color Tame = new(1.00f, 0.86f, 0.35f, 0.9f);
 

@@ -48,6 +48,7 @@ public sealed partial class Simulation
     readonly List<Burrow> allBurrows = [];
     readonly List<Ruin>?[] ruins;     // por especie: ruinas que todavía impiden cavar cerca (null si no deja ruinas)
     readonly List<Cave> allCaves = [];
+    readonly List<Cave> dens = []; // hibernation.places burrow/bush: madrigueras y arbustos donde se hiberna este invierno
     // world.forest: qué casillas son bosque, para cada casilla la de bosque más cercana, y hasta dónde se ve en el bosque.
     readonly bool[,]? forestTile;
     readonly (int X, int Y)[,]? closestForest;
@@ -220,6 +221,11 @@ public sealed partial class Simulation
     public IReadOnlyList<Burrow> Burrows => allBurrows;
     /// <summary>Las cuevas donde hibernan las especies con hibernation (vacío si ninguna hiberna).</summary>
     public IReadOnlyList<Cave> Caves => allCaves;
+    /// <summary>
+    /// Las madrigueras y arbustos donde se hiberna este invierno (hibernation.places burrow o bush): se arman al empezar la
+    /// hibernación de cada especie, con las que hay en ese momento, y se deshacen al despertar.
+    /// </summary>
+    public IReadOnlyList<Cave> Dens => dens;
     /// <summary>Los arbustos del mapa (world.forest; vacío sin bosques).</summary>
     public IReadOnlyList<Bush> Bushes => bushes;
     /// <summary>¿Hay bosques (world.forest)?</summary>
@@ -1530,22 +1536,33 @@ public sealed partial class Simulation
     // ------------------------------------------------------------------ hibernación
 
     /// <summary>
-    /// ¿Es tiempo de hibernar para <paramref name="species"/>? Desde que empieza hibernation.season hasta el día
-    /// hibernation.wakeDay de hibernation.wakeSeason (pasando por las estaciones de entremedio). Nunca antes de la primera
-    /// vez que llega hibernation.season (si la corrida parte entremedio, no hibernan). False si no hiberna.
+    /// ¿Es tiempo de hibernar para <paramref name="species"/>? Desde el día hibernation.startDay de hibernation.season hasta
+    /// el día hibernation.wakeDay de hibernation.wakeSeason (pasando por las estaciones de entremedio; si es la misma, en
+    /// ella). Nunca antes de la primera vez que llega ese día (si la corrida parte entremedio, no hibernan). False si no
+    /// hiberna.
     /// </summary>
     public bool HibernationTime(int species)
     {
         if (Species[species].Config.Hibernation is not { } h || Config.Seasons is not { } ss) return false;
-        int n = ss.List.Count;
-        int from = ss.List.FindIndex(x => x.Name == h.Season), wake = ss.List.FindIndex(x => x.Name == h.WakeSeason);
-        int sinceStart = (SeasonIndex - from + n) % n, untilWake = (wake - from + n) % n;
-        if (Tick / seasonTicks < sinceStart) return false; // ese invierno no alcanzó a pasar: la corrida partió después
-        return sinceStart < untilWake || (sinceStart == untilWake && SeasonDay < h.WakeDay - 1);
+        long day = Config.World.TicksPerDay, year = ss.List.Count * seasonTicks;
+        long start = ss.List.FindIndex(x => x.Name == h.Season) * seasonTicks + (h.StartDay - 1) * day;
+        long end = ss.List.FindIndex(x => x.Name == h.WakeSeason) * seasonTicks + (h.WakeDay - 1) * day;
+        if (Tick < start) return false; // todavía no llega la primera vez: la corrida partió después
+        return (Tick - start) % year < ((end - start) % year + year) % year;
+    }
+
+    /// <summary>Cuántos de <paramref name="species"/> reclamaron un lugar para hibernar: los que duermen y los que van en camino.</summary>
+    int HibernationClaims(int species)
+    {
+        int n = 0;
+        foreach (var cv in allCaves) if (cv.Species == species) n += cv.Claims;
+        foreach (var cv in dens) if (cv.Species == species) n += cv.Claims;
+        return n;
     }
 
     /// <summary>Cuántos de <paramref name="species"/> duermen en sus cuevas.</summary>
-    public int Hibernating(int species) => allCaves.Where(cv => cv.Species == species).Sum(cv => cv.sleepers.Count);
+    public int Hibernating(int species) =>
+        allCaves.Concat(dens).Where(cv => cv.Species == species).Sum(cv => cv.sleepers.Count);
 
     /// <summary>Abre o cierra la hibernación de cada especie: al cerrarse, todos salen de sus cuevas.</summary>
     void UpdateHibernation()
@@ -1554,6 +1571,7 @@ public sealed partial class Simulation
         {
             if (sp.Config.Hibernation == null) continue;
             bool open = HibernationTime(sp.Index);
+            if (open && !hibernationOpen![sp.Index]) OpenDens(sp);
             if (hibernationOpen![sp.Index] && !open) WakeUp(sp.Index);
             hibernationOpen[sp.Index] = open;
         }
@@ -1602,16 +1620,20 @@ public sealed partial class Simulation
         if (c.Cave == null)
         {
             if (!IsBucketTick(c)) return false;
+            if (c.Def.Config.Hibernation!.MaxHibernating is { } max && HibernationClaims(c.Species) >= max) return false; // tope
             Cave? best = null;
             double bestDist = double.MaxValue;
-            foreach (var cv in allCaves)
+            for (int list = 0; list < 2; list++)
             {
-                if (cv.Species != c.Species || !cv.HasRoom) continue;
-                double d = Map.LoopDistance(c.X, c.Y, cv.X, cv.Y);
-                if (d < bestDist)
+                foreach (var cv in list == 0 ? allCaves : dens)
                 {
-                    bestDist = d;
-                    best = cv;
+                    if (cv.Species != c.Species || !cv.HasRoom) continue;
+                    double d = Map.LoopDistance(c.X, c.Y, cv.X, cv.Y);
+                    if (d < bestDist)
+                    {
+                        bestDist = d;
+                        best = cv;
+                    }
                 }
             }
             if (best == null) return false; // no queda cupo: sigue como siempre
@@ -1666,7 +1688,7 @@ public sealed partial class Simulation
     /// <summary>Termina la hibernación de una especie: todos salen junto a su cueva, y los que iban en camino siguen como siempre.</summary>
     void WakeUp(int species)
     {
-        foreach (var cave in allCaves)
+        foreach (var cave in allCaves.Concat(dens))
         {
             if (cave.Species != species) continue;
             foreach (var c in cave.sleepers)
@@ -1690,7 +1712,23 @@ public sealed partial class Simulation
             c.Cave = null; // iba en camino
             SetTarget(c, null);
         }
+        dens.RemoveAll(d => d.Species == species);
         gridFresh = false;
+    }
+
+    /// <summary>
+    /// hibernation.places burrow/bush: al empezar la hibernación de la especie, cada madriguera suya y cada arbusto que hay
+    /// pasa a ser un lugar para hibernar, con cupo para hibernation.denCapacity.
+    /// </summary>
+    void OpenDens(SpeciesDef sp)
+    {
+        var h = sp.Config.Hibernation!;
+        if (h.HibernatesIn(SleepPlace.Burrow))
+            foreach (var b in allBurrows)
+                if (b.Species == sp.Index) dens.Add(new Cave(sp.Index, b.X, b.Y, h.DenCapacity, h.DenCapacity, SleepPlace.Burrow));
+        if (h.HibernatesIn(SleepPlace.Bush))
+            foreach (var b in bushes)
+                dens.Add(new Cave(sp.Index, b.X, b.Y, h.DenCapacity, h.DenCapacity, SleepPlace.Bush));
     }
 
     /// <summary>Suelta la cueva que reclamó (al morir en el camino).</summary>
@@ -1720,11 +1758,11 @@ public sealed partial class Simulation
                 if (hillTile != null && hillTile[tx, ty]) hills.Add((x, y));
             }
         }
-        int total = Species.Sum(sp => sp.Config.Hibernation?.Caves ?? 0);
+        int total = Species.Sum(sp => sp.Config.Hibernation is { } h && h.HibernatesIn(SleepPlace.Cave) ? h.Caves : 0);
         var candidates = hills.Count >= 4 * total ? hills : land;
         foreach (var sp in Species)
         {
-            if (sp.Config.Hibernation is not { } h) continue;
+            if (sp.Config.Hibernation is not { } h || !h.HibernatesIn(SleepPlace.Cave)) continue;
             for (int k = 0; k < h.Caves; k++)
             {
                 (double X, double Y) best = candidates[caveRng.Below(candidates.Count)];

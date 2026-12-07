@@ -1,0 +1,9 @@
+// juego.json sin los conejos que hibernan (2026-12-07): ningún conejo hiberna, como antes. Es juego.json de antes (la base
+// de experimentos/conejos_hibernan.json y lo que extiende juego_sin_frio.json), para que sigan siendo lo que se midió. En
+// el juego: --config juego_sin_hibernacion_conejos.json.
+{
+  "extends": "juego.json",
+  "species": [
+    { "name": "herbivoro", "hibernation": null }
+  ]
+}

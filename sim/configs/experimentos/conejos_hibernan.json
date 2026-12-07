@@ -1,0 +1,81 @@
+// Conejos que hibernan (2026-12-07), 1 por madriguera o arbusto. Base: juego_sin_hibernacion_conejos.json (el juego.json de
+// cuando se midió, con la caída en otoño y las cuevas y el frío de los zorros; hoy juego.json es la variante veinte+antes).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/conejos_hibernan.json --variants base,hibernan,hibernan+llenos,madrigueras,veinte,veinte+llenos,veinte+tarde,veinte+llenos+tarde,veinte+antes
+//
+// Variantes:
+//   hibernan  al empezar el invierno, cada madriguera de conejos y cada arbusto pasa a ser un lugar para hibernar, con
+//             cupo para 1 (hibernation.places burrow y bush, denCapacity 1): cada conejo va al más cercano con cupo y
+//             duerme ahí, fuera del mundo (no come ni lo comen), hasta el día 4 de la primavera, como los zorros en sus
+//             cuevas. Hay ~100-150 arbustos y ~30-40 madrigueras: caben ~130-190, y al empezar el invierno hay ~220-700.
+//   madrigueras  como hibernan, pero solo en las madrigueras (~30: 26-37 en 10 semillas).
+//   veinte    como hibernan, pero a lo más 20 en todo el mapa (hibernation.maxHibernating 20).
+//   llenos    solo van a hibernar con la comida en 0,5 o más (hibernation.minFood; solo tiene sentido con hibernan,
+//             madrigueras o veinte).
+//   tarde     empiezan 6 días después que los zorros y salen 6 días antes: del día 7 al 10 del invierno (los zorros, del
+//             día 1 del invierno al 4 de la primavera), o sea 3 días (hibernation.startDay 7, wakeSeason invierno,
+//             wakeDay 10; solo tiene sentido con hibernan, madrigueras o veinte).
+//   antes     empiezan con los zorros y salen 6 días antes: del día 1 al 10 del invierno, 9 días (wakeSeason invierno,
+//             wakeDay 10; solo tiene sentido con hibernan, madrigueras o veinte).
+// Los lugares se llenan el primer día del invierno (con llenos, en ~3 días): hibernan tantos como lugares haya.
+//
+// Resultados (semillas 1-32, 100 días; base = la variante cuevas+frio de experimentos/frio_zorros.json, que es juego.json):
+//
+//   variante          coexisten   primera extinción
+//   base                25/32     zorros 6 (días 8-9 y 68-72), conejos 1 (día 80)
+//   hibernan            24/32     zorros 8 (días 8-9 y 70-91)
+//   hibernan+llenos     28/32     zorros 4 (días 8-9 y 70)                         (McNemar p = 0,25 contra base)
+//
+//   % contra base       invierno 1                invierno 2                verano 2
+//                       plantas conejos zorros    plantas conejos zorros    plantas conejos zorros
+//   hibernan              -1%    +51%   -24%        -6%    +25%   -21%        +0%     -3%    -6%
+//   hibernan+llenos       -1%    +32%   -20%        +0%    +31%   -21%        -0%     -1%    -1%
+//
+// - Hibernan ~150 (12 semillas, máximo en el primer invierno), pero en el mundo quedan casi los mismos: a las 20 h, a mitad
+//   del invierno, 322 (llenos 270) contra 348, y al final 227 (llenos 247) contra 259. Los de afuera tienen más comida y
+//   el lugar que dejan lo llenan crías (en invierno nacen 168 por día, llenos 143, contra 208).
+// - Los conejos de más en invierno son los que duermen: cuentan en la población. Sin presas a la vista hay menos zorros
+//   afuera (-20%; sus crías nacen con 0,2 de comida en vez de 0,28).
+// - Desde la primavera casi no cambia nada. Los conejos que hibernan viven ~15 días; los demás, 1-2.
+//
+// Con menos (2026-12-07, mismas semillas y base):
+//
+//   variante              hibernan     coexisten   primera extinción
+//   madrigueras           ~32 (26-37)    26/32     zorros 5 (días 8-9 y 72), conejos 1 (día 70)
+//   veinte                20             24/32     zorros 8 (días 8-9 y 68-91)
+//   veinte+llenos         20             28/32     zorros 4 (días 8-9 y 88)
+//   veinte+tarde          20             26/32     zorros 6 (días 8-9 y 66-72)
+//   veinte+llenos+tarde   20             25/32     zorros 5 (días 8-9, 72 y 88), conejos 2 (días 82 y 87)
+//   veinte+antes          20             24/32     zorros 7 (días 8-9 y 88-93), conejos 1 (día 82)
+//
+//   % contra base           invierno 1                invierno 2                verano 2
+//                           plantas conejos zorros    plantas conejos zorros    plantas conejos zorros
+//   madrigueras               -1%     +7%   -10%        -0%     +8%   -13%        +0%     -5%    +4%
+//   veinte                    -1%     +5%    +3%        -2%     +6%   -15%        +0%     -0%    -1%
+//   veinte+llenos             -1%     +2%    -3%       -13%     +2%    -7%        +1%     -2%    +3%
+//   veinte+tarde              +1%     +2%    +0%        -2%     +3%    -5%        -0%     -8%    +0%
+//   veinte+llenos+tarde       +0%     +2%    +0%        -0%     +3%    -1%        +0%     -1%    +2%
+//   veinte+antes              -1%     +3%    +3%        -7%     +5%   -17%        +1%     -5%    +3%
+//
+// - Los lugares se llenan el primer día en que se puede (con tope, justo 20 en las 12 semillas medidas); con tarde,
+//   hibernan del día 7 al 10 del invierno y salen 3 días después; con antes, del día 1 al 10.
+// - Con 20 o 32 el efecto es chico (±15% en invierno, casi nada el resto del año) y ninguna diferencia de coexistencia es
+//   significativa (McNemar p ≥ 0,25).
+//
+// Adoptado veinte+antes en juego.json (2026-12-07). La base sigue siendo la de cuando se midió
+// (juego_sin_hibernacion_conejos.json, el juego.json de antes), así que las variantes no cambiaron de nombre.
+{
+  "base": "../juego_sin_hibernacion_conejos.json",
+  "days": 100,
+  "runs": 32,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "hibernan": { "species": [ { "name": "herbivoro", "hibernation": { "places": [ "burrow", "bush" ], "denCapacity": 1 } } ] },
+    "madrigueras": { "species": [ { "name": "herbivoro", "hibernation": { "places": [ "burrow" ], "denCapacity": 1 } } ] },
+    "veinte": { "species": [ { "name": "herbivoro", "hibernation": { "places": [ "burrow", "bush" ], "denCapacity": 1, "maxHibernating": 20 } } ] },
+    "llenos": { "species": [ { "name": "herbivoro", "hibernation": { "minFood": 0.5 } } ] },
+    "tarde": { "species": [ { "name": "herbivoro", "hibernation": { "startDay": 7, "wakeSeason": "invierno", "wakeDay": 10 } } ] },
+    "antes": { "species": [ { "name": "herbivoro", "hibernation": { "wakeSeason": "invierno", "wakeDay": 10 } } ] }
+  }
+}

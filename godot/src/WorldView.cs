@@ -108,7 +108,8 @@ public partial class WorldView : Node2D
         foreach (var l in layers) l.Free();
         caves?.Free();
         caves = null;
-        if (s.Caves.Count > 0)
+        if (s.Caves.Count > 0 || s.Species.Any(sp => sp.Config.Hibernation is { } h &&
+                (h.HibernatesIn(SleepPlace.Burrow) || h.HibernatesIn(SleepPlace.Bush))))
         {
             caves = new CaveView { Sim = s, View = this };
             creatureRoot.AddChild(caves); // primero: queda debajo de las capas que se agregan después

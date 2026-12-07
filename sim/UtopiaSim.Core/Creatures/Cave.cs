@@ -9,16 +9,22 @@ public sealed class Cave
 {
     internal readonly List<Creature> sleepers = [];
 
-    internal Cave(int species, double x, double y, int capacity, int hibernateCapacity)
+    internal Cave(int species, double x, double y, int capacity, int hibernateCapacity, SleepPlace kind = SleepPlace.Cave)
     {
         Species = species;
         X = x;
         Y = y;
         Capacity = capacity;
         HibernateCapacity = hibernateCapacity;
+        Kind = kind;
     }
 
     public int Species { get; }
+    /// <summary>
+    /// Cave: una cueva del mapa. Burrow o Bush: una madriguera o un arbusto donde hibernan en este invierno
+    /// (hibernation.places; <see cref="Simulation.Dens"/>).
+    /// </summary>
+    public SleepPlace Kind { get; }
     public double X { get; }
     public double Y { get; }
     public int Capacity { get; }

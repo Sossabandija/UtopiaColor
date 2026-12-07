@@ -250,8 +250,9 @@ public partial class InspectorView : Control
 
     static string Doing(Simulation sim, Creature c)
     {
-        if (c.Hibernating) return "hiberna en su cueva";
-        if (c.TargetKind == TargetKind.Cave) return "va a hibernar a su cueva";
+        string den = c.Cave?.Kind switch { SleepPlace.Burrow => "una madriguera", SleepPlace.Bush => "un arbusto", _ => "su cueva" };
+        if (c.Hibernating) return $"hiberna en {den}";
+        if (c.TargetKind == TargetKind.Cave) return $"va a hibernar a {den}";
         if (c.TargetKind == TargetKind.Explore)
         {
             string where = c.Def.Config.Explore is { TowardEmpty: true } ? "se va a donde hay menos de los suyos" : "va de excursión";

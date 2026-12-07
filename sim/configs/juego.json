@@ -75,6 +75,11 @@
 // cabían sobrevivían cazando y el invierno era peor para los conejos; con él se mueren de a poco: en el segundo invierno
 // hay 26% menos zorros (mínimo ~20 contra ~39) y los conejos casi igual. El primer invierno casi no cambia (hibernan ~19).
 // En experimentos/frio_zorros.json coexiste 25/32 contra 27/32 sin ellos (dentro del ruido).
+//
+// Conejos que hibernan (desde 2026-12-07, hibernation con places burrow y bush; sin ella, juego_sin_hibernacion_conejos.json):
+// al empezar el invierno, 20 conejos (maxHibernating) van a dormir a la madriguera o arbusto libre más cercano, 1 en cada
+// uno, y salen el día 10 del invierno, 6 días antes que los zorros. Casi no cambia nada (±8%; en el segundo invierno 17%
+// menos zorros): en experimentos/conejos_hibernan.json coexiste 24/32 contra 25/32 sin ellos.
 {
   "extends": "ecosistema10.json",
   "world": { "furrows": { "natural": { "blobsPerFertileTile": 0.05, "minTiles": 1, "maxTiles": 3 } } },
@@ -91,6 +96,7 @@
       "name": "herbivoro",
       "fearsPlayer": true,
       "foodChoice": "bestValue",
+      "hibernation": { "places": [ "burrow", "bush" ], "denCapacity": 1, "maxHibernating": 20, "wakeSeason": "invierno", "wakeDay": 10 },
       "diploid": {
         "expressionGene": "manchas",
         "initialHidden": { "color": { "maxStep": 0.8, "exponent": 0.5 } },

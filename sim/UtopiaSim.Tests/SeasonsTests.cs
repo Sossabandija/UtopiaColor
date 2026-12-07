@@ -279,7 +279,9 @@ public class SeasonsTests
     [InlineData("caida_otono.json", "base", "juego_sin_frio.json")]
     [InlineData("caida_otono.json", "sin_otono", "juego_sin_otono.json")]
     [InlineData("frio_zorros.json", "base", "juego_sin_frio.json")]
-    [InlineData("frio_zorros.json", "cuevas+frio", "juego.json")]
+    [InlineData("frio_zorros.json", "cuevas+frio", "juego_sin_hibernacion_conejos.json")]
+    [InlineData("conejos_hibernan.json", "base", "juego_sin_hibernacion_conejos.json")]
+    [InlineData("conejos_hibernan.json", "veinte+antes", "juego.json")]
     public void EachEcosystem_IsTheVariantOfItsExperiment(string experiment, string variantName, string ecosystem)
     {
         var exp = Experiment.Load(ConfigPath(Path.Combine("experimentos", experiment)));

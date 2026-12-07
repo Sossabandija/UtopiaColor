@@ -1,9 +1,10 @@
 // juego.json sin el límite de las cuevas ni el frío de los zorros (2026-12-07): en cada cueva hibernan hasta 20 y los que
 // quedan afuera no pasan frío, como antes. Es juego.json de antes (la base de experimentos/frio_zorros.json y de
 // experimentos/caida_otono.json, y lo que extiende juego_sin_otono.json), para que sigan siendo lo que se midió. En el
-// juego: --config juego_sin_frio.json.
+// juego: --config juego_sin_frio.json. También sin los conejos que hibernan, que se adoptaron después (por eso extiende
+// juego_sin_hibernacion_conejos.json).
 {
-  "extends": "juego.json",
+  "extends": "juego_sin_hibernacion_conejos.json",
   "species": [
     { "name": "carnivoro", "hibernation": { "hibernateCapacity": null, "cold": null } }
   ]

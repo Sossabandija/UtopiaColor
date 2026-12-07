@@ -378,12 +378,25 @@ public sealed class SimConfig
             {
                 var seasonNames = Seasons?.List.Select(x => x.Name).ToList() ?? [];
                 Check(s.Kind == SpeciesKind.Animal, $"{who}: hibernation es solo para animales.");
-                Check(seasonNames.Contains(hib.Season) && seasonNames.Contains(hib.WakeSeason) && hib.Season != hib.WakeSeason,
-                    $"{who}: hibernation necesita estaciones (seasons), y season y wakeSeason deben ser dos de ellas, distintas.");
+                Check(seasonNames.Contains(hib.Season) && seasonNames.Contains(hib.WakeSeason) &&
+                      (hib.Season != hib.WakeSeason || hib.WakeDay > hib.StartDay),
+                    $"{who}: hibernation necesita estaciones (seasons), y season y wakeSeason deben ser dos de ellas, distintas " +
+                    "(o la misma, con wakeDay después de startDay).");
                 Check(hib.WakeDay >= 1 && (Seasons == null || hib.WakeDay <= Math.Ceiling(Seasons.LengthDays)),
                     $"{who}: hibernation.wakeDay debe estar entre 1 y el largo de la estación.");
-                Check(hib.Caves >= 1 && hib.Capacity >= 1 && hib.EnterTiles > 0,
+                Check(hib.StartDay >= 1 && (Seasons == null || hib.StartDay <= Math.Ceiling(Seasons.LengthDays)),
+                    $"{who}: hibernation.startDay debe estar entre 1 y el largo de la estación.");
+                Check((hib.Caves >= 1 || !hib.HibernatesIn(SleepPlace.Cave)) && hib.Capacity >= 1 && hib.EnterTiles > 0,
                     $"{who}: hibernation necesita caves ≥ 1, capacity ≥ 1 y enterTiles > 0.");
+                Check(hib.Places is null || hib.Places.Count > 0 &&
+                    hib.Places.All(p => p is SleepPlace.Cave or SleepPlace.Burrow or SleepPlace.Bush),
+                    $"{who}: hibernation.places debe tener cave, burrow o bush.");
+                Check(!hib.HibernatesIn(SleepPlace.Burrow) || s.Burrows != null,
+                    $"{who}: hibernation.places con burrow necesita madrigueras (burrows).");
+                Check(!hib.HibernatesIn(SleepPlace.Bush) || World.Forest != null,
+                    $"{who}: hibernation.places con bush necesita arbustos (world.forest).");
+                Check(hib.DenCapacity >= 1, $"{who}: hibernation.denCapacity debe ser 1 o más.");
+                Check(hib.MaxHibernating is null or >= 1, $"{who}: hibernation.maxHibernating debe ser 1 o más.");
                 Check(hib.MinFood is null or (>= 0 and <= 1), $"{who}: hibernation.minFood debe estar entre 0 y 1.");
                 Check(hib.HibernateCapacity is null || hib.HibernateCapacity >= 1 && hib.HibernateCapacity <= hib.Capacity,
                     $"{who}: hibernation.hibernateCapacity debe estar entre 1 y capacity.");
@@ -1055,9 +1068,29 @@ public sealed class HibernationConfig
 {
     /// <summary>Estación (por nombre) en que van a hibernar.</summary>
     public string Season { get; set; } = "invierno";
-    /// <summary>Estación (por nombre) en que salen, el día <see cref="WakeDay"/> (1 = el primero).</summary>
+    /// <summary>Día de <see cref="Season"/> (1 = el primero) en que empiezan a hibernar.</summary>
+    public int StartDay { get; set; } = 1;
+    /// <summary>
+    /// Estación (por nombre) en que salen, el día <see cref="WakeDay"/> (1 = el primero). Puede ser la misma
+    /// <see cref="Season"/>, con <see cref="WakeDay"/> después de <see cref="StartDay"/>.
+    /// </summary>
     public string WakeSeason { get; set; } = "primavera";
     public int WakeDay { get; set; } = 4;
+    /// <summary>
+    /// Dónde hibernan: en las cuevas del mapa (cave: <see cref="Caves"/> cuevas), en las madrigueras de su especie (burrow) o
+    /// en los arbustos (bush, world.forest), <see cref="DenCapacity"/> en cada madriguera o arbusto: los que hay al empezar
+    /// <see cref="Season"/>. Va al lugar con cupo más cercano. Null = solo cuevas.
+    /// </summary>
+    public List<SleepPlace>? Places { get; set; }
+    /// <summary>Cuántos hibernan en cada madriguera o arbusto (con burrow o bush en <see cref="Places"/>).</summary>
+    public int DenCapacity { get; set; } = 1;
+    /// <summary>
+    /// Cuántos de la especie pueden hibernar a la vez en todo el mapa (cuentan los que van en camino): llegado el tope, los
+    /// demás siguen como siempre aunque quede lugar. Null = sin tope (solo los cupos de cada lugar).
+    /// </summary>
+    public int? MaxHibernating { get; set; }
+    /// <summary>¿Hiberna en <paramref name="place"/> (cave, burrow o bush)?</summary>
+    public bool HibernatesIn(SleepPlace place) => Places?.Contains(place) ?? place == SleepPlace.Cave;
     /// <summary>Cuántas cuevas hay en el mapa.</summary>
     public int Caves { get; set; } = 4;
     /// <summary>Cuántos caben en cada cueva.</summary>

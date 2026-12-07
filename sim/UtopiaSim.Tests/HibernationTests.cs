@@ -60,6 +60,29 @@ public class HibernationTests
     }
 
     [Fact]
+    public void StartDay_AndWakingInTheSameSeason()
+    {
+        // Estaciones de 4 días: el invierno va del día 4 al 8. Hibernan desde su día 2 (día 5) hasta su día 4 (día 7).
+        var sim = new Simulation(OriginalWith("""
+            { "seasons": { "lengthDays": 4, "list": [ { "name": "verano" }, { "name": "invierno" }, { "name": "primavera" } ] },
+              "species": [ { "name": "carnivoro", "hibernation": { "startDay": 2, "wakeSeason": "invierno", "wakeDay": 4, "caves": 2, "capacity": 3 } } ] }
+            """), 1);
+        int c = Carnivore(sim);
+        RunUntilDay(sim, 4.5);
+        Assert.False(sim.HibernationTime(c)); // invierno, día 1
+        RunUntilDay(sim, 5.01);
+        Assert.True(sim.HibernationTime(c));  // día 2
+        RunUntilDay(sim, 6.9);
+        Assert.True(sim.HibernationTime(c));
+        Assert.True(sim.Hibernating(c) > 0);
+        RunUntilDay(sim, 7.01);
+        Assert.False(sim.HibernationTime(c)); // día 4: salen, todavía en invierno
+        Assert.Equal(0, sim.Hibernating(c));
+        RunUntilDay(sim, 12 + 5.01);
+        Assert.True(sim.HibernationTime(c));  // el invierno del año siguiente
+    }
+
+    [Fact]
     public void BeforeTheFirstWinter_NobodyHibernates()
     {
         // Parte en verano, y salen el día 2 del verano: los primeros días no son "el final" de un invierno que no hubo.
@@ -173,7 +196,10 @@ public class HibernationTests
     [Fact]
     public void Juego_HasFewerPlacesToHibernateAndCold_AndJuegoSinFrioIsTheGameOfBefore()
     {
-        var game = SimConfig.Load(ConfigPath("juego.json"));
+        // juego_sin_hibernacion_conejos.json: juego.json sin los conejos que hibernan, que se adoptaron después.
+        var game = SimConfig.Load(ConfigPath("juego_sin_hibernacion_conejos.json"));
+        Assert.Equal(SimConfig.Load(ConfigPath("juego.json")).Species.Single(s => s.Name == "carnivoro").Hibernation!.Cold!.Factor,
+            game.Species.Single(s => s.Name == "carnivoro").Hibernation!.Cold!.Factor);
         var h = game.Species.Single(s => s.Name == "carnivoro").Hibernation!;
         Assert.Equal(5, h.HibernateCapacity);
         Assert.Equal(20, h.Capacity); // para dormir de día, como antes
@@ -181,6 +207,80 @@ public class HibernationTests
         Assert.Equal(6, h.Cold.RampDays);
         (h.HibernateCapacity, h.Cold) = (null, null); // sin ellos, juego.json es juego_sin_frio.json
         Assert.Equal(SimConfig.Load(ConfigPath("juego_sin_frio.json")).ToJson(), game.ToJson());
+    }
+
+    [Fact]
+    public void InBurrowsAndBushes_OnePerPlace_ThenTheyComeOutNextToIt()
+    {
+        var sim = new Simulation(OriginalWith("""
+            { "seasons": { "lengthDays": 1, "list": [ { "name": "verano" }, { "name": "invierno" }, { "name": "primavera" } ] },
+              "world": { "forest": { "fraction": 0.3, "bushesPerForestTile": 0.02, "bushesPerOpenTile": 0 } },
+              "species": [ { "name": "herbivoro", "burrows": { "count": 3 },
+                             "hibernation": { "wakeDay": 1, "places": [ "burrow", "bush" ] } } ] }
+            """), 1);
+        int r = sim.FindSpecies("herbivoro")!.Index;
+        Assert.Empty(sim.Caves); // sin cave en places no hay cuevas
+        RunUntilDay(sim, 0.99);
+        Assert.Empty(sim.Dens);
+        int burrows = sim.Burrows.Count(b => b.Species == r), bushes = sim.Bushes.Count;
+        Assert.True(burrows > 0 && bushes > 0);
+        RunUntilDay(sim, 1.01);
+        Assert.Equal(burrows, sim.Dens.Count(d => d.Kind == SleepPlace.Burrow)); // una por madriguera y una por arbusto
+        Assert.Equal(bushes, sim.Dens.Count(d => d.Kind == SleepPlace.Bush));
+        RunUntilDay(sim, 1.9);
+        Assert.All(sim.Dens, d => Assert.InRange(d.Sleepers.Count, 0, 1)); // 1 en cada una
+        int sleeping = sim.Hibernating(r);
+        Assert.True(sleeping > 0);
+        Assert.Equal(sim.Dens.Sum(d => d.Sleepers.Count), sleeping);
+        Assert.Equal(sim.Creatures.Count(x => x.Species == r) + sleeping, sim.Population(r));
+        var where = sim.Dens.SelectMany(d => d.Sleepers.Select(x => (Sleeper: x, Den: d))).ToList();
+
+        RunUntilDay(sim, 2.0 + 1.0 / sim.Config.World.TicksPerDay); // primavera: salen
+        Assert.Empty(sim.Dens);
+        Assert.Equal(0, sim.Hibernating(r));
+        foreach (var (x, den) in where)
+        {
+            Assert.False(x.Hibernating);
+            Assert.Contains(x, sim.Creatures);
+            Assert.True(sim.Map.LoopDistance(x.X, x.Y, den.X, den.Y) <= 2 * sim.Map.TileSize);
+        }
+    }
+
+    [Fact]
+    public void MaxHibernating_CapsTheWholeSpecies_EvenWithRoomLeft()
+    {
+        var sim = new Simulation(OriginalWith("""
+            { "seasons": { "lengthDays": 1, "list": [ { "name": "verano" }, { "name": "invierno" }, { "name": "primavera" } ] },
+              "world": { "forest": { "fraction": 0.3, "bushesPerForestTile": 0.05, "bushesPerOpenTile": 0 } },
+              "species": [ { "name": "herbivoro", "burrows": { "count": 3 },
+                             "hibernation": { "wakeDay": 1, "places": [ "burrow", "bush" ], "maxHibernating": 2 } } ] }
+            """), 1);
+        int r = sim.FindSpecies("herbivoro")!.Index;
+        RunUntilDay(sim, 1.9);
+        Assert.True(sim.Dens.Count > 2); // queda lugar...
+        Assert.Equal(2, sim.Hibernating(r)); // ...pero hibernan 2
+        Assert.Equal(2, sim.Dens.Sum(d => d.Claims));
+        Assert.Contains(sim.Creatures, x => x.Species == r && x.Cave == null); // los demás siguen como siempre
+    }
+
+    [Fact]
+    public void Juego_HasTwentyRabbitsHibernating_AndJuegoSinHibernacionConejosIsTheGameOfBefore()
+    {
+        var game = SimConfig.Load(ConfigPath("juego.json"));
+        var rabbits = game.Species.Single(s => s.Name == "herbivoro");
+        var h = rabbits.Hibernation!;
+        Assert.Equal([SleepPlace.Burrow, SleepPlace.Bush], h.Places!);
+        Assert.False(h.HibernatesIn(SleepPlace.Cave));
+        Assert.Equal(1, h.DenCapacity);
+        Assert.Equal(20, h.MaxHibernating);
+        Assert.Equal("invierno", h.Season);
+        Assert.Equal(1, h.StartDay); // empiezan con los zorros...
+        Assert.Equal("invierno", h.WakeSeason);
+        Assert.Equal(10, h.WakeDay); // ...y salen 6 días antes que ellos (día 4 de la primavera)
+        var foxes = game.Species.Single(s => s.Name == "carnivoro").Hibernation!;
+        Assert.Equal(("primavera", 4), (foxes.WakeSeason, foxes.WakeDay));
+        rabbits.Hibernation = null; // sin ella, juego.json es juego_sin_hibernacion_conejos.json
+        Assert.Equal(SimConfig.Load(ConfigPath("juego_sin_hibernacion_conejos.json")).ToJson(), game.ToJson());
     }
 
     static void AssertClaimsMatch(Simulation sim)
@@ -290,6 +390,14 @@ public class HibernationTests
     [Theory]
     [InlineData("""{ "species": [ { "name": "carnivoro", "hibernation": {} } ] }""")] // sin estaciones
     [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "hibernateCapacity": 0 } } ] }""")]
+    [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "places": [] } } ] }""")]
+    [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "maxHibernating": 0 } } ] }""")]
+    [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "startDay": 0 } } ] }""")]
+    [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "startDay": 5, "wakeSeason": "invierno", "wakeDay": 5 } } ] }""")] // misma estación: despertar después de dormirse
+    [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "places": [ "forest" ] } } ] }""")]
+    [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "places": [ "burrow" ] } } ] }""")] // sin madrigueras
+    [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "places": [ "bush" ] } } ] }""")] // sin bosque
+    [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "world": { "forest": {} }, "species": [ { "name": "herbivoro", "hibernation": { "places": [ "bush" ], "denCapacity": 0 } } ] }""")]
     [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "capacity": 5, "hibernateCapacity": 6 } } ] }""")]
     [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "cold": { "factor": 0.5 } } } ] }""")]
     [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "cold": { "rampDays": -1 } } } ] }""")]

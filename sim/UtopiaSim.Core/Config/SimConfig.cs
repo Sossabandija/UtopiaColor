@@ -417,6 +417,8 @@ public sealed class SimConfig
                 if (se.TilledLoss is { } tl)
                     Check(tl.Fraction is >= 0 and <= 1 && tl.AllAbove is null or >= 0,
                         $"{who}: tilledLoss.fraction debe estar entre 0 y 1 y allAbove no puede ser negativo.");
+                Check(se.LeadDays is null || se.LeadDays >= 0 && se.LeadDays < ss.LengthDays,
+                    $"{who}: leadDays debe estar entre 0 y seasons.lengthDays (sin llegar).");
             }
         }
 
@@ -430,7 +432,8 @@ public sealed class SimConfig
 /// empezar. Cada estación puede cambiar cuántas plantas caben por casilla, en los cerros y en el resto. Cuando una estación
 /// admite menos plantas que la anterior, las que sobran en cada casilla se marchitan al comenzar (al azar entre las de la
 /// casilla; causa "withered"), o de a poco con witherHalfLifeDays. La tierra revuelta de los derrumbes se suma como
-/// siempre, y una estación con tilledLoss la va perdiendo.
+/// siempre, y una estación con tilledLoss la va perdiendo. Con leadDays, las plantas que caben en una estación rigen desde
+/// antes de que empiece.
 /// </summary>
 public sealed class SeasonsConfig
 {
@@ -454,6 +457,13 @@ public sealed class SeasonConfig
     public int? HillMaxPlantsPerTile { get; set; }
     /// <summary>La tierra revuelta se va perdiendo durante esta estación. Null = se mantiene.</summary>
     public TilledLossConfig? TilledLoss { get; set; }
+    /// <summary>
+    /// Las plantas que caben en esta estación (maxPlantsPerTile y hillMaxPlantsPerTile) rigen desde leadDays días antes de
+    /// que empiece, al final de la anterior: con 6 en el invierno, las plantas empiezan a caer a mitad del otoño (de 12
+    /// días). Lo demás de la estación (su nombre, la tierra revuelta que pierde, la hibernación) empieza como siempre.
+    /// Null = al empezar.
+    /// </summary>
+    public double? LeadDays { get; set; }
 }
 
 /// <summary>

@@ -44,8 +44,11 @@
 // Adoptado horario+tamano+hambre en juego.json (2026-12-07). Las variantes se renombraron para que sigan siendo las mismas
 // configuraciones: la base de ahora es horario+tamano+hambre de entonces. Sin horario, en el juego: --config
 // juego_sin_horario.json.
+//
+// Desde 2026-12-07 juego.json tiene además la caída en otoño (experimentos/caida_otono.json): la base es
+// juego_sin_otono.json, para que las variantes sigan siendo lo que se midió.
 {
-  "base": "../juego.json",
+  "base": "../juego_sin_otono.json",
   "days": 100,
   "runs": 32,
   "firstSeed": 1,

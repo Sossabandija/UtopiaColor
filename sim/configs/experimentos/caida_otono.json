@@ -1,0 +1,64 @@
+// Un invierno más malo en el juego (2026-12-07): las plantas empiezan a caer a mitad del otoño, y menos tierra fértil.
+// Base: juego.json, que desde que se adoptó ya tiene la caída en otoño; sin_otono es juego_sin_otono.json (el juego.json
+// de antes).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/caida_otono.json --variants sin_otono,sin_otono+fertil,base,fertil,fertil+cerros
+//
+// Las piezas, que se midieron agregándolas al juego.json de antes:
+//   otono    las plantas del invierno (0 por casilla, salvo 2 en los cerros) rigen desde 6 días antes de que empiece
+//            (seasons.list[invierno].leadDays 6), a la mitad del otoño: las que sobran se marchitan de a poco desde ahí
+//            (vida media de 4 días) en vez de desde el primer día del invierno. El nombre de la estación, la tierra
+//            revuelta que se pierde y la hibernación empiezan como siempre. Es la base de ahora; sin_otono la saca.
+//   fertil   7% de tierra fértil en vez de 10% (world.fertility.fertile 0,07). Lo que sobra queda cultivable (sterile
+//            sigue en 0,65): en esas casillas caben 1 planta en vez de 2 en verano y primavera, y en otoño lo mismo.
+//   cerros   en invierno, 1 planta por casilla en los cerros en vez de 2.
+//
+// Resultados (semillas 1-32, 100 días; un animal con menos de 2 cuenta como extinto):
+//
+//   variante (cuando se midió)   ahora              coexisten   primera extinción
+//   base (sin la caída)          sin_otono            25/32     conejos 3 (días 75-77), zorros 4 (días 8-9 y 64)
+//   fertil                       sin_otono+fertil     26/32     conejos 3 (días 75-76), zorros 3 (días 4, 5 y 89)
+//   otono                        base                 27/32     conejos 1 (día 75), zorros 4 (días 8-9 y 49)
+//   fertil+otono                 fertil               27/32     zorros 5 (días 4, 5, 51, 72 y 89)
+//   fertil+otono+cerros          fertil+cerros        28/32     zorros 4 (días 4, 5, 88 y 92)
+//
+// - Ninguna diferencia de coexistencia es significativa (McNemar p 0,5-1; el ruido es ~±7/32).
+// - Conejos extintos en el segundo invierno: 6 de 64 corridas sin la caída en otoño, 1 de 96 con ella (Fisher p ≈ 0,02).
+//   Sin ella, el invierno llega de golpe con muchos conejos y a veces se comen en dos días las plantas que quedan (de
+//   ~1.500 a ~70, también las de los cerros) y mueren de hambre. Con la caída, llegan al invierno con ~800 y se recuperan.
+// - Zorros extintos después del día 40: 2 de 64 sin la caída y 6 de 96 con ella (p ≈ 0,5, ruido). Los de los días 4-9
+//   son del comienzo y salen igual en todas.
+//
+// Poblaciones en el segundo año (mediana entre las semillas que siguen, del promedio de cada estación; % contra sin_otono):
+//
+//                  sin_otono   sin_otono+fertil   base           fertil         fertil+cerros
+//   plantas  ver     2596        2424  (-7%)      2615  (+1%)    2422  (-7%)    2448  (-6%)
+//            oto     2372        2271  (-4%)      2042 (-14%)    1962 (-17%)    1959 (-17%)
+//            inv     1142        1104  (-3%)       717 (-37%)     699 (-39%)     655 (-43%)
+//   conejos  ver      478         476  (0%)        478  (0%)      442  (-7%)     465  (-3%)
+//            oto      544         526  (-3%)       489 (-10%)     481 (-12%)     484 (-11%)
+//            inv      890         850  (-5%)       532 (-40%)     477 (-46%)     496 (-44%)
+//   zorros   ver      122         121  (0%)        123  (+1%)     116  (-4%)     119  (-2%)
+//            oto      125         125  (0%)        118  (-5%)     118  (-5%)     116  (-7%)
+//            inv       54          60 (+10%)        41 (-25%)      41 (-25%)      35 (-35%)
+//
+// - Sin la caída, el invierno es cuando más conejos hay (890, contra 478 en verano): los zorros están en su mínimo. Con
+//   ella, quedan como en otoño. El primer año da lo mismo (invierno: plantas -37%, conejos -36%, zorros -44%).
+// - La primavera y el verano se recuperan: 0-9% menos que sin la caída.
+// - fertil sola casi no cambia nada: 5-9% menos plantas y casi nada en los animales, porque lo que sale de fértil queda
+//   cultivable. cerros agrega poco a la caída en otoño.
+//
+// Adoptado otono en juego.json (2026-12-07). Las variantes se renombraron para que sigan siendo las mismas
+// configuraciones: la base de ahora es otono de entonces. Sin la caída, en el juego: --config juego_sin_otono.json.
+{
+  "base": "../juego.json",
+  "days": 100,
+  "runs": 32,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "sin_otono": { "seasons": { "list": [ { "name": "invierno", "leadDays": null } ] } },
+    "fertil": { "world": { "fertility": { "fertile": 0.07 } } },
+    "cerros": { "seasons": { "list": [ { "name": "invierno", "hillMaxPlantsPerTile": 1 } ] } }
+  }
+}

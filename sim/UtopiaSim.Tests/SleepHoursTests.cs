@@ -75,29 +75,31 @@ public class SleepHoursTests
         var game = SimConfig.Load(ConfigPath("juego.json"));
         var without = SimConfig.Load(ConfigPath("juego_sin_horario.json"));
         var before = SimConfig.Load(ConfigPath("ecosistema10.json")); // juego.json no cambiaba sleep ni predationHalfWidth
-        Assert.Equal([10.0, 16.0], game.Species.First(s => s.Name == "herbivoro").Sleep!.Hours);
-        Assert.Equal([8.0, 17.0], game.Species.First(s => s.Name == "carnivoro").Sleep!.Hours);
+        Assert.Equal([10.0, 16.0], game.Species.First(s => s.Name == "herbivoro").Sleep!.Hours!);
+        Assert.Equal([8.0, 17.0], game.Species.First(s => s.Name == "carnivoro").Sleep!.Hours!);
         foreach (var sp in without.Species.Where(s => s.Kind == SpeciesKind.Animal))
         {
             var old = before.Species.First(s => s.Name == sp.Name);
             Assert.Equal(System.Text.Json.JsonSerializer.Serialize(old.Sleep), System.Text.Json.JsonSerializer.Serialize(sp.Sleep));
             Assert.Null(sp.PredationHalfWidth);
         }
-        // Sin el horario y sus ajustes (sleep y predationHalfWidth), juego.json es juego_sin_horario.json.
-        foreach (var sp in game.Species)
+        // Sin el horario y sus ajustes (sleep y predationHalfWidth), juego.json de antes (sin la caída en otoño, que se
+        // adoptó después: juego_sin_otono.json) es juego_sin_horario.json.
+        var gameBefore = SimConfig.Load(ConfigPath("juego_sin_otono.json"));
+        foreach (var sp in gameBefore.Species)
         {
             var same = without.Species.First(s => s.Name == sp.Name);
             (sp.Sleep, sp.PredationHalfWidth) = (same.Sleep, same.PredationHalfWidth);
         }
-        Assert.Equal(without.ToJson(), game.ToJson());
+        Assert.Equal(without.ToJson(), gameBefore.ToJson());
     }
 
     [Fact]
-    public void TheScheduleExperiment_IsTheGame_AndJuegoSinHorario()
+    public void TheScheduleExperiment_IsTheGameBeforeTheAutumnFall_AndJuegoSinHorario()
     {
         var exp = UtopiaSim.Headless.Experiment.Load(ConfigPath(Path.Combine("experimentos", "horario.json")));
         var variants = exp.Variants();
-        Assert.Equal(SimConfig.Load(ConfigPath("juego.json")).ToJson(), variants.Single(v => v.Name == "base").Config.ToJson());
+        Assert.Equal(SimConfig.Load(ConfigPath("juego_sin_otono.json")).ToJson(), variants.Single(v => v.Name == "base").Config.ToJson());
         Assert.Equal(SimConfig.Load(ConfigPath("juego_sin_horario.json")).ToJson(),
             variants.Single(v => v.Name == "sin_horario").Config.ToJson());
     }

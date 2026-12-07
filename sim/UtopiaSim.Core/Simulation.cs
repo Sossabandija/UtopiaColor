@@ -69,6 +69,7 @@ public sealed partial class Simulation
     readonly long seasonTicks;
     readonly long witherEveryTicks;   // seasons.witherHalfLifeDays: cada cuánto se revisa (0 = se marchitan de una vez)
     readonly double witherChance;     // y la probabilidad de que una planta que sobra se marchite en cada revisión
+    readonly long[]? leadTicks;       // seasons.list[].leadDays, en ticks, por estación (null si ninguna tiene)
     readonly bool[,]? hillTile;
     readonly Soil[,]? soil; // con world.fertility
     readonly Rng? seasonRng;
@@ -143,6 +144,8 @@ public sealed partial class Simulation
         {
             seasonTicks = Math.Max(1, (long)Math.Round(seasons.LengthDays * config.World.TicksPerDay));
             seasonRng = new Rng(Seed ^ 0x6573746163696F6EUL); // "estacion"
+            if (seasons.List.Any(se => se.LeadDays != null))
+                leadTicks = seasons.List.Select(se => Math.Min(seasonTicks - 1, (long)Math.Round((se.LeadDays ?? 0) * config.World.TicksPerDay))).ToArray();
             if (seasons.WitherHalfLifeDays is double halfLife)
             {
                 witherEveryTicks = Math.Max(1, config.World.TicksPerDay / 24);
@@ -458,7 +461,7 @@ public sealed partial class Simulation
     int SeasonPlantsPerTile(int tx, int ty)
     {
         int ground = soil != null ? SoilPlants(soil[tx, ty]) : Config.World.MaxPlantsPerTile;
-        if (Season is not { } s) return ground;
+        if (PlantSeason is not { } s) return ground;
         int? seasonal = hillTile![tx, ty] ? s.HillMaxPlantsPerTile ?? s.MaxPlantsPerTile : s.MaxPlantsPerTile;
         if (soil == null) return seasonal ?? ground;
         return seasonal is int v ? Math.Min(v, ground) : ground;
@@ -492,6 +495,21 @@ public sealed partial class Simulation
     /// <summary>Estación actual, o null sin estaciones.</summary>
     public SeasonConfig? Season => Config.Seasons?.List[SeasonIndex];
 
+    /// <summary>
+    /// La estación cuyas plantas por casilla rigen ahora: la actual o, en sus últimos días (tantos como el leadDays de la
+    /// siguiente, seasons.list[].leadDays), la siguiente. Null sin estaciones.
+    /// </summary>
+    public SeasonConfig? PlantSeason
+    {
+        get
+        {
+            if (leadTicks == null) return Season;
+            var list = Config.Seasons!.List;
+            int i = SeasonIndex, next = (i + 1) % list.Count;
+            return Tick % seasonTicks >= seasonTicks - leadTicks[next] ? list[next] : list[i];
+        }
+    }
+
     /// <summary>Días que lleva la estación actual (0 sin estaciones).</summary>
     public double SeasonDay => seasonTicks > 0 ? (double)(Tick % seasonTicks) / Config.World.TicksPerDay : 0;
 
@@ -500,7 +518,8 @@ public sealed partial class Simulation
 
     /// <summary>
     /// Una vez al día, contando desde que empieza cada estación: si la estación pierde tierra revuelta, se revisa qué casillas
-    /// la pierden. Al comenzar la estación, o si alguna casilla perdió tierra revuelta, se marchitan las plantas que ya no caben.
+    /// la pierden. Al comenzar la estación (o cuando empiezan a regir las plantas de la siguiente, con su leadDays), o si
+    /// alguna casilla perdió tierra revuelta, se marchitan las plantas que ya no caben.
     /// Con witherHalfLifeDays, en cambio, cada hora se marchita una parte de las que sobran.
     /// </summary>
     void UpdateSeason()
@@ -513,6 +532,9 @@ public sealed partial class Simulation
                         LoseTilled(loss, (int)(into / ticksPerDay), (int)((seasonTicks + ticksPerDay - 1) / ticksPerDay));
             if (witherEveryTicks == 0 && (into == 0 || lost)) WitherExcessPlants(1);
         }
+        // leadDays: las plantas de la siguiente estación rigen desde antes; las que sobran se marchitan ahí.
+        if (witherEveryTicks == 0 && leadTicks is { } lt && lt[(SeasonIndex + 1) % lt.Length] is > 0 and var lead &&
+            into == seasonTicks - lead) WitherExcessPlants(1);
         if (witherEveryTicks > 0 && Tick % witherEveryTicks == 0) WitherExcessPlants(witherChance);
     }
 

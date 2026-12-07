@@ -1,7 +1,8 @@
 // juego.json sin el horario de sueño (2026-12-07): conejos y zorros duermen de noche, como antes. Es juego.json de antes del
-// horario (la variante sin_horario de experimentos/horario.json). En el juego: --config juego_sin_horario.json.
+// horario (la variante sin_horario de experimentos/horario.json): también sin la caída en otoño, que se adoptó después
+// (por eso extiende juego_sin_otono.json). En el juego: --config juego_sin_horario.json.
 {
-  "extends": "juego.json",
+  "extends": "juego_sin_otono.json",
   "species": [
     {
       "name": "herbivoro",

@@ -60,9 +60,18 @@
 // madriguera o arbusto, la comida les baja a la mitad; a los zorros, durmiendo, no les baja. Las plantas siguen creciendo
 // con luz. En experimentos/horario.json (semillas 1-64) coexiste 51/64 contra 60/64 sin horario (p ≈ 0,04), y a mediodía,
 // desde el granero, se ven ~8 conejos a 18 casillas contra ~71.
+//
+// Caída en otoño (desde 2026-12-07, seasons.list[invierno].leadDays 6; sin ella, juego_sin_otono.json): las plantas del
+// invierno (0 por casilla, salvo 2 en los cerros) rigen desde la mitad del otoño, así que las que sobran se marchitan de
+// a poco desde ahí en vez de desde el primer día del invierno; el nombre de la estación y la hibernación empiezan como
+// siempre. El invierno es más malo: en el segundo, ~40% menos plantas, ~40% menos conejos y ~25% menos zorros, y el
+// verano casi igual. Al llegar el invierno de golpe, con muchos conejos, a veces se comían todo en dos días y se
+// extinguían de hambre (6 de 64 corridas contra 1 de 96 con la caída en otoño, p ≈ 0,02). En experimentos/caida_otono.json
+// coexiste 27/32 contra 25/32 sin ella (dentro del ruido).
 {
   "extends": "ecosistema10.json",
   "world": { "furrows": { "natural": { "blobsPerFertileTile": 0.05, "minTiles": 1, "maxTiles": 3 } } },
+  "seasons": { "list": [ { "name": "invierno", "leadDays": 6 } ] },
   "genes": [
     { "name": "manchas", "shape": "polygon", "sides": 2, "boundary": "clamp", "vertexNames": ["liso", "manchado"] }
   ],

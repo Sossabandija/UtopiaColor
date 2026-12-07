@@ -109,6 +109,91 @@ public class SeasonsTests
     }
 
     [Fact]
+    public void LeadDays_TheWinterPlantsRuleFromMidAutumn_TheRestOfWinterStartsOnTime()
+    {
+        var cfg = FourSeasons(0.25, animals: false); // estaciones de 1125 ticks
+        cfg.Seasons!.List.Single(s => s.Name == "invierno").LeadDays = 0.1; // 450 ticks antes
+        var sim = new Simulation(cfg, seed: 1);
+        var tiles = Enumerable.Range(0, sim.Map.Size).SelectMany(x => Enumerable.Range(0, sim.Map.Size).Select(y => (x, y))).ToList();
+        var hill = tiles.First(t => sim.IsHillTile(t.x, t.y));
+        var low = tiles.First(t => !sim.IsHillTile(t.x, t.y));
+        long season = sim.Config.World.TicksPerDay / 4, lead = 450;
+
+        (string, string, int, int) Now() =>
+            (sim.Season!.Name, sim.PlantSeason!.Name, sim.PlantCapacity(hill.x, hill.y), sim.PlantCapacity(low.x, low.y));
+        Assert.Equal(("verano", "verano", 2, 2), Now());
+        StepUntil(sim, season);
+        Assert.Equal(("otoño", "otoño", 2, 1), Now());
+        StepUntil(sim, 2 * season - lead - 1);
+        Assert.Equal(("otoño", "otoño", 2, 1), Now());
+        sim.Step();
+        Assert.Equal(("otoño", "invierno", 1, 1), Now()); // a mitad del otoño, en los cerros ya cabe 1
+        StepUntil(sim, 2 * season);
+        Assert.Equal(("invierno", "invierno", 1, 1), Now());
+        StepUntil(sim, 3 * season - lead);
+        Assert.Equal(("invierno", "invierno", 1, 1), Now()); // la primavera no se adelanta
+        StepUntil(sim, 3 * season);
+        Assert.Equal(("primavera", "primavera", 2, 2), Now());
+        StepUntil(sim, 6 * season - lead);
+        Assert.Equal(("otoño", "invierno", 1, 1), Now()); // y al año siguiente, igual
+    }
+
+    [Fact]
+    public void LeadDays_TheExcessWithersWhenTheNextSeasonsPlantsStartToRule()
+    {
+        var cfg = FourSeasons(0.5, animals: false);
+        cfg.Seasons!.List.Single(s => s.Name == "invierno").LeadDays = 0.25; // a mitad del otoño
+        cfg.Species.Single(s => s.Name == "planta").InitialCount = 1500; // cerros con 2 plantas en el otoño
+        var sim = new Simulation(cfg, seed: 2);
+        long season = sim.Config.World.TicksPerDay / 2, lead = sim.Config.World.TicksPerDay / 4;
+        int planta = sim.FindSpecies("planta")!.Index;
+        int Withered() => (int)sim.Stats.Deaths[planta, (int)DeathCause.Withered];
+        var witheredOn = new List<(int, int)>();
+        sim.EventRaised += e =>
+        {
+            if (e.Type == SimEventType.Died && e.Cause == DeathCause.Withered) witheredOn.Add(sim.Map.TileOf(e.Subject.X, e.Subject.Y));
+        };
+
+        StepUntil(sim, 2 * season - lead - 1);
+        int beforeLead = Withered();
+        witheredOn.Clear();
+        var before = LandedPerTile(sim);
+        sim.Step(); // empiezan a regir las del invierno: 1 por casilla también en los cerros
+        int excess = before.Sum(kv => Math.Max(0, kv.Value - sim.PlantCapacity(kv.Key.Item1, kv.Key.Item2)));
+        Assert.True(excess > 0, "no sobraba ninguna planta en los cerros a mitad del otoño");
+        Assert.Equal(excess, Withered() - beforeLead);
+        Assert.All(witheredOn, t => Assert.True(sim.IsHillTile(t.Item1, t.Item2))); // en el resto ya cabía 1 en otoño
+        Assert.All(LandedPerTile(sim), kv => Assert.Equal(1, kv.Value));
+
+        int atLead = Withered();
+        StepUntil(sim, 2 * season + 1); // al empezar el invierno ya no sobra ninguna
+        Assert.Equal(atLead, Withered());
+    }
+
+    [Fact]
+    public void LeadDaysZero_IsTheSameAsWithout()
+    {
+        static SimConfig Crowded(bool lead)
+        {
+            var cfg = FourSeasons(0.25);
+            cfg.Species.Single(s => s.Name == "planta").InitialCount = 1500; // para que se marchiten al cambiar de estación
+            if (lead) foreach (var s in cfg.Seasons!.List) s.LeadDays = 0;
+            return cfg;
+        }
+        var a = new Simulation(Crowded(lead: false), seed: 4);
+        var b = new Simulation(Crowded(lead: true), seed: 4);
+        for (int i = 0; i < 4500; i++)
+        {
+            a.Step();
+            b.Step();
+        }
+        Assert.Equal(a.Creatures.Select(c => (c.Id, c.X, c.Y, c.Dead)), b.Creatures.Select(c => (c.Id, c.X, c.Y, c.Dead)));
+        int planta = a.FindSpecies("planta")!.Index;
+        Assert.True(a.Stats.Deaths[planta, (int)DeathCause.Withered] > 0); // pasó por cambios de estación
+        Assert.Equal(a.Stats.Deaths[planta, (int)DeathCause.Withered], b.Stats.Deaths[planta, (int)DeathCause.Withered]);
+    }
+
+    [Fact]
     public void WitherHalfLife_TheExcessWithersLittleByLittle()
     {
         var cfg = FourSeasons(0.5, animals: false);
@@ -173,6 +258,8 @@ public class SeasonsTests
     [InlineData("""{ "list": [ { "name": "a", "tilledLoss": { "fraction": 1.5 } } ] }""")]
     [InlineData("""{ "hillMinHeight": 2, "list": [ { "name": "a" } ] }""")]
     [InlineData("""{ "witherHalfLifeDays": 0, "list": [ { "name": "a" } ] }""")]
+    [InlineData("""{ "list": [ { "name": "a", "leadDays": -1 } ] }""")]
+    [InlineData("""{ "lengthDays": 2, "list": [ { "name": "a", "leadDays": 2 } ] }""")]
     public void Seasons_Validation(string seasons)
     {
         Assert.Throws<ConfigException>(() => OriginalWith($$"""{ "seasons": {{seasons}} }"""));
@@ -189,6 +276,8 @@ public class SeasonsTests
     [InlineData("bosques.json", "semillas+bosque+madrigueras+zorros+sueno", "ecosistema8.json")]
     [InlineData("hambre_refugios.json", "cueva70", "ecosistema9.json")]
     [InlineData("dispersion_densidad.json", "dispersion+verano+fuerte", "ecosistema10.json")]
+    [InlineData("caida_otono.json", "base", "juego.json")]
+    [InlineData("caida_otono.json", "sin_otono", "juego_sin_otono.json")]
     public void EachEcosystem_IsTheVariantOfItsExperiment(string experiment, string variantName, string ecosystem)
     {
         var exp = Experiment.Load(ConfigPath(Path.Combine("experimentos", experiment)));
@@ -207,5 +296,18 @@ public class SeasonsTests
         var dispersal = SimConfig.Load(ConfigPath("ecosistema3.json")).Species.Single(s => s.Name == "planta").Plant!.Dispersal!;
         Assert.Equal(1, dispersal.SpecializedFruitColorNarrowing); // color_frutos.json
         Assert.Equal(0, dispersal.SpecializedColorNarrowing);      // la planta entera, como antes
+    }
+
+    [Fact]
+    public void Juego_HasTheAutumnFall_AndJuegoSinOtonoIsTheGameOfBefore()
+    {
+        var game = SimConfig.Load(ConfigPath("juego.json"));
+        var winter = game.Seasons!.List.Single(s => s.Name == "invierno");
+        Assert.Equal(6, winter.LeadDays);
+        Assert.Equal(0, winter.MaxPlantsPerTile);
+        Assert.Equal(2, winter.HillMaxPlantsPerTile);
+        Assert.All(game.Seasons.List.Where(s => s.Name != "invierno"), s => Assert.Null(s.LeadDays));
+        winter.LeadDays = null; // sin la caída en otoño, juego.json es juego_sin_otono.json
+        Assert.Equal(SimConfig.Load(ConfigPath("juego_sin_otono.json")).ToJson(), game.ToJson());
     }
 }

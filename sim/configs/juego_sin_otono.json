@@ -1,0 +1,8 @@
+// juego.json sin la caída en otoño (2026-12-07): las plantas del invierno rigen desde el primer día del invierno, como
+// antes. Es juego.json de antes de la caída en otoño (la variante sin_otono de experimentos/caida_otono.json) y la base de
+// experimentos/horario.json y de juego_sin_horario.json, para que sigan siendo lo que se midió. En el juego: --config
+// juego_sin_otono.json.
+{
+  "extends": "juego.json",
+  "seasons": { "list": [ { "name": "invierno", "leadDays": null } ] }
+}

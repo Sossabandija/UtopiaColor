@@ -385,6 +385,10 @@ public sealed class SimConfig
                 Check(hib.Caves >= 1 && hib.Capacity >= 1 && hib.EnterTiles > 0,
                     $"{who}: hibernation necesita caves ≥ 1, capacity ≥ 1 y enterTiles > 0.");
                 Check(hib.MinFood is null or (>= 0 and <= 1), $"{who}: hibernation.minFood debe estar entre 0 y 1.");
+                Check(hib.HibernateCapacity is null || hib.HibernateCapacity >= 1 && hib.HibernateCapacity <= hib.Capacity,
+                    $"{who}: hibernation.hibernateCapacity debe estar entre 1 y capacity.");
+                Check(hib.Cold is null || hib.Cold.Factor >= 1 && hib.Cold.RampDays >= 0,
+                    $"{who}: hibernation.cold necesita factor ≥ 1 y rampDays ≥ 0.");
             }
             if (s.Refuge is { } r)
                 Check(r.MinHeight >= 0 && r.MaxHeight <= 1 && r.MinHeight < r.MaxHeight,
@@ -1058,6 +1062,11 @@ public sealed class HibernationConfig
     public int Caves { get; set; } = 4;
     /// <summary>Cuántos caben en cada cueva.</summary>
     public int Capacity { get; set; } = 20;
+    /// <summary>
+    /// Cuántos pueden hibernar en cada cueva, si son menos que <see cref="Capacity"/> (el resto del cupo queda para dormir
+    /// con species.sleep). Null = <see cref="Capacity"/>.
+    /// </summary>
+    public int? HibernateCapacity { get; set; }
     /// <summary>A qué distancia de la cueva (casillas) se entra.</summary>
     public double EnterTiles { get; set; } = 0.5;
     /// <summary>
@@ -1065,6 +1074,22 @@ public sealed class HibernationConfig
     /// saciado, a 0): con más hambre, suelta la cueva si la tenía y sigue como siempre hasta comer. Null = con cualquier hambre.
     /// </summary>
     public double? MinFood { get; set; }
+    /// <summary>
+    /// Frío: durante <see cref="Season"/>, a los que no están en una cueva (hibernando, o durmiendo en una con species.sleep)
+    /// la comida les baja más rápido: lo normal por un factor que parte en 1 al empezar la estación y sube parejo hasta
+    /// <see cref="ColdConfig.Factor"/> a los <see cref="ColdConfig.RampDays"/> días, y ahí se queda hasta que termina.
+    /// Durmiendo, por el mismo factor lo que diga sleep (con drainFactor 0, nada). Null = sin frío.
+    /// </summary>
+    public ColdConfig? Cold { get; set; }
+}
+
+/// <summary>El frío de la estación de hibernación, para los que no están en una cueva (hibernation.cold).</summary>
+public sealed class ColdConfig
+{
+    /// <summary>Por cuánto se multiplica lo que les baja la comida cuando el frío ya subió del todo (1 = nada).</summary>
+    public double Factor { get; set; } = 2;
+    /// <summary>En cuántos días, desde que empieza la estación, sube parejo de 1 a <see cref="Factor"/> (0 = de inmediato).</summary>
+    public double RampDays { get; set; } = 6;
 }
 
 /// <summary>

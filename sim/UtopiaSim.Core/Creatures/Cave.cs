@@ -9,21 +9,25 @@ public sealed class Cave
 {
     internal readonly List<Creature> sleepers = [];
 
-    internal Cave(int species, double x, double y, int capacity)
+    internal Cave(int species, double x, double y, int capacity, int hibernateCapacity)
     {
         Species = species;
         X = x;
         Y = y;
         Capacity = capacity;
+        HibernateCapacity = hibernateCapacity;
     }
 
     public int Species { get; }
     public double X { get; }
     public double Y { get; }
     public int Capacity { get; }
-    /// <summary>Cuántos la reclamaron: los que duermen adentro y los que van en camino.</summary>
+    /// <summary>Cuántos pueden hibernar en ella (hibernation.hibernateCapacity; si no, <see cref="Capacity"/>).</summary>
+    public int HibernateCapacity { get; }
+    /// <summary>Cuántos la reclamaron para hibernar: los que duermen adentro y los que van en camino.</summary>
     public int Claims { get; internal set; }
-    public bool HasRoom => Claims < Capacity;
+    /// <summary>¿Queda cupo para hibernar?</summary>
+    public bool HasRoom => Claims < HibernateCapacity;
     /// <summary>
     /// Con species.sleep: cuántos la reclamaron para dormir de noche (duermen en la entrada, en el mundo, o van hacia ella).
     /// Comparten el cupo con los que hibernan, pero hibernar tiene prioridad.

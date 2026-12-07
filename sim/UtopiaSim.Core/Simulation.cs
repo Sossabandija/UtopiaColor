@@ -58,6 +58,7 @@ public sealed partial class Simulation
     readonly double[]? scheduledRest; // por especie con species.sleep.hours: el sueño a esta hora (NaN sin horario); null si ninguna
     readonly bool[] biasedWander; // por especie: ¿deambula con foodMemory o wanderGene?
     readonly bool[]? hibernationOpen; // por especie: ¿es tiempo de hibernar? (null si ninguna hiberna)
+    readonly double[]? coldFactor; // por especie con hibernation.cold: por cuánto se multiplica ahora lo que les baja la comida afuera (1 sin frío); null si ninguna
     bool cavesPending;                // alguno llegó a su cueva en este tick
     readonly bool burrowsChange;      // alguna madriguera se puede derrumbar (por abandono o por el tiempo)
     readonly Rng burrowRng;           // cuánto dura cada madriguera: su propio generador, para no cambiar el resto
@@ -184,6 +185,11 @@ public sealed partial class Simulation
         {
             PlaceCaves();
             hibernationOpen = new bool[s];
+            if (species.Any(sp => sp.Config.Hibernation?.Cold != null))
+            {
+                coldFactor = new double[s];
+                UpdateCold();
+            }
         }
         burrowsChange = species.Any(sp => sp.Config.Burrows is { } b &&
             (b.Dig?.AbandonDays != null || b.Collapse?.HalfLifeDays != null || b.ColorLockDays != null));
@@ -289,6 +295,7 @@ public sealed partial class Simulation
         UpdateScheduledRest();
         if (seasonRng != null) UpdateSeason();
         if (hibernationOpen != null) UpdateHibernation();
+        if (coldFactor != null) UpdateCold();
         foreach (var sp in Species)
             if (arrivalTick[sp.Index] == Tick) SpawnPopulation(sp); // llega una especie que empezaba más tarde
         grid.Rebuild(creatures);
@@ -1553,6 +1560,28 @@ public sealed partial class Simulation
     }
 
     /// <summary>
+    /// hibernation.cold: durante hibernation.season, el factor sube parejo de 1 (al empezar) a cold.factor (a los
+    /// cold.rampDays días); fuera de esa estación es 1.
+    /// </summary>
+    void UpdateCold()
+    {
+        foreach (var sp in Species)
+        {
+            if (sp.Config.Hibernation is not { Cold: { } cold } h) continue;
+            double ramp = cold.RampDays > 0 ? Math.Min(1, SeasonDay / cold.RampDays) : 1;
+            coldFactor![sp.Index] = Season?.Name == h.Season ? 1 + (cold.Factor - 1) * ramp : 1;
+        }
+    }
+
+    /// <summary>
+    /// Por cuánto se multiplica ahora lo que le baja la comida por el frío (hibernation.cold): 1 si no hay frío, o si está
+    /// en una cueva (hibernando o durmiendo en ella) o es del jugador.
+    /// </summary>
+    public double ColdFactor(Creature c) =>
+        coldFactor is { } cf && cf[c.Species] > 1 && !c.Hibernating && !c.Domesticated &&
+        !(c.Asleep && c.SleepPlace == SleepPlace.Cave) ? cf[c.Species] : 1;
+
+    /// <summary>
     /// Hibernación: reclama la cueva más cercana con cupo (en su turno de re-buscar) y va hacia ella antes que cualquier
     /// necesidad; al llegar se duerme. Devuelve false si sigue como siempre: no hay cupo, es del jugador, o tiene más hambre
     /// que hibernation.minFood (entonces suelta la cueva que tenía).
@@ -1710,7 +1739,7 @@ public sealed partial class Simulation
                         best = p;
                     }
                 }
-                allCaves.Add(new Cave(sp.Index, best.X, best.Y, h.Capacity));
+                allCaves.Add(new Cave(sp.Index, best.X, best.Y, h.Capacity, h.HibernateCapacity ?? h.Capacity));
             }
         }
     }
@@ -2277,6 +2306,7 @@ public sealed partial class Simulation
         bool restful = c.Asleep && (noDrainPlaces[c.Species] >> (int)c.SleepPlace & 1) != 0;
         double restfulDrain = restful ? c.Def.Config.Sleep!.DrainFactor : c.Asleep ? c.Def.Config.Sleep!.OtherDrainFactor : 1;
         bool slowed = restful || restfulDrain != 1;
+        double cold = coldFactor != null ? ColdFactor(c) : 1; // hibernation.cold: afuera, en su estación, la comida baja más
         for (int i = 0; i < Need.Count; i++)
         {
             double rate = rates[i] * nc.RateScale;
@@ -2289,6 +2319,7 @@ public sealed partial class Simulation
             if (i == Need.Mate) rate *= nc.MateDrainMinFactor + (1 - nc.MateDrainMinFactor) * needs[Need.Food];
             // Se usa la intención del tick anterior, como el original.
             if (i == Need.Food && !IsExerting(c.Intent)) rate *= nc.IdleHungerFactor;
+            if (i == Need.Food && cold > 1) rate *= cold;
             needs[i] = MathUtil.Clamp(needs[i] - rate, nc.Caps[i], 1);
             if (needs[i] <= 0 && (i == Need.Food || i == Need.Water))
             {

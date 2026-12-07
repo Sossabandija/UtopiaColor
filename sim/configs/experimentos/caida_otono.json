@@ -1,6 +1,7 @@
 // Un invierno más malo en el juego (2026-12-07): las plantas empiezan a caer a mitad del otoño, y menos tierra fértil.
 // Base: juego.json, que desde que se adoptó ya tiene la caída en otoño; sin_otono es juego_sin_otono.json (el juego.json
-// de antes).
+// de antes). Desde que se adoptaron las cuevas y el frío de los zorros (experimentos/frio_zorros.json), la base es
+// juego_sin_frio.json, para que las variantes sigan siendo lo que se midió.
 //
 //   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/caida_otono.json --variants sin_otono,sin_otono+fertil,base,fertil,fertil+cerros
 //
@@ -51,7 +52,7 @@
 // Adoptado otono en juego.json (2026-12-07). Las variantes se renombraron para que sigan siendo las mismas
 // configuraciones: la base de ahora es otono de entonces. Sin la caída, en el juego: --config juego_sin_otono.json.
 {
-  "base": "../juego.json",
+  "base": "../juego_sin_frio.json",
   "days": 100,
   "runs": 32,
   "firstSeed": 1,

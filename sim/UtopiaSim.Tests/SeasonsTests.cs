@@ -276,8 +276,10 @@ public class SeasonsTests
     [InlineData("bosques.json", "semillas+bosque+madrigueras+zorros+sueno", "ecosistema8.json")]
     [InlineData("hambre_refugios.json", "cueva70", "ecosistema9.json")]
     [InlineData("dispersion_densidad.json", "dispersion+verano+fuerte", "ecosistema10.json")]
-    [InlineData("caida_otono.json", "base", "juego.json")]
+    [InlineData("caida_otono.json", "base", "juego_sin_frio.json")]
     [InlineData("caida_otono.json", "sin_otono", "juego_sin_otono.json")]
+    [InlineData("frio_zorros.json", "base", "juego_sin_frio.json")]
+    [InlineData("frio_zorros.json", "cuevas+frio", "juego.json")]
     public void EachEcosystem_IsTheVariantOfItsExperiment(string experiment, string variantName, string ecosystem)
     {
         var exp = Experiment.Load(ConfigPath(Path.Combine("experimentos", experiment)));
@@ -301,13 +303,16 @@ public class SeasonsTests
     [Fact]
     public void Juego_HasTheAutumnFall_AndJuegoSinOtonoIsTheGameOfBefore()
     {
-        var game = SimConfig.Load(ConfigPath("juego.json"));
+        Assert.Equal(6, SimConfig.Load(ConfigPath("juego.json")).Seasons!.List.Single(s => s.Name == "invierno").LeadDays);
+        // juego_sin_otono.json es juego.json de antes (sin el frío de los zorros, que se adoptó después: juego_sin_frio.json)
+        // sin la caída en otoño.
+        var game = SimConfig.Load(ConfigPath("juego_sin_frio.json"));
         var winter = game.Seasons!.List.Single(s => s.Name == "invierno");
         Assert.Equal(6, winter.LeadDays);
         Assert.Equal(0, winter.MaxPlantsPerTile);
         Assert.Equal(2, winter.HillMaxPlantsPerTile);
         Assert.All(game.Seasons.List.Where(s => s.Name != "invierno"), s => Assert.Null(s.LeadDays));
-        winter.LeadDays = null; // sin la caída en otoño, juego.json es juego_sin_otono.json
+        winter.LeadDays = null;
         Assert.Equal(SimConfig.Load(ConfigPath("juego_sin_otono.json")).ToJson(), game.ToJson());
     }
 }

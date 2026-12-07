@@ -1,0 +1,71 @@
+// Un invierno más duro para los zorros, y menos tierra buena (2026-12-07). Base: juego_sin_frio.json (el juego.json de
+// cuando se midió, con la caída en otoño; hoy juego.json es la variante cuevas+frio).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/frio_zorros.json --variants base,esteril,cuevas,cuevas+frio,esteril+cuevas+frio
+//
+// Variantes:
+//   esteril  7% de tierra fértil en vez de 10%, y lo que sobra queda estéril en vez de cultivable (fertile 0,07,
+//            sterile 0,68): en esas casillas no crece nada en ninguna estación.
+//   cuevas   menos lugar para hibernar en las cuevas de los zorros: 5 por cueva en vez de 20 (hibernation.hibernateCapacity;
+//            20 en total en vez de 80). Hoy hibernan ~19 el primer invierno (máx. 36 de 24 semillas) y ~35 el segundo (máx.
+//            60): 80 no se llena. Para dormir de día siguen cabiendo 20.
+//   cupo     lo mismo, pero con hibernation.capacity 5, que es también el cupo para dormir de día (los zorros duermen de 8 a
+//            17 en su cueva o en el bosque): desde el primer día duermen menos en las cuevas y las corridas cambian desde el
+//            día ~2-7, mucho antes del invierno.
+//   frio     en invierno, a los zorros que no están en una cueva el hambre les sube más rápido: desde lo normal al empezar
+//            el invierno hasta el doble a los 6 días, y así hasta la primavera (hibernation.cold).
+//
+// Antes de medir (juego.json, 24 semillas): los zorros que no hibernan ya se mueren en invierno. Con hambre (comida bajo
+// minFood 0,7) no van a la cueva, y sin comer un zorro dura de medio día (moviéndose) a día y medio (quieto): al tercer día
+// del invierno casi no queda ninguno afuera. Por eso frio sola no cambia nada (no hay a quién le dé frío) y no se corrió.
+//
+// Resultados (semillas 1-32, 100 días; un animal con menos de 2 cuenta como extinto):
+//
+//   variante              coexisten   primera extinción
+//   base                    27/32     zorros 4 (días 8-9 y 49), conejos 1 (día 75)
+//   esteril                 22/32     zorros 10 (días 5-7 en 6 semillas y 67-71 en 4)
+//   cupo                    23/32     zorros 8 (días 3-9 en 6 y 69-70 en 2), conejos 1 (día 83)
+//   cupo+frio               25/32     zorros 7 (días 3-9 en 6 y 70)
+//   cuevas                  27/32     zorros 4 (días 8-9 y 58), conejos 1 (día 79)
+//   cuevas+frio             25/32     zorros 6 (días 8-9 y 68-72), conejos 1 (día 80)
+//   esteril+cuevas+frio     24/32     zorros 8 (días 5-7 en 6 y 70 en 2)
+//
+// - Ninguna es significativa contra la base (McNemar p 0,23-1; el ruido es ~±7/32).
+// - cuevas y cuevas+frio son la base hasta el primer invierno (día 24); el primer invierno casi no cambia, porque hibernan
+//   ~19 (no sobran muchos). cupo cambia desde el día ~2-7 (menos lugar para dormir de día) y tiene el doble de extinciones
+//   de zorros al comienzo.
+// - esteril tiene el doble de extinciones de zorros al comienzo (6 contra 3 semillas, días 5-7): parten con menos conejos.
+//
+// Poblaciones (mediana entre las semillas que siguen, del promedio de cada estación; % contra base):
+//
+//                          invierno 1               invierno 2               verano 2
+//                    plantas conejos zorros   plantas conejos zorros   plantas conejos zorros
+//   base               735     296     20       717     532     41      2615    478    123
+//   esteril            -16%    -20%   -13%      -9%    -14%    -9%      -14%    -8%   -11%
+//   cuevas              +0%    -17%    -0%      -5%    -35%   +50%       -0%    -1%    -0%
+//   cuevas+frio         +1%     -2%    +3%      +5%    -11%   -26%       -0%    +4%    -3%
+//   esteril+cuevas+frio -15%   -19%   -17%      -7%    -19%   -34%      -14%    -5%    -7%
+//
+// - cuevas sola deja más zorros afuera en el segundo invierno, y no se mueren: con ~530 conejos (el primer invierno hay
+//   ~300) cazan lo suficiente. El invierno se pone peor para los conejos (-35%, mínimo ~160 contra ~240), no para los
+//   zorros (+50%).
+// - Con frio, los que quedan afuera se mueren de a poco: en el segundo invierno quedan 26% menos zorros que en la base
+//   (30 contra 41, mínimo 20 contra 39) y los conejos quedan casi como en la base. Es lo único que hace el invierno más
+//   malo para los zorros.
+// - esteril baja 12-16% las plantas todo el año, los conejos 1-20% y los zorros 7-26% (más al comienzo).
+//
+// Adoptado cuevas+frio en juego.json (2026-12-07). La base sigue siendo la de cuando se midió (juego_sin_frio.json), así
+// que las variantes no cambiaron de nombre.
+{
+  "base": "../juego_sin_frio.json",
+  "days": 100,
+  "runs": 32,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "esteril": { "world": { "fertility": { "fertile": 0.07, "sterile": 0.68 } } },
+    "cupo": { "species": [ { "name": "carnivoro", "hibernation": { "capacity": 5 } } ] },
+    "cuevas": { "species": [ { "name": "carnivoro", "hibernation": { "hibernateCapacity": 5 } } ] },
+    "frio": { "species": [ { "name": "carnivoro", "hibernation": { "cold": { "factor": 2, "rampDays": 6 } } } ] }
+  }
+}

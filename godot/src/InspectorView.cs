@@ -128,6 +128,7 @@ public partial class InspectorView : Control
             if (!c.Hibernating && c.Cave == null && !c.Domesticated && sim.HibernationTime(c.Species) &&
                 c.Def.Config.Hibernation?.MinFood is { } minFood && c.Needs[Need.Food] < minFood)
                 status += $" · con hambre para hibernar (necesita comida {minFood:0.00})";
+            if (!c.Dead && sim.ColdFactor(c) is var cold and > 1) status += $" · con frío (hambre ×{cold:0.0})";
             if (!c.Dead) Line($"Ahora: {Doing(sim, c)}{status}", Colors.White);
             if (c.Def.Config.FoodMemory != null && c.FoodMemoryTick >= 0)
                 Line($"Recuerda comida a {sim.Map.LoopDistance(c.X, c.Y, c.FoodMemory.X, c.FoodMemory.Y) / sim.Map.TileSize:0.0} casillas " +

@@ -68,6 +68,13 @@
 // verano casi igual. Al llegar el invierno de golpe, con muchos conejos, a veces se comían todo en dos días y se
 // extinguían de hambre (6 de 64 corridas contra 1 de 96 con la caída en otoño, p ≈ 0,02). En experimentos/caida_otono.json
 // coexiste 27/32 contra 25/32 sin ella (dentro del ruido).
+//
+// Cuevas y frío (desde 2026-12-07, hibernation.hibernateCapacity 5 y hibernation.cold; sin ellos, juego_sin_frio.json): en
+// cada cueva hibernan a lo más 5 zorros (20 en el mapa, antes 80; para dormir de día siguen cabiendo 20), y en invierno a
+// los que quedan afuera el hambre les sube de a poco, desde lo normal hasta el doble a los 6 días. Sin el frío, los que no
+// cabían sobrevivían cazando y el invierno era peor para los conejos; con él se mueren de a poco: en el segundo invierno
+// hay 26% menos zorros (mínimo ~20 contra ~39) y los conejos casi igual. El primer invierno casi no cambia (hibernan ~19).
+// En experimentos/frio_zorros.json coexiste 25/32 contra 27/32 sin ellos (dentro del ruido).
 {
   "extends": "ecosistema10.json",
   "world": { "furrows": { "natural": { "blobsPerFertileTile": 0.05, "minTiles": 1, "maxTiles": 3 } } },
@@ -102,7 +109,8 @@
     },
     {
       "name": "carnivoro",
-      "sleep": { "places": [ "cave", "forest" ], "hours": [8, 17], "windDownHours": 1.5, "depth": 0.45, "forceAt": 0.4, "otherDrainFactor": 0 }
+      "sleep": { "places": [ "cave", "forest" ], "hours": [8, 17], "windDownHours": 1.5, "depth": 0.45, "forceAt": 0.4, "otherDrainFactor": 0 },
+      "hibernation": { "hibernateCapacity": 5, "cold": { "factor": 2, "rampDays": 6 } }
     }
   ],
   "shop": {

@@ -76,7 +76,7 @@ public partial class ConfigEditor : PanelContainer
     static readonly NullabilityInfoContext Nullability = new();
 
     /// <summary>Orden de las secciones de arriba (lo que más se cambia primero).</summary>
-    static readonly string[] RootOrder = ["species", "seasons", "world", "predation", "needs", "movement", "pen", "genes"];
+    static readonly string[] RootOrder = ["species", "seasons", "world", "predation", "needs", "movement", "pen", "shop", "genes"];
 
     /// <summary>Nombre en castellano de cada bloque (la clave del JSON va al lado).</summary>
     static readonly Dictionary<string, string> TitleNames = new()
@@ -88,7 +88,8 @@ public partial class ConfigEditor : PanelContainer
         ["refuge"] = "refugio", ["cover"] = "cobertura", ["diploid"] = "genética diploide", ["epigenetics"] = "epigenética",
         ["territory"] = "territorio", ["oldPrey"] = "veda: presas viejas", ["initialJitter"] = "variación inicial",
         ["initialJitterByGene"] = "variación inicial por gen", ["mutation"] = "mutación", ["initialGenes"] = "genes iniciales",
-        ["tilledLoss"] = "pérdida de tierra revuelta", ["pen"] = "Corral (juego)",
+        ["tilledLoss"] = "pérdida de tierra revuelta", ["pen"] = "Corrales (juego)", ["shop"] = "Granero (juego)",
+        ["harvest"] = "cosecha", ["furrows"] = "surcos (juego)",
     };
 
     /// <summary>Campos de SpeciesConfig que solo usan los animales (en las plantas no se muestran).</summary>

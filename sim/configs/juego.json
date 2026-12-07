@@ -32,18 +32,34 @@
 // (experimentos/frutos.json, variante conejos+juego).
 //
 // Cosecha (desde 2026-11-30, plant.harvest): un día después de soltar su primera semilla, una planta pasa a ser
-// cosechable y su cosecha madura en 2 días. Las de fruto dan frutillas (vuelven a madurar), las de abrojo trigo y las sin
-// especializar hortalizas (cosecharlas se lleva la planta); las de viento (dientes de león) no se cosechan. Solo lleva la
-// cuenta: sin el jugador no cambia nada.
+// cosechable y su cosecha madura en 3 días (antes 2: así conviene más esperar; casi ninguna planta adulta se muere
+// mientras madura, 97% llega a madurar del todo contra 98% con 2, y las primeras maduras llegan el día 5 en vez del 4).
+// Se puede cosechar desde un 20% de madurez: vale según lo madura que esté, y da una semilla con 10% de probabilidad;
+// madura del todo, da una semilla segura y 20% de una segunda. Las de fruto dan frutillas (vuelven a madurar), las de
+// abrojo trigo y las sin especializar hortalizas (cosecharlas se lleva la planta); las de viento (dientes de león) no se
+// cosechan. Solo lleva la cuenta: sin el jugador no cambia nada.
+//
+// Granero y corrales (desde 2026-11-30): el jugador parte frente a un granero chico (2 × 2 casillas: ahí no crece nada ni
+// entran los animales), donde vende lo cosechado y compra cercas, comederos, bebederos y alimento (shop: precios en
+// monedas). Parte con poco: primero hay que cosechar. Los corrales los hace él con cercas en los bordes de las casillas;
+// lo encerrado por todos lados es un corral (pen: 2 animales por casilla). Sin el jugador no cambia nada.
+//
+// Surcos (desde 2026-12-07, world.furrows): en un surco caben al menos 2 plantas comunes en todas las estaciones y una más
+// en el lugar de cruza, que solo ocupa la hija diploide de dos plantas de la casilla (se ve el promedio de las dos; sus
+// semillas siguen diploides). Los hace el jugador con la azada, y al crear el mundo salen manchas naturales de 1 a 3
+// casillas fértiles (una cada 20; ~20 manchas, ~45 casillas). En experimentos/surcos.json (32 semillas, 100 días) la
+// coexistencia no cambia (29/32 con y sin), el mínimo de plantas en invierno sube de ~406 a ~510 y las híbridas llegan a
+// 5,5% de las plantas al día 30 y 13% al día 100.
 {
   "extends": "ecosistema10.json",
+  "world": { "furrows": { "natural": { "blobsPerFertileTile": 0.05, "minTiles": 1, "maxTiles": 3 } } },
   "genes": [
     { "name": "manchas", "shape": "polygon", "sides": 2, "boundary": "clamp", "vertexNames": ["liso", "manchado"] }
   ],
   "species": [
     {
       "name": "planta",
-      "plant": { "harvest": { "afterAdultDays": 1, "ripenDays": 2 } }
+      "plant": { "harvest": { "afterAdultDays": 1, "ripenDays": 3, "minRipeness": 0.2, "earlySeedChance": 0.1, "extraSeedChance": 0.2 } }
     },
     {
       "name": "herbivoro",
@@ -63,5 +79,13 @@
       "initialJitterByGene": { "manchas": { "maxStep": 1.4, "exponent": 1 } },
       "mutation": { "manchas": { "maxStep": 0.05, "exponent": 1 } }
     }
-  ]
+  ],
+  "shop": {
+    "startMoney": 20,
+    // Lo que paga el granero por cada cosecha.
+    "strawberriesPrice": 3, "wheatPrice": 4, "vegetablePrice": 5,
+    // Un tramo de cerca es el borde de una casilla: un corral de 3 × 3 lleva 12 (48 monedas).
+    "fencePrice": 4, "feederPrice": 30, "troughPrice": 30,
+    "feedPrice": 8, "feedPortions": 25
+  }
 }

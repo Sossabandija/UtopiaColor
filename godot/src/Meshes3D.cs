@@ -17,6 +17,8 @@ static class Meshes3D
     internal static readonly BoxMesh Box = new() { Size = Vector3.One };
     internal static readonly CylinderMesh Cylinder = new() { TopRadius = 0.5f, BottomRadius = 0.5f, Height = 1, RadialSegments = 10, Rings = 1 };
     internal static readonly CylinderMesh Cone = new() { TopRadius = 0, BottomRadius = 0.5f, Height = 1, RadialSegments = 10, Rings = 1 };
+    /// <summary>Un prisma de 1 × 1 × 1: un triángulo en XY (la punta arriba) estirado a lo largo de Z (los frontones del granero).</summary>
+    internal static readonly PrismMesh Prism = new() { Size = Vector3.One };
     /// <summary>Un cilindro más angosto arriba (tallos).</summary>
     static readonly CylinderMesh Taper = new() { TopRadius = 0.3f, BottomRadius = 0.5f, Height = 1, RadialSegments = 8, Rings = 1 };
     static readonly SphereMesh SmallSphere = new() { Radius = 0.5f, Height = 1, RadialSegments = 8, Rings = 4 };
@@ -367,6 +369,52 @@ static class Meshes3D
             .Add(Sphere, T(new(-0.55f, 0.35f, -0.2f), new(0.7f, 0.6f, 0.7f)), light)
             .Add(Sphere, T(new(0, 0.28f, 0.62f), new(0.55f, 0.50f, 0.30f)), new Color(0.04f, 0.04f, 0.05f)) // la entrada
             .Build();
+    }
+
+    /// <summary>
+    /// El granero (2 × 2 casillas: ~2,6 de lado y ~2,5 de alto, con la base en y = 0 al centro): paredes rojas con esquinas
+    /// blancas, techo a dos aguas, y al frente (+Z, el sur) un portón con su cruz blanca y la ventana del pajar. Los cimientos
+    /// bajan bajo el suelo, para que no quede en el aire en una pendiente.
+    /// </summary>
+    public static ArrayMesh Barn()
+    {
+        var red = new Color(0.66f, 0.17f, 0.13f);
+        var darkRed = new Color(0.48f, 0.11f, 0.09f);
+        var trim = new Color(0.93f, 0.91f, 0.86f);
+        var roof = new Color(0.32f, 0.27f, 0.26f);
+        var stone = new Color(0.50f, 0.48f, 0.45f);
+        var dark = new Color(0.16f, 0.10f, 0.07f);
+        const float w = 2.5f, wall = 1.5f, gable = 0.9f, front = w / 2 + 0.01f;
+        float slope = Mathf.Atan2(gable, w / 2), slab = Mathf.Sqrt(w * w / 4 + gable * gable) + 0.22f;
+        var b = new Builder()
+            .Add(Box, T(new(0, -0.25f, 0), new(w + 0.12f, 0.7f, w + 0.12f)), stone)            // cimientos
+            .Add(Box, T(new(0, wall / 2, 0), new(w, wall, w)), red)                             // paredes
+            .Add(Prism, T(new(0, wall + gable / 2, 0), new(w, gable, w)), red)                  // frontones
+            .Add(Box, T(new(w / 4 + 0.05f, wall + gable / 2 + 0.04f, 0), new(slab, 0.08f, w + 0.3f),
+                new Basis(Vector3.Back, -slope)), roof)                                         // techo
+            .Add(Box, T(new(-w / 4 - 0.05f, wall + gable / 2 + 0.04f, 0), new(slab, 0.08f, w + 0.3f),
+                new Basis(Vector3.Back, slope)), roof);
+        foreach (var (cx, cz) in new[] { (-1f, -1f), (1f, -1f), (-1f, 1f), (1f, 1f) })          // esquinas blancas
+            b.Add(Box, T(new(cx * w / 2, wall / 2, cz * w / 2), new(0.1f, wall, 0.1f)), trim);
+        b.Add(Box, T(new(0, wall, front), new(w, 0.08f, 0.03f)), trim);                         // alero del frente
+        // El portón: dos hojas con marco y una cruz blanca.
+        const float doorW = 1.1f, doorH = 1.15f;
+        b.Add(Box, T(new(0, doorH / 2, front), new(doorW, doorH, 0.04f)), darkRed);
+        float z = front + 0.02f;
+        foreach (float x in new[] { -doorW / 2, 0, doorW / 2 })                                // marco y el medio
+            b.Add(Box, T(new(x, doorH / 2, z), new(0.07f, doorH, 0.02f)), trim);
+        b.Add(Box, T(new(0, doorH, z), new(doorW + 0.07f, 0.07f, 0.02f)), trim);
+        foreach (float side in new[] { -1f, 1f })                                               // la cruz de cada hoja
+        {
+            float x0 = side * doorW / 2;
+            b.Add(Box, Segment(new(x0, 0, z), new(0, doorH, z), 0.07f, 0.02f), trim);
+            b.Add(Box, Segment(new(0, 0, z), new(x0, doorH, z), 0.07f, 0.02f), trim);
+        }
+        // La ventana del pajar, en el frontón.
+        b.Add(Box, T(new(0, wall + 0.32f, front), new(0.46f, 0.36f, 0.04f)), dark);
+        b.Add(Box, T(new(0, wall + 0.32f, front + 0.01f), new(0.54f, 0.06f, 0.03f)), trim);
+        b.Add(Box, T(new(0, wall + 0.32f, front + 0.01f), new(0.06f, 0.44f, 0.03f)), trim);
+        return b.Build();
     }
 
     /// <summary>El jugador (mide ~1,2 de alto y mira hacia +X): sombrero de paja, camisa azul y un canasto a la espalda.</summary>

@@ -133,6 +133,63 @@ public class HarvestTests
     }
 
     [Fact]
+    public void CanHarvest_BeforeItIsFullyRipe_FromMinRipeness()
+    {
+        var sim = new Simulation(Farm(Center), seed: 2);
+        var p = AnyPlant(sim);
+        p.FirstSeedTick = sim.Tick - Days(sim, 1.2); // cosechable hace 0,2 días: madura un 10%
+        Assert.True(sim.IsHarvestable(p));
+        Assert.False(sim.CanHarvest(p)); // todavía no hay nada que cosechar (minRipeness 0,2)
+        Assert.Throws<InvalidOperationException>(() => sim.Harvest(p));
+        p.FirstSeedTick = sim.Tick - Days(sim, 2); // madura a la mitad
+        Assert.True(sim.CanHarvest(p));
+        Assert.False(sim.IsRipe(p));
+        Assert.Equal(HarvestKind.Vegetable, sim.Harvest(p));
+        Assert.DoesNotContain(p, sim.Creatures);
+    }
+
+    [Fact]
+    public void Genome_OnlyExactClonesAreEqual()
+    {
+        var sim = new Simulation(Farm(Center), seed: 2);
+        for (int i = 0; i < 2000; i++) sim.Step();
+        var plants = sim.Creatures.Where(c => c.IsPlant && c.Landed).ToList();
+        var genomes = plants.Select(Genome.Of).ToList();
+        Assert.Equal(plants.Count, genomes.Distinct().Count()); // en la naturaleza no hay dos iguales
+        Assert.Equal(genomes[0], Genome.Of(plants[0]));
+        Assert.True(genomes[0].IsCloneOf(plants[0]));
+        Assert.False(genomes[0].IsCloneOf(plants[1]));
+    }
+
+    [Fact]
+    public void Sow_PlantsAnExactClone_ThatGrowsLikeASeed()
+    {
+        var sim = new Simulation(Farm(Center), seed: 2);
+        for (int i = 0; i < 300; i++) sim.Step();
+        var mother = AnyPlant(sim);
+        var genome = Genome.Of(mother);
+        var map = sim.Map;
+        var (x, y) = Enumerable.Range(0, map.Size * map.Size)
+            .Select(k => ((k % map.Size + 0.5) * map.TileSize, (k / map.Size + 0.5) * map.TileSize))
+            .First(p => sim.PlantProblem(p.Item1, p.Item2) == null);
+        int population = sim.Population(0);
+        var clone = sim.Sow(genome, x, y);
+        Assert.Contains(clone, sim.Creatures);
+        Assert.Equal(population + 1, sim.Population(0));
+        Assert.True(genome.IsCloneOf(clone));
+        Assert.True(clone.Landed);
+        Assert.Equal(0, clone.PlantSize);
+        for (int i = 0; i < 300 && !clone.Dead; i++) sim.Step();
+        Assert.True(clone.Dead || clone.PlantSize > 0, "no creció");
+        Assert.True(genome.IsCloneOf(clone)); // crecer no le cambia los genes
+
+        var water = Enumerable.Range(0, map.Size * map.Size)
+            .Select(k => ((k % map.Size + 0.5) * map.TileSize, (k / map.Size + 0.5) * map.TileSize))
+            .First(p => sim.UnderWater(p.Item1, p.Item2));
+        Assert.Throws<InvalidOperationException>(() => sim.Sow(genome, water.Item1, water.Item2));
+    }
+
+    [Fact]
     public void Uproot_ThenReplant_KeepsThePlantAsItWas()
     {
         var sim = new Simulation(Farm(Center), seed: 2);

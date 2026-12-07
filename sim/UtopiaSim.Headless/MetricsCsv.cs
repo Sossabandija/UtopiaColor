@@ -61,6 +61,8 @@ static class MetricsCsv
     ///   fill_fertile, fill_cultivable, fill_sterile (qué parte del lugar para plantas de ese suelo está ocupada)
     ///   {especie diploide}_{gen}_hidden_spread (distancia del alelo oculto al centro de lo expresado), _allele_gap (entre sus dos alelos)
     ///   {planta diploide}_selfed_per_day (semillas autopolinizadas), _unpollinated_per_day (sin polen, sin semilla)
+    ///   con world.furrows: furrows (casillas con surco) y {planta}_crossed_per_day (hijas de cruza que nacieron),
+    ///   {planta}_hybrids (plantas híbridas: hijas de cruza y las que nacen de sus semillas)
     /// </summary>
     public static string Header(Simulation sim)
     {
@@ -100,6 +102,11 @@ static class MetricsCsv
         if (sim.Config.Seasons != null) cols.Add("season");
         if (sim.Config.World.Fertility != null)
             cols.AddRange(["plants_fertile", "plants_cultivable", "plants_sterile", "fill_fertile", "fill_cultivable", "fill_sterile"]);
+        if (sim.Config.World.Furrows != null)
+        {
+            cols.Add("furrows");
+            foreach (var sp in sim.Species.Where(sp => sp.IsPlant)) cols.AddRange([$"{sp.Name}_crossed_per_day", $"{sp.Name}_hybrids"]);
+        }
         return string.Join(',', cols);
     }
 
@@ -189,6 +196,15 @@ static class MetricsCsv
             foreach (var soil in new[] { Soil.Fertile, Soil.Cultivable, Soil.Sterile }) cells.Add(bySoil[(int)soil].ToString(Inv));
             foreach (var soil in new[] { Soil.Fertile, Soil.Cultivable, Soil.Sterile })
                 cells.Add(double.IsNaN(fill[(int)soil]) ? "" : F(fill[(int)soil]));
+        }
+        if (m.Crossed is { } crossed && m.Hybrids is { } hybrids)
+        {
+            cells.Add(m.Furrows.ToString(Inv));
+            foreach (var sp in sim.Species.Where(sp => sp.IsPlant))
+            {
+                cells.Add(F(crossed[sp.Index] / days));
+                cells.Add(hybrids[sp.Index].ToString(Inv));
+            }
         }
         return string.Join(',', cells);
     }

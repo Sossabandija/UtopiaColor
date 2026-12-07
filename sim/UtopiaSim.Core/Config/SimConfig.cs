@@ -36,8 +36,10 @@ public sealed class SimConfig
     public List<SpeciesConfig> Species { get; set; } = [];
     /// <summary>Estaciones del año (cuántas plantas caben por casilla, tierra revuelta que se pierde). Null = sin estaciones.</summary>
     public SeasonsConfig? Seasons { get; set; }
-    /// <summary>El corral que construye el jugador del juego (Simulation.BuildPen). Null = los valores por defecto.</summary>
+    /// <summary>Los corrales que cerca el jugador del juego (Simulation.AddFence). Null = los valores por defecto.</summary>
     public PenConfig? Pen { get; set; }
+    /// <summary>Los precios del granero del juego (no cambian la simulación). Null = los valores por defecto.</summary>
+    public ShopConfig? Shop { get; set; }
 
     static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -158,6 +160,17 @@ public sealed class SimConfig
             Check(fo.Fraction is >= 0 and <= 1 && fo.NoiseFrequency > 0 && fo.NoiseOctaves >= 1 && fo.VisionTiles >= 0 &&
                   fo.BushesPerForestTile >= 0 && fo.BushesPerOpenTile >= 0 && fo.BushCapacity >= 1 && fo.BushEnterTiles > 0,
                 "world.forest: fraction entre 0 y 1; noiseFrequency y bushEnterTiles > 0; noiseOctaves y bushCapacity ≥ 1; visionTiles y arbustos por casilla ≥ 0.");
+        if (World.Furrows is { } fu)
+        {
+            Check(fu.MinPlants >= 0 && fu.CrossSlots >= 0 && fu.CrossChance is >= 0 and <= 1,
+                "world.furrows: minPlants y crossSlots ≥ 0; crossChance entre 0 y 1.");
+            if (fu.Natural is { } nf)
+            {
+                Check(nf.BlobsPerFertileTile >= 0 && nf.MinTiles >= 1 && nf.MaxTiles >= nf.MinTiles,
+                    "world.furrows.natural: blobsPerFertileTile ≥ 0; minTiles ≥ 1 y maxTiles ≥ minTiles.");
+                Check(World.Fertility != null, "world.furrows.natural necesita world.fertility (van en suelo fértil).");
+            }
+        }
         Check(Needs.Caps.Length == Need.Count, $"needs.caps debe tener {Need.Count} valores ({string.Join(", ", Need.Names)}).");
 
         var geneNames = new HashSet<string>();
@@ -221,8 +234,10 @@ public sealed class SimConfig
                 Check(p.SizeLossOnSeed > 0, $"{who}: plant.sizeLossOnSeed debe ser positivo.");
                 Check(p.SeedRangeFactor > 0, $"{who}: plant.seedRangeFactor debe ser positivo.");
                 if (p.Harvest is { } hv)
-                    Check(hv.AfterAdultDays >= 0 && hv.RipenDays > 0,
-                        $"{who}: plant.harvest.afterAdultDays debe ser ≥ 0 y ripenDays positivo.");
+                    Check(hv.AfterAdultDays >= 0 && hv.RipenDays > 0 && hv.MinRipeness is >= 0 and <= 1 &&
+                          hv.EarlySeedChance is >= 0 and <= 1 && hv.ExtraSeedChance is >= 0 and <= 1,
+                        $"{who}: plant.harvest.afterAdultDays debe ser ≥ 0, ripenDays positivo, y minRipeness, earlySeedChance y " +
+                        "extraSeedChance entre 0 y 1.");
                 if (p.Seedling is { } sd)
                 {
                     Check(sd.UntilSize > 0 && sd.UntilSize <= p.SeedAtSize, $"{who}: plant.seedling.untilSize debe estar entre 0 y plant.seedAtSize.");
@@ -370,9 +385,13 @@ public sealed class SimConfig
         }
 
         if (Pen is { } pen)
-            Check(pen.SizeTiles >= 1 && pen.Capacity >= 0 && pen.FeedCalories is > 0 and <= 1 && pen.MaxFeed >= 0 && pen.StartFeed >= 0 &&
-                pen.BreedMinFood is >= 0 and <= 1,
-                "pen: sizeTiles ≥ 1, capacity ≥ 0, feedCalories y breedMinFood entre 0 y 1, maxFeed ≥ 0 y startFeed ≥ 0.");
+            Check(pen.SizeTiles >= 1 && pen.CapacityPerTile >= 0 && pen.FeedCalories is > 0 and <= 1 && pen.MaxFeed >= 0 &&
+                pen.StartFeed >= 0 && pen.BreedMinFood is >= 0 and <= 1,
+                "pen: sizeTiles ≥ 1, capacityPerTile ≥ 0, feedCalories y breedMinFood entre 0 y 1, maxFeed ≥ 0 y startFeed ≥ 0.");
+        if (Shop is { } shop)
+            Check(new[] { shop.StartMoney, shop.StrawberriesPrice, shop.WheatPrice, shop.VegetablePrice, shop.FencePrice,
+                          shop.FeederPrice, shop.TroughPrice, shop.FeedPrice }.All(v => v >= 0) && shop.FeedPortions >= 1,
+                "shop: los precios y el dinero inicial no pueden ser negativos, y feedPortions ≥ 1.");
 
         if (Seasons is { } ss)
         {
@@ -467,6 +486,11 @@ public sealed class WorldConfig
     /// <summary>Bosques y arbustos (ver <see cref="ForestConfig"/>). Null = sin bosques, como el original.</summary>
     public ForestConfig? Forest { get; set; }
     /// <summary>
+    /// Surcos (ver <see cref="FurrowConfig"/>): cuántas plantas caben en una casilla con surco. Null = los valores por
+    /// omisión (los surcos los hace el jugador; sin surcos la simulación es la misma de siempre).
+    /// </summary>
+    public FurrowConfig? Furrows { get; set; }
+    /// <summary>
     /// Modo rápido de plantas: cada planta ya establecida se actualiza (crece, suelta semilla, riesgo de brote) una vez cada
     /// tantos ticks, con ese múltiplo de crecimiento, en vez de en cada tick. Cada planta tiene su turno (según su número),
     /// para que no crezcan todas en el mismo tick. Las semillas en vuelo se mueven en cada tick. 1 = en cada tick, como el
@@ -485,17 +509,18 @@ public sealed class WorldConfig
 /// estériles) y las madrigueras restan su plantSlots, como siempre. La población inicial de plantas parte solo donde cabe alguna.
 /// </summary>
 /// <summary>
-/// El corral del juego (Simulation.BuildPen): un cuadrado de casillas cercado, con un comedero y un bebedero al centro. Ningún
-/// animal cruza la cerca, y los de adentro y los de afuera no se ven: ni para comer, ni para criar, ni para huir. Los de
-/// adentro beben del bebedero, comen del comedero (o las plantas de adentro si se vacía) y no cavan. Un animal que el jugador
-/// suelta adentro, o que nace ahí, queda domesticado.
+/// Los corrales del juego: casillas que el jugador encierra con cercas (Simulation.AddFence), de cualquier forma. Ningún
+/// animal cruza una cerca, y los de adentro y los de afuera no se ven: ni para comer, ni para criar, ni para huir. Los de
+/// adentro beben de su bebedero (o del agua, si queda adentro), comen de su comedero (o las plantas de adentro si se vacía) y
+/// no cavan. Comederos y bebederos los pone el jugador (Simulation.PlaceFeeder, PlaceTrough). Un animal que el jugador suelta
+/// adentro, o que nace ahí, queda domesticado.
 /// </summary>
 public sealed class PenConfig
 {
-    /// <summary>Lado del corral, en casillas.</summary>
+    /// <summary>Lado del corral cuadrado de Simulation.BuildPen (pruebas y --auto-pen), en casillas.</summary>
     public int SizeTiles { get; set; } = 3;
-    /// <summary>Con tantos animales adentro, ya no crían.</summary>
-    public int Capacity { get; set; } = 16;
+    /// <summary>Animales por casilla del corral: con tantos adentro, ya no crían (un 3 × 3 con 2: 18).</summary>
+    public int CapacityPerTile { get; set; } = 2;
     /// <summary>
     /// En el corral, una pareja cría solo si los dos tienen al menos esta comida (0-1). Cada cría le quita a cada padre un
     /// tercio de su comida: así los padres no se quedan sin reservas si el comedero se vacía (con 0,8, la mitad de los padres
@@ -506,8 +531,29 @@ public sealed class PenConfig
     public double FeedCalories { get; set; } = 0.35;
     /// <summary>Porciones que caben en el comedero (16 conejos comen ~100 al día).</summary>
     public int MaxFeed { get; set; } = 100;
-    /// <summary>Porciones con que parte el comedero.</summary>
+    /// <summary>Porciones con que parte el comedero de Simulation.BuildPen.</summary>
     public int StartFeed { get; set; } = 50;
+}
+
+/// <summary>
+/// El granero del juego: ahí se vende lo cosechado y se compran cercas (por tramo: el largo del perímetro), comederos,
+/// bebederos y alimento. Precios en monedas; no cambian la simulación.
+/// </summary>
+public sealed class ShopConfig
+{
+    /// <summary>Monedas al empezar (poco: primero hay que cosechar y vender).</summary>
+    public int StartMoney { get; set; } = 20;
+    /// <summary>Lo que paga el granero por cada cosecha.</summary>
+    public int StrawberriesPrice { get; set; } = 3;
+    public int WheatPrice { get; set; } = 4;
+    public int VegetablePrice { get; set; } = 5;
+    /// <summary>Un tramo de cerca (el borde de una casilla). Un corral de 3 × 3 lleva 12.</summary>
+    public int FencePrice { get; set; } = 4;
+    public int FeederPrice { get; set; } = 30;
+    public int TroughPrice { get; set; } = 30;
+    /// <summary>Un saco de alimento, de feedPortions porciones para el comedero.</summary>
+    public int FeedPrice { get; set; } = 8;
+    public int FeedPortions { get; set; } = 25;
 }
 
 public sealed class FertilityConfig
@@ -522,6 +568,44 @@ public sealed class FertilityConfig
     /// <summary>Frecuencia del ruido del suelo, en ciclos por casilla: con 0,12, manchas de unas 8 casillas.</summary>
     public double NoiseFrequency { get; set; } = 0.12;
     public int NoiseOctaves { get; set; } = 3;
+}
+
+/// <summary>
+/// Surcos: casillas trabajadas (Simulation.MakeFurrow). En un surco caben las plantas que cabrían sin él (con su suelo, su
+/// estación, su tierra revuelta y sus madrigueras), pero nunca menos de minPlants, en todas las estaciones: son los lugares
+/// comunes, para las que caen solas y las que planta el jugador. Además tiene crossSlots lugares de cruza, que solo ocupa la
+/// hija de dos plantas de la misma casilla (las semillas que caen y el jugador no los usan). Una casilla estéril (0) con
+/// surco tiene 2 + 1; una con 3, 3 + 1.
+/// </summary>
+public sealed class FurrowConfig
+{
+    /// <summary>Plantas comunes que caben en un surco, como mínimo (si sin el surco caben más, caben esas).</summary>
+    public int MinPlants { get; set; } = 2;
+    /// <summary>Lugares de cruza de cada surco, aparte de los comunes.</summary>
+    public int CrossSlots { get; set; } = 1;
+    /// <summary>
+    /// Cuando una planta adulta de un surco suelta una semilla, si queda un lugar de cruza libre y hay otra adulta en la
+    /// casilla: probabilidad de que esa semilla sea la hija de las dos, que cae ahí mismo, en el lugar de cruza (en vez de
+    /// salir volando). La hija es diploide (una copia de cada gen de cada madre, con el leve cambio de siempre) y se ve el
+    /// promedio de sus dos copias.
+    /// </summary>
+    public double CrossChance { get; set; } = 0.5;
+    /// <summary>Surcos naturales, en suelo fértil (ver <see cref="NaturalFurrowConfig"/>). Null = no hay: solo los del jugador.</summary>
+    public NaturalFurrowConfig? Natural { get; set; }
+}
+
+/// <summary>
+/// Surcos naturales: al crear el mundo, manchas de minTiles a maxTiles casillas pegadas por los lados (el tamaño, al azar),
+/// todas de tierra fértil (world.fertility), una cada 1/blobsPerFertileTile casillas fértiles de tierra. Las manchas no se
+/// tocan entre sí, ni en diagonal. Son permanentes. Usa su propio generador al azar: el terreno, el suelo y la población
+/// inicial no cambian.
+/// </summary>
+public sealed class NaturalFurrowConfig
+{
+    /// <summary>Manchas por casilla fértil de tierra (0,05 = una cada 20).</summary>
+    public double BlobsPerFertileTile { get; set; } = 0.05;
+    public int MinTiles { get; set; } = 1;
+    public int MaxTiles { get; set; } = 3;
 }
 
 /// <summary>
@@ -1195,6 +1279,8 @@ public sealed class EpigeneticsConfig
 /// después pasa a ser cosechable y su cosecha madura en <see cref="RipenDays"/>. Qué da depende de su especialización en
 /// dispersión (<see cref="HarvestKind"/>): las de fruto dan frutillas (vuelven a madurar después de cosecharlas), las de
 /// abrojo trigo y las sin especializar hortalizas (cosecharlas se lleva la planta); las de viento no se cosechan.
+/// Se puede cosechar antes de que madure del todo, desde <see cref="MinRipeness"/>; lo que vale y las semillas que da los
+/// decide el juego (con <see cref="EarlySeedChance"/> y <see cref="ExtraSeedChance"/>).
 /// </summary>
 public sealed class HarvestConfig
 {
@@ -1202,6 +1288,12 @@ public sealed class HarvestConfig
     public double AfterAdultDays { get; set; } = 1;
     /// <summary>Días que tarda en madurar cada cosecha.</summary>
     public double RipenDays { get; set; } = 2;
+    /// <summary>Desde qué madurez (0-1) se puede cosechar: antes no hay nada que cosechar.</summary>
+    public double MinRipeness { get; set; } = 0.2;
+    /// <summary>Juego: probabilidad de que una cosecha que no maduró del todo dé una semilla.</summary>
+    public double EarlySeedChance { get; set; } = 0.1;
+    /// <summary>Juego: madura del todo, da una semilla segura, y con esta probabilidad una segunda.</summary>
+    public double ExtraSeedChance { get; set; } = 0.2;
 }
 
 /// <summary>

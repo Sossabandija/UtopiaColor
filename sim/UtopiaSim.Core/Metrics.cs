@@ -85,9 +85,19 @@ public sealed class MetricsSample
     public int[]? PlantsBySoil { get; init; }
     /// <summary>
     /// Con world.fertility: qué parte del lugar para plantas de cada suelo está ocupada (plantas / suma de
-    /// Simulation.PlantCapacity en sus casillas; NaN si no cabe ninguna), por <see cref="Soil"/>.
+    /// Simulation.PlantCapacity en sus casillas, más los lugares de cruza de los surcos; NaN si no cabe ninguna), por
+    /// <see cref="Soil"/>.
     /// </summary>
     public double[]? SoilFill { get; init; }
+    /// <summary>Con world.furrows: casillas con surco ahora.</summary>
+    public int Furrows { get; init; }
+    /// <summary>Con world.furrows: hijas de cruza que nacieron en el intervalo, por especie.</summary>
+    public long[]? Crossed { get; init; }
+    /// <summary>
+    /// Con world.furrows: plantas híbridas ahora (diploides en una especie que no lo es: las hijas de cruza y las que nacen de
+    /// sus semillas), por especie.
+    /// </summary>
+    public int[]? Hybrids { get; init; }
 }
 
 /// <summary>
@@ -112,6 +122,7 @@ public sealed class SimMetrics : IDisposable
     long[] lastHuntsFailed;
     long[] lastSelfed;
     long[] lastUnpollinated;
+    long[] lastCrossed;
     long[] lastDug;
     long[] lastDugFleeing;
     long[] lastAged;
@@ -131,6 +142,7 @@ public sealed class SimMetrics : IDisposable
         lastHuntsFailed = (long[])sim.Stats.HuntsFailed.Clone();
         lastSelfed = (long[])sim.Stats.Selfed.Clone();
         lastUnpollinated = (long[])sim.Stats.Unpollinated.Clone();
+        lastCrossed = (long[])sim.Stats.Crossed.Clone();
         lastDug = (long[])sim.Stats.BurrowsDug.Clone();
         lastDugFleeing = (long[])sim.Stats.BurrowsDugFleeing.Clone();
         lastCollapsed = (long[])sim.Stats.BurrowsCollapsed.Clone();
@@ -200,6 +212,16 @@ public sealed class SimMetrics : IDisposable
         lastSelfed = (long[])sim.Stats.Selfed.Clone();
         var unpollinated = sim.Stats.Unpollinated.Select((n, s) => n - lastUnpollinated[s]).ToArray();
         lastUnpollinated = (long[])sim.Stats.Unpollinated.Clone();
+        long[]? crossed = null;
+        int[]? hybrids = null;
+        if (sim.Config.World.Furrows != null)
+        {
+            crossed = sim.Stats.Crossed.Select((n, s) => n - lastCrossed[s]).ToArray();
+            hybrids = new int[sim.Species.Count];
+            foreach (var c in sim.Creatures)
+                if (c.IsPlant && !c.Dead && c.Alleles != null && c.Def.Config.Diploid == null) hybrids[c.Species]++;
+        }
+        lastCrossed = (long[])sim.Stats.Crossed.Clone();
         var dug = sim.Stats.BurrowsDug.Select((n, s) => n - lastDug[s]).ToArray();
         lastDug = (long[])sim.Stats.BurrowsDug.Clone();
         var dugFleeing = sim.Stats.BurrowsDugFleeing.Select((n, s) => n - lastDugFleeing[s]).ToArray();
@@ -235,7 +257,7 @@ public sealed class SimMetrics : IDisposable
             }
             for (int tx = 0; tx < sim.Map.Size; tx++)
                 for (int ty = 0; ty < sim.Map.Size; ty++)
-                    room[(int)sim.SoilOf(tx, ty)!.Value] += sim.PlantCapacity(tx, ty);
+                    room[(int)sim.SoilOf(tx, ty)!.Value] += sim.PlantCapacity(tx, ty) + sim.CrossSlots(tx, ty);
             soilFill = Enumerable.Range(0, 3).Select(k => room[k] > 0 ? (double)plantsBySoil[k] / room[k] : double.NaN).ToArray();
         }
         var modes = new double[species, 4];
@@ -322,6 +344,9 @@ public sealed class SimMetrics : IDisposable
             Season = sim.SeasonIndex,
             PlantsBySoil = plantsBySoil,
             SoilFill = soilFill,
+            Furrows = sim.FurrowCount,
+            Crossed = crossed,
+            Hybrids = hybrids,
         };
         Array.Clear(birthsInterval);
         Array.Clear(deathsInterval);

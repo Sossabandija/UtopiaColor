@@ -11,6 +11,7 @@ public sealed class SimStats
         HuntsFailed = new long[speciesCount];
         Selfed = new long[speciesCount];
         Unpollinated = new long[speciesCount];
+        Crossed = new long[speciesCount];
         BurrowsDug = new long[speciesCount];
         BurrowsDugFleeing = new long[speciesCount];
         BurrowsCollapsed = new long[speciesCount];
@@ -34,6 +35,9 @@ public sealed class SimStats
 
     /// <summary>Plantas diploides sin autopolinización: semillas que no se formaron por falta de polen.</summary>
     public long[] Unpollinated { get; }
+
+    /// <summary>Surcos: hijas de cruza que nacieron (en un lugar de cruza), por especie.</summary>
+    public long[] Crossed { get; }
 
     /// <summary>Madrigueras que cavó cada especie (dormidos y al huir).</summary>
     public long[] BurrowsDug { get; }

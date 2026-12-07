@@ -110,6 +110,8 @@ public class PlayerFearTests
         var juego = SimConfig.Load(ConfigPath("juego.json"));
         juego.Species.Single(s => s.Name == "herbivoro").FearsPlayer = false;
         juego.Species.Single(s => s.Name == "planta").Plant!.Harvest = null; // solo lleva la cuenta (HarvestTests)
+        juego.Shop = null; // los precios del granero no cambian la simulación
+        juego.World.Furrows = null; // los surcos naturales: experimentos/surcos.json (abajo)
         var frutos = UtopiaSim.Headless.Experiment.Load(ConfigPath(Path.Combine("experimentos", "frutos.json")));
         Assert.Equal(frutos.Variants().Single(v => v.Name == "conejos+juego").Config.ToJson(), juego.ToJson());
         // Los conejos de "juego" en frutos.json son los de juego+etapa en diploide_juego.json.
@@ -121,6 +123,14 @@ public class PlayerFearTests
         var json = SimConfig.LoadJson(ConfigPath("ecosistema10.json"));
         foreach (var (_, patch) in manchas.Mechanisms) json = (JsonObject)JsonMerge.Apply(json, (JsonObject)patch.DeepClone())!;
         Assert.Equal(SimConfig.FromJson(json, "esperado").ToJson(), exp.Variants().Single(v => v.Name == "juego").Config.ToJson());
+        // juego.json es la variante surcos de experimentos/surcos.json cuando se midió (hoy su base), y sin surcos, la
+        // base de entonces (hoy sin_surcos): las mismas configuraciones.
+        var surcos = UtopiaSim.Headless.Experiment.Load(ConfigPath(Path.Combine("experimentos", "surcos.json")));
+        var conSurcos = SimConfig.Load(ConfigPath("juego.json"));
+        Assert.Equal(conSurcos.ToJson(), surcos.Variants().Single(v => v.Name == "base").Config.ToJson());
+        conSurcos.World.Furrows = null;
+        Assert.Equal(conSurcos.ToJson(), surcos.Variants().Single(v => v.Name == "sin_surcos").Config.ToJson());
+        Assert.NotNull(conSurcos.World.Fertility);
     }
 
     [Fact]

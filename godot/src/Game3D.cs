@@ -6,12 +6,14 @@ namespace UtopiaViewer;
 /// <summary>
 /// El juego en 3D (escena Juego3D.tscn): el mismo juego que el 2D (<see cref="Game"/>), con relieve, agua, cielo con día y
 /// noche, y la cámara detrás del jugador. La lógica es <see cref="GameSession"/> y la pantalla, <see cref="GameHud"/>, las
-/// mismas del 2D; aquí se camina relativo a la cámara y se dibuja: el mundo (<see cref="World3D"/>), el corral
-/// (<see cref="Pen3D"/>), las marcas (<see cref="GameMarks3D"/>) y el jugador.
+/// mismas del 2D; aquí se camina relativo a la cámara y se dibuja: el mundo (<see cref="World3D"/>), la granja
+/// (<see cref="Farm3D"/>: granero, cercas, comederos y bebederos), las marcas (<see cref="GameMarks3D"/>) y el jugador.
 ///
 /// Controles: WASD o flechas: caminar (relativo a la cámara) · Shift: correr · Espacio: saltar · E: atrapar el conejo más
-/// cercano · Q: soltar el último · X: cosechar la planta más cercana · T: sacarla · V: plantar la última que sacaste ·
-/// C: construir el corral · F: llenar el comedero · R: elegir una pareja en el corral ·
+/// cercano · Q: soltar el último · X: cosechar la planta más cercana · T: sacar la planta, el comedero o el bebedero más
+/// cercano · V: plantar la última que sacaste · G: granero (comprar y vender) · C: poner o sacar la cerca de enfrente
+/// (manteniendo C y caminando, sigue) · F: poner el comedero o echarle alimento · B: poner el bebedero · R: elegir una
+/// pareja en un corral ·
 /// P: pausa · arrastrar con el mouse: girar la cámara · rueda: acercar o alejar · M: mapa · Esc: menú (con las opciones de
 /// desarrollador).
 ///
@@ -20,8 +22,15 @@ namespace UtopiaViewer;
 /// </summary>
 public partial class Game3D : Node3D
 {
-    const string Help = "WASD: caminar · Shift: correr · Espacio: saltar · E: atrapar · Q: soltar · X: cosechar · " +
-                        "T: sacar planta · V: plantar · C: corral · F: comedero · R: pareja · P: pausa · Mouse: girar la cámara · Rueda: zoom";
+    const string Help = "WASD: caminar · Shift: correr · Mouse: girar la cámara · Rueda: zoom · X: usar la herramienta (la hoz cosecha) · 1-3: elegir herramienta";
+    static readonly (string, string)[] ViewControls =
+    [
+        ("WASD o flechas", "Caminar, relativo a hacia dónde mira la cámara (no entra al agua ni al granero)"),
+        ("Shift", "Correr"),
+        ("Espacio", "Saltar"),
+        ("Arrastrar con el mouse", "Girar la cámara alrededor del jugador, y subirla o bajarla"),
+        ("Rueda", "Acercar o alejar la cámara"),
+    ];
     const float RunFactor = 2.5f;
     const float JumpSpeed = 3.2f;            // unidades por segundo: salta ~0,5
     const float Gravity = 9.8f;
@@ -33,7 +42,7 @@ public partial class Game3D : Node3D
 
     GameSession session = null!;
     World3D world = null!;
-    Pen3D pen = null!;
+    Farm3D farm = null!;
     Caves3D caves = null!;
     GameMarks3D marks = null!;
     Camera3D camera = null!;
@@ -55,13 +64,14 @@ public partial class Game3D : Node3D
         world = new World3D();
         AddChild(world);
         world.SetSimulation(session.Sim);
-        pen = new Pen3D();
-        AddChild(pen);
+        farm = new Farm3D();
+        AddChild(farm);
         caves = new Caves3D();
         AddChild(caves);
         marks = new GameMarks3D();
         AddChild(marks);
         marks.Setup(world);
+        farm.Setup(session, world);
         player = new MeshInstance3D { Mesh = Meshes3D.Player(), MaterialOverride = Meshes3D.Material };
         AddChild(player);
         camera = new Camera3D { Fov = 60, Near = 0.05f, Current = true };
@@ -72,6 +82,7 @@ public partial class Game3D : Node3D
             Session = session,
             Options = options,
             Help = Help,
+            ViewControls = ViewControls,
             ExtraStats = () => $"{Engine.GetFramesPerSecond():0} fps, {world.Drawn} seres dibujados de {session.Sim.Creatures.Count}",
         });
     }
@@ -87,7 +98,7 @@ public partial class Game3D : Node3D
         PlaceCamera();
         world.SeeThrough = (camera.GlobalPosition, PlayerPosition); // los árboles no tapan al jugador
         world.Sync(session.X, session.Y, session.TickFraction);
-        pen.Sync(session.Sim, world);
+        farm.Sync(session);
         caves.Sync(session.Sim, world);
         marks.Sync(session, world, player.Transform);
     }

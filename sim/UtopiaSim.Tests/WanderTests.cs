@@ -347,6 +347,18 @@ public class WanderTests
     [InlineData("""{ "species": [ { "name": "planta", "wanderGene": "color" } ] }""")]
     [InlineData("""{ "species": [ { "name": "planta", "foodChoice": "bestValue" } ] }""")]
     [InlineData("""{ "species": [ { "name": "planta", "plant": { "harvest": { "ripenDays": 0 } } } ] }""")]
+    [InlineData("""{ "species": [ { "name": "planta", "plant": { "harvest": { "minRipeness": 1.5 } } } ] }""")]
+    [InlineData("""{ "species": [ { "name": "planta", "plant": { "harvest": { "extraSeedChance": -0.1 } } } ] }""")]
+    [InlineData("""{ "shop": { "fencePrice": -1 } }""")]
+    [InlineData("""{ "shop": { "feedPortions": 0 } }""")]
+    [InlineData("""{ "pen": { "capacityPerTile": -1 } }""")]
+    [InlineData("""{ "world": { "furrows": { "minPlants": -1 } } }""")]
+    [InlineData("""{ "world": { "furrows": { "crossSlots": -1 } } }""")]
+    [InlineData("""{ "world": { "furrows": { "crossChance": 1.5 } } }""")]
+    [InlineData("""{ "world": { "furrows": { "natural": { } } } }""")]
+    [InlineData("""{ "world": { "fertility": { }, "furrows": { "natural": { "minTiles": 0 } } } }""")]
+    [InlineData("""{ "world": { "fertility": { }, "furrows": { "natural": { "minTiles": 3, "maxTiles": 2 } } } }""")]
+    [InlineData("""{ "world": { "fertility": { }, "furrows": { "natural": { "blobsPerFertileTile": -0.1 } } } }""")]
     public void Wander_Validation(string patch)
     {
         Assert.Throws<ConfigException>(() => OriginalWith(patch));

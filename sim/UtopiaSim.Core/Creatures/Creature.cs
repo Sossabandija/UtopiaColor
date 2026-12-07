@@ -71,6 +71,11 @@ public sealed class Creature
     public double PlantSize { get; internal set; }
     /// <summary>False mientras la semilla vuela.</summary>
     public bool Landed { get; internal set; }
+    /// <summary>
+    /// Está en el lugar de cruza de su surco (no en uno de los comunes): no cuenta para <see cref="Simulation.PlantCapacity"/>
+    /// sino para <see cref="Simulation.CrossSlots"/>. Si el jugador la saca, deja de estarlo.
+    /// </summary>
+    public bool InCrossSlot { get; internal set; }
     /// <summary>Qué tan bien crece a su altura, una vez plantada (no se mueve más). NaN = todavía no se calcula.</summary>
     internal double HeightFactorCache = double.NaN;
     /// <summary>Cómo llegó esta semilla a donde está (cayó de su madre, viento, estómago o abrojo).</summary>

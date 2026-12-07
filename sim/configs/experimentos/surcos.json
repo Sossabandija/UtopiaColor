@@ -1,0 +1,47 @@
+// Surcos naturales en el juego (2026-12-06). Base: juego.json, que desde que se adoptaron ya los tiene.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/surcos.json --variants base,sin_surcos,sin_cruza
+//
+// Al crear el mundo, manchas de 1 a 3 casillas fértiles con surco (world.furrows.natural: una cada 20 casillas fértiles;
+// en el mapa del juego, ~20 manchas, 37-47 casillas). En un surco caben al menos 2 plantas comunes en todas las estaciones
+// (en las fértiles, 2 como siempre, pero también en otoño e invierno, cuando el resto baja a 1) y una más en el lugar de
+// cruza, que solo ocupa la hija diploide de dos plantas de la casilla (crossChance 0,5 cada vez que una suelta semilla
+// con pareja adulta y el lugar libre). Las semillas de las híbridas siguen diploides, así que el linaje se puede esparcir.
+//
+// Variantes (la base es juego.json con surcos naturales y cruza):
+//   sin_surcos  sin surcos naturales: el juego de antes.
+//   sin_cruza   crossChance 0: solo el lugar extra en otoño e invierno, sin híbridas.
+//
+// Resultados (2026-12-07), coexisten al día 100 (un animal con menos de 2 cuenta como extinto):
+//
+//   variante (cuando se midió)       ahora        coexisten   primera extinción
+//   base (sin surcos)                sin_surcos     29/32     carnívoros 2 (días 46, 66), conejos 1 (día 81)
+//   surcos                           base           29/32     carnívoros 1 (día 14), conejos 2 (días 35, 80)
+//   surcos+sin_cruza                 sin_cruza      31/32     carnívoros 1 (día 19)
+//
+// - La coexistencia no cambia: sin y con surcos, 3 semillas coexisten solo en una y 3 solo en la otra (McNemar p = 1);
+//   sin surcos contra sin_cruza, 0 y 2 (p = 0,5). Está dentro del ruido de cambiar los números al azar (~7 de 32).
+// - Son un refugio de invierno para las plantas: el mínimo de invierno sube de ~406 a ~510 plantas (mediana), y al día 30
+//   (fin del primer invierno) hay ~844 contra ~742. Al día 100 da lo mismo (~2.260). Conejos y carnívoros, igual.
+// - Hay ~45 casillas con surco y ~9 cruzas por día. Las híbridas se esparcen fuera de los surcos con sus semillas, y
+//   suben sobre todo después de cada invierno (en los surcos sobreviven más): 2% de las plantas al día 10, 5,5% al 30,
+//   ~9% del 40 al 70, 13% al 100 (mediana; entre semillas, 7% a 27% al día 100).
+// - No cuesta nada: los mismos ticks por segundo (~1.340 con 12 corridas a la vez).
+//
+// Adoptado surcos en juego.json (2026-12-07). Las variantes se renombraron para que sigan siendo las mismas
+// configuraciones: la base de ahora es la variante surcos de entonces.
+{
+  "base": "../juego.json",
+  "days": 100,
+  "runs": 32,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "sin_surcos": {
+      "world": { "furrows": null }
+    },
+    "sin_cruza": {
+      "world": { "furrows": { "crossChance": 0 } }
+    }
+  }
+}

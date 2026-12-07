@@ -9,7 +9,7 @@ namespace UtopiaSim;
 ///   2. Todos se mueven; las plantas crecen y sueltan semillas; se come, se bebe y se aparea.
 ///   3. Se retiran los muertos.
 /// </summary>
-public sealed class Simulation
+public sealed partial class Simulation
 {
     // Umbrales de navegación del original (en fracciones de vuelta completa).
     const double TurnThreshold = 0.03;
@@ -76,8 +76,6 @@ public sealed class Simulation
     readonly List<int> touchCells = [];
     int activeBurrs;               // abrojos esperando en plantas: si es 0, nadie revisa si toca uno
     bool playerPresent;            // el jugador del juego (SetPlayer); sin él, nadie le teme
-    Pen? pen;                      // el corral del jugador (BuildPen); sin él, nada cambia
-    bool penFull;                  // el corral está lleno (se cuenta al empezar cada tick)
     double playerX, playerY;
     int nextId;
     double daylight;
@@ -90,6 +88,7 @@ public sealed class Simulation
         Seed = seed ?? config.Seed;
         rng = new Rng(Seed);
         geneticsRng = new Rng(Seed ^ 0x6469706C6F696465UL); // "diploide"
+        crossRng = new Rng(Seed ^ 0x6372757A61UL);           // "cruza": la de los surcos
 
         var genes = new GeneDef[config.Genes.Count];
         for (int i = 0; i < genes.Length; i++) genes[i] = new GeneDef(i, config.Genes[i]);
@@ -121,12 +120,14 @@ public sealed class Simulation
         Map = new WorldMap(config.World, rng);
         grid = new SpatialGrid(Map.Width, Math.Max(1, config.World.Size / 2), s);
         plantsPerTile = new int[Map.Size, Map.Size];
+        crossPerTile = new int[Map.Size, Map.Size];
         tileSlotsTaken = new int[Map.Size, Map.Size];
         tileTilled = new int[Map.Size, Map.Size];
         if (config.World.Fertility is { } fertility)
         {
             soil = SoilMap.Generate(Map.Size, fertility, new Rng(Seed ^ 0x66657274696C6964UL), // "fertilid"
                 (tx, ty) => !UnderWater((tx + 0.5) * Map.TileSize, (ty + 0.5) * Map.TileSize));
+            if (config.World.Furrows?.Natural is { } natural) PlaceNaturalFurrows(natural);
         }
         if (config.World.Forest is { } forest)
         {
@@ -283,7 +284,7 @@ public sealed class Simulation
             if (arrivalTick[sp.Index] == Tick) SpawnPopulation(sp); // llega una especie que empezaba más tarde
         grid.Rebuild(creatures);
         gridFresh = true;
-        if (pen != null) penFull = PenPopulation() >= pen.Config.Capacity;
+        if (HasPens) CountPens();
 
         int count = creatures.Count;
         for (int i = 0; i < count; i++)
@@ -439,9 +440,14 @@ public sealed class Simulation
     /// Cuántas plantas caben en la casilla (tx, ty): world.maxPlantsPerTile, o lo que da su suelo con world.fertility (o lo
     /// que diga la estación, en los cerros o en el resto; con suelo, sin pasar de lo que da el suelo), menos las que quita
     /// una madriguera (plantSlots), más las que agrega la tierra revuelta de las que se derrumbaron ahí (collapse.tilledSlots).
+    /// En un surco, nunca menos de furrows.minPlants. Son los lugares comunes: aparte están los de cruza (<see cref="CrossSlots"/>).
     /// </summary>
-    public int PlantCapacity(int tx, int ty) =>
-        Math.Max(0, SeasonPlantsPerTile(tx, ty) - tileSlotsTaken[tx, ty] + tileTilled[tx, ty]);
+    public int PlantCapacity(int tx, int ty)
+    {
+        if (built != null && built[tx, ty]) return 0;
+        int room = Math.Max(0, SeasonPlantsPerTile(tx, ty) - tileSlotsTaken[tx, ty] + tileTilled[tx, ty]);
+        return furrow != null && furrow[tx, ty] ? Math.Max(room, FurrowCfg.MinPlants) : room;
+    }
 
     int SeasonPlantsPerTile(int tx, int ty)
     {
@@ -465,7 +471,10 @@ public sealed class Simulation
     /// <summary>Plantas extra que caben en la casilla (tx, ty) por tierra revuelta.</summary>
     public int TilledSlots(int tx, int ty) => tileTilled[tx, ty];
 
-    /// <summary>Cuántas plantas hay en la casilla (tx, ty) (las que cuentan para <see cref="PlantCapacity"/>).</summary>
+    /// <summary>
+    /// Cuántas plantas hay en la casilla (tx, ty) en los lugares comunes (las que cuentan para <see cref="PlantCapacity"/>,
+    /// también las semillas que vuelan sobre ella). Las del lugar de cruza: <see cref="CrossPlantsOnTile"/>.
+    /// </summary>
     public int PlantsOnTile(int tx, int ty) => plantsPerTile[tx, ty];
 
     /// <summary>Para pruebas: fija la tierra revuelta de una casilla.</summary>
@@ -529,14 +538,15 @@ public sealed class Simulation
 
     /// <summary>
     /// En cada casilla con más plantas (ya caídas) de las que caben, cada una de las que sobran (al azar entre las de la
-    /// casilla) se marchita con probabilidad <paramref name="chance"/> (1 = todas).
+    /// casilla) se marchita con probabilidad <paramref name="chance"/> (1 = todas). La del lugar de cruza de un surco no
+    /// cuenta: conserva su lugar.
     /// </summary>
     void WitherExcessPlants(double chance)
     {
         var plants = witherBuffer;
         plants.Clear();
         foreach (var c in creatures)
-            if (c.IsPlant && c.Landed && !c.Dead) plants.Add(c);
+            if (c.IsPlant && c.Landed && !c.Dead && !c.InCrossSlot) plants.Add(c);
         for (int i = plants.Count - 1; i > 0; i--)
         {
             int j = seasonRng!.Below(i + 1);
@@ -638,7 +648,7 @@ public sealed class Simulation
     /// </summary>
     bool BurrowSiteOk(int species, BurrowConfig cfg, List<Burrow> existing, double x, double y)
     {
-        if (pen != null && InPen(x, y)) return false; // en el corral no se cava
+        if (HasWalls && (InPen(x, y) || IsBuilt(x, y))) return false; // en un corral o en una construcción no se cava
         double h = Map.NormalizedHeight(x, y);
         if (Map.GroundLevel(x, y) <= Map.WaterLevelPx || h < cfg.MinHeight || h > cfg.MaxHeight) return false;
         double spacing = (cfg.ForestSpacingTiles is double inForest && forestTile != null && ForestAt(x, y) ? inForest : cfg.MinSpacingTiles) *
@@ -657,7 +667,7 @@ public sealed class Simulation
     /// </summary>
     void Dig(Creature c, BurrowConfig cfg)
     {
-        if (pen != null && InPen(c)) return; // en el corral no se cava
+        if (HasPens && InPen(c)) return; // en un corral no se cava
         if (c.FleeDigging)
         {
             if (++c.DigTicks < FleeDigTicksNeeded(cfg)) return;
@@ -909,9 +919,12 @@ public sealed class Simulation
         if (c.IsPlant)
         {
             (c.TileX, c.TileY) = Map.TileOf(c.X, c.Y);
-            plantsPerTile[c.TileX, c.TileY]++;
+            TileCount(c)++;
         }
     }
+
+    /// <summary>Dónde cuenta la planta <paramref name="c"/> en su casilla: en los lugares comunes o en el de cruza.</summary>
+    ref int TileCount(Creature c) => ref c.InCrossSlot ? ref crossPerTile[c.TileX, c.TileY] : ref plantsPerTile[c.TileX, c.TileY];
 
     // ------------------------------------------------------------------ genética diploide
 
@@ -1062,6 +1075,10 @@ public sealed class Simulation
                 Stats.Selfed[sp.Index]++;
             }
             genes = InheritAlleles(sp, parent, father, out alleles, out expressed);
+        }
+        else if (parent.Alleles != null)
+        {
+            genes = HybridSeedGenes(sp, parent, out alleles, out expressed); // hija de una cruza: sigue diploide
         }
         else
         {
@@ -1393,7 +1410,7 @@ public sealed class Simulation
         baby.Needs[Need.Food] = food;
         baby.Needs[Need.Water] = water;
         Add(baby);
-        if (pen != null && InPen(baby)) baby.Domesticated = true; // nació en el corral
+        if (HasPens && InPen(baby)) baby.Domesticated = true; // nació en un corral
         Stats.Births[sp.Index]++;
         Raise(SimEventType.Born, baby, a);
         return baby;
@@ -1445,7 +1462,7 @@ public sealed class Simulation
         if (c.Cave != null) LeaveCave(c);
         if (c.IsPlant)
         {
-            plantsPerTile[c.TileX, c.TileY]--;
+            TileCount(c)--;
             activeBurrs -= c.Burrs;
         }
         Stats.Deaths[c.Species, (int)cause]++;
@@ -1979,17 +1996,49 @@ public sealed class Simulation
     /// <summary>Días que le faltan a su cosecha para madurar (0 si ya está madura; NaN si no es cosechable).</summary>
     public double DaysToRipe(Creature plant) => (1 - Ripeness(plant)) * plant.Def.Plant.Harvest!.RipenDays;
 
+    /// <summary>¿Se puede cosechar ya? Cosechable y con al menos plant.harvest.minRipeness de madurez.</summary>
+    public bool CanHarvest(Creature plant) => IsHarvestable(plant) && Ripeness(plant) >= plant.Def.Plant.Harvest!.MinRipeness;
+
     /// <summary>
-    /// El jugador cosecha <paramref name="plant"/> (madura): las frutillas vuelven a madurar desde ahora; el trigo y la
-    /// hortaliza se llevan la planta (sale del mundo, como al sacarla, sin contar como muerte). Se llama entre ticks.
+    /// El jugador cosecha <paramref name="plant"/> (ver <see cref="CanHarvest"/>; madura o no del todo): las frutillas vuelven
+    /// a madurar desde ahora; el trigo y la hortaliza se llevan la planta (sale del mundo, como al sacarla, sin contar como
+    /// muerte). Cuánto había madurado es <see cref="Ripeness"/> justo antes. Se llama entre ticks.
     /// </summary>
     public HarvestKind Harvest(Creature plant)
     {
-        if (!IsRipe(plant)) throw new InvalidOperationException($"{plant.Name} no tiene la cosecha madura.");
+        if (!CanHarvest(plant)) throw new InvalidOperationException($"{plant.Name} todavía no tiene nada que cosechar.");
         var kind = HarvestKindOf(plant);
         if (kind == HarvestKind.Strawberries) plant.LastHarvestTick = Tick;
         else TakePlant(plant);
         return kind;
+    }
+
+    /// <summary>
+    /// El jugador planta en (x, y) una semilla de <paramref name="genome"/> (una planta): nace un clon exacto, sin el leve
+    /// cambio de las semillas de la naturaleza, que empieza como una semilla recién caída (tamaño 0; con plant.seedling,
+    /// es un brote que se puede morir). <see cref="PlantProblem"/> dice por qué no se puede. No cuenta como nacimiento.
+    /// Entre ticks.
+    /// </summary>
+    public Creature Sow(Genome genome, double x, double y)
+    {
+        x = Map.Wrap(x);
+        y = Map.Wrap(y);
+        if (PlantProblem(x, y) is { } problem) throw new InvalidOperationException(problem);
+        return SowAt(genome, x, y, cross: false);
+    }
+
+    Creature SowAt(Genome genome, double x, double y, bool cross)
+    {
+        var sp = Species[genome.Species];
+        if (!sp.IsPlant) throw new InvalidOperationException("Solo se plantan semillas de plantas.");
+        var c = CreateCreature(sp, x, y, 0, new Vec2[Genes.Count], generation: 0, parentA: null, parentB: null);
+        genome.ApplyTo(c);
+        c.Z = Map.GroundLevel(x, y);
+        c.Landed = true;
+        c.InCrossSlot = cross;
+        Add(c);
+        gridFresh = false;
+        return c;
     }
 
     /// <summary>¿La puede sacar el jugador? Una planta viva y plantada (no una semilla en el aire).</summary>
@@ -2013,7 +2062,8 @@ public sealed class Simulation
         plant.Captured = true;
         creatures.Remove(plant);
         alive[plant.Species]--;
-        plantsPerTile[plant.TileX, plant.TileY]--;
+        TileCount(plant)--;
+        plant.InCrossSlot = false; // si vuelve a plantarse, es en un lugar común
         activeBurrs -= plant.Burrs;
         gridFresh = false;
     }
@@ -2025,8 +2075,9 @@ public sealed class Simulation
         var (tx, ty) = Map.TileOf(Map.Wrap(x), Map.Wrap(y));
         int capacity = PlantCapacity(tx, ty);
         if (capacity == 0) return "Aquí no crece nada.";
-        if (plantsPerTile[tx, ty] >= capacity) return capacity == 1 ? "Ya hay una planta aquí: no cabe otra." : $"Ya hay {capacity} plantas aquí: no caben más.";
-        return null;
+        if (plantsPerTile[tx, ty] < capacity) return null;
+        if (CrossSlots(tx, ty) > 0) return $"Ya hay {capacity} plantas en este surco: el otro lugar es solo para una cruza de ellas.";
+        return capacity == 1 ? "Ya hay una planta aquí: no cabe otra." : $"Ya hay {capacity} plantas aquí: no caben más.";
     }
 
     /// <summary>El jugador planta en (x, y) una planta que había sacado: vuelve al mundo, plantada, tal como estaba. Entre ticks.</summary>
@@ -2046,201 +2097,6 @@ public sealed class Simulation
         gridFresh = false;
     }
 
-    // ------------------------------------------------------------------ el corral (juego)
-
-    /// <summary>El corral del jugador (null si no construyó uno).</summary>
-    public Pen? Pen => pen;
-
-    /// <summary>A qué distancia (px) del comedero o del bebedero se alcanza a comer o a beber.</summary>
-    double PenReachPx => 0.4 * Map.TileSize;
-
-    /// <summary>¿Está (x, y) dentro del corral? (Falso si no hay corral.)</summary>
-    public bool InPen(double x, double y) =>
-        pen != null && Math.Abs(Map.Delta(x - pen.CenterX)) < pen.HalfSide && Math.Abs(Map.Delta(y - pen.CenterY)) < pen.HalfSide;
-
-    bool InPen(Creature c) => InPen(c.X, c.Y);
-
-    /// <summary>¿Están del mismo lado de la cerca? (Siempre, si no hay corral.)</summary>
-    bool SameSide(Creature a, Creature b) => pen == null || InPen(a) == InPen(b);
-
-    /// <summary>
-    /// Por qué no se puede construir el corral con centro en la casilla (tx, ty), o null si se puede: tiene que ser en tierra
-    /// (sin agua en ninguna de sus casillas) y hay uno solo.
-    /// </summary>
-    public string? PenProblem(int tx, int ty)
-    {
-        if (pen != null) return "Ya tienes un corral.";
-        int side = (Config.Pen ?? new PenConfig()).SizeTiles;
-        int x0 = tx - side / 2, y0 = ty - side / 2;
-        const int samples = 4; // por lado de cada casilla
-        for (int i = 0; i < side * samples; i++)
-        {
-            for (int j = 0; j < side * samples; j++)
-            {
-                double x = (x0 + (i + 0.5) / samples) * Map.TileSize, y = (y0 + (j + 0.5) / samples) * Map.TileSize;
-                if (Map.GroundLevel(x, y) <= Map.WaterLevelPx) return "Hay agua donde iría el corral.";
-            }
-        }
-        return null;
-    }
-
-    /// <summary>
-    /// Construye el corral con centro en la casilla (tx, ty) (ver <see cref="PenConfig"/>). Las madrigueras que quedan
-    /// adentro se tapan, los arbustos se sacan, y los animales que estaban adentro quedan afuera, junto a la cerca. Se llama
-    /// entre ticks.
-    /// </summary>
-    public Pen BuildPen(int tx, int ty)
-    {
-        if (PenProblem(tx, ty) is { } problem) throw new InvalidOperationException(problem);
-        var cfg = Config.Pen ?? new PenConfig();
-        int side = cfg.SizeTiles;
-        double t = Map.TileSize;
-        double cx = Map.Wrap((tx - side / 2 + side / 2.0) * t), cy = Map.Wrap((ty - side / 2 + side / 2.0) * t);
-        pen = new Pen(cx, cy, side * t / 2, new Vec2(Map.Wrap(cx - 0.5 * t), cy), new Vec2(Map.Wrap(cx + 0.5 * t), cy), cfg)
-        {
-            Feed = Math.Min(cfg.StartFeed, cfg.MaxFeed),
-        };
-
-        foreach (var list in burrows)
-        {
-            if (list == null) continue;
-            for (int i = list.Count - 1; i >= 0; i--)
-            {
-                var b = list[i];
-                if (!InPen(b.X, b.Y)) continue;
-                foreach (var c in creatures)
-                {
-                    if (c.Burrow != b) continue;
-                    if (c.SleepPlace == SleepPlace.Burrow) StopSleeping(c, keepBurrow: false);
-                    else LeaveBurrow(c);
-                }
-                RemoveBurrow(list, i);
-            }
-        }
-        for (int i = bushes.Count - 1; i >= 0; i--)
-        {
-            var b = bushes[i];
-            if (!InPen(b.X, b.Y)) continue; // los arbustos que quedan adentro se sacan
-            foreach (var c in creatures)
-                if (c.Bush == b) StopSleeping(c, keepBurrow: false);
-            bushes.RemoveAt(i);
-        }
-        foreach (var c in creatures)
-        {
-            if (c.IsPlant || c.Dead || !InPen(c)) continue;
-            // Afuera por el lado más cercano, a un cuarto de casilla de la cerca.
-            double dx = Map.Delta(c.X - cx), dy = Map.Delta(c.Y - cy), margin = pen.HalfSide + 0.25 * t;
-            if (pen.HalfSide - Math.Abs(dx) < pen.HalfSide - Math.Abs(dy)) c.X = Map.Wrap(cx + (dx < 0 ? -margin : margin));
-            else c.Y = Map.Wrap(cy + (dy < 0 ? -margin : margin));
-            c.Z = Map.GroundLevel(c.X, c.Y);
-            (c.Vx, c.Vy) = (0, 0);
-        }
-        gridFresh = false;
-        return pen;
-    }
-
-    /// <summary>Animales vivos dentro del corral.</summary>
-    public int PenPopulation()
-    {
-        if (pen == null) return 0;
-        int n = 0;
-        foreach (var c in creatures)
-            if (!c.IsPlant && !c.Dead && InPen(c)) n++;
-        return n;
-    }
-
-    /// <summary>El jugador echa <paramref name="portions"/> porciones al comedero (hasta pen.maxFeed).</summary>
-    public void AddFeed(int portions)
-    {
-        if (pen == null) throw new InvalidOperationException("No hay corral.");
-        pen.Feed = Math.Clamp(pen.Feed + portions, 0, pen.Config.MaxFeed);
-    }
-
-    /// <summary>¿Por qué no se puede emparejar a <paramref name="a"/> con <paramref name="b"/>? Null = sí se puede.</summary>
-    public string? PairProblem(Creature a, Creature b)
-    {
-        if (pen == null) return "Primero construye un corral.";
-        if (a == b) return "Es el mismo animal.";
-        if (a.IsPlant || b.IsPlant || a.Species != b.Species) return "Tienen que ser de la misma especie.";
-        if (a.Dead || b.Dead || a.Captured || b.Captured || !InPen(a) || !InPen(b)) return "Los dos tienen que estar en el corral.";
-        return null;
-    }
-
-    /// <summary>
-    /// El jugador elige que <paramref name="a"/> y <paramref name="b"/> (los dos en el corral) sean pareja: dentro del corral
-    /// solo crían con su pareja, y quien no tiene no cría. Las parejas que tenían antes se deshacen. Se llama entre ticks.
-    /// </summary>
-    public void Pair(Creature a, Creature b)
-    {
-        if (PairProblem(a, b) is { } problem) throw new InvalidOperationException(problem);
-        if (a.Partner == b) return;
-        Unpair(a);
-        Unpair(b);
-        a.Partner = b;
-        b.Partner = a;
-    }
-
-    /// <summary>Deshace la pareja de <paramref name="c"/> (si tiene): ninguno de los dos cría en el corral.</summary>
-    public void Unpair(Creature c)
-    {
-        if (c.Partner is not { } p) return;
-        p.Partner = null;
-        c.Partner = null;
-    }
-
-    /// <summary>
-    /// ¿Puede criar? Afuera, sí; en el corral, solo si su pareja también está, el corral no está lleno y tiene la comida que
-    /// pide pen.breedMinFood.
-    /// </summary>
-    bool CanBreedInPen(Creature c) =>
-        !InPen(c) || (!penFull && PartnerHere(c) && c.Needs[Need.Food] >= pen!.Config.BreedMinFood);
-
-    /// <summary>¿Su pareja está en el corral (viva y no la lleva el jugador)?</summary>
-    bool PartnerHere(Creature c) => c.Partner is { Dead: false, Captured: false } p && InPen(p);
-
-    /// <summary>¿Come del comedero? Los que comen plantas.</summary>
-    bool EatsFeed(Creature c)
-    {
-        foreach (int s in foodSpecies[c.Species])
-            if (Species[s].IsPlant) return true;
-        return false;
-    }
-
-    /// <summary>Junto al comedero, come una porción (como una comida: puede quedar digiriendo).</summary>
-    void EatFeed(Creature c)
-    {
-        if (pen == null || pen.Feed <= 0 || !InPen(c) || Map.LoopDistance(c.X, c.Y, pen.Feeder.X, pen.Feeder.Y) > PenReachPx) return;
-        double calories = pen.Config.FeedCalories;
-        pen.Feed--;
-        c.Needs[Need.Food] = Math.Min(1, c.Needs[Need.Food] + calories);
-        c.LastMealTick = Tick;
-        c.Meals++;
-        double digest = c.Def.Config.DigestDays;
-        if (digest > 0) c.DigestUntil = Tick + (long)Math.Round(digest * calories * Config.World.TicksPerDay);
-    }
-
-    /// <summary>La cerca: un animal no la cruza (se desliza a lo largo de ella si puede).</summary>
-    void KeepFence(Creature c, double oldX, double oldY)
-    {
-        bool inside = InPen(oldX, oldY);
-        if (InPen(c.X, c.Y) == inside) return;
-        if (InPen(c.X, oldY) == inside)
-        {
-            c.Y = oldY;
-            c.Vy = 0;
-        }
-        else if (InPen(oldX, c.Y) == inside)
-        {
-            c.X = oldX;
-            c.Vx = 0;
-        }
-        else
-        {
-            (c.X, c.Y) = (oldX, oldY);
-            (c.Vx, c.Vy) = (0, 0);
-        }
-    }
-
     // ------------------------------------------------------------------ decisiones (animales)
 
     bool IsBucketTick(Creature c) => Tick % Config.Movement.TickBucketCount == c.TickBucket;
@@ -2256,12 +2112,12 @@ public sealed class Simulation
         if (IsBucketTick(c) && c.Def.Config.Territory is { MaxRivalsToBreed: int maxRivals } t)
             c.TooCrowdedToBreed = CountNearby(c, t.RadiusTiles * Map.TileSize) > maxRivals;
         int skip = (IsDigesting(c) || IsHuntCooldown(c) ? 1 << Need.Food : 0) |
-                   (c.TooCrowdedToBreed || !FedEnoughToBreed(c) || Tick < c.BreedReadyTick || (pen != null && !CanBreedInPen(c)) ? 1 << Need.Mate : 0);
+                   (c.TooCrowdedToBreed || !FedEnoughToBreed(c) || Tick < c.BreedReadyTick || (HasPens && !CanBreedInPen(c)) ? 1 << Need.Mate : 0);
         int next = ArgMin(c.Needs, skip);
         bool explores = c.Def.Config.Explore is { } ex && Explores(c, ex, next);
         bool idle = !explores && next == Need.Rest && c.Def.Config.IdleWander is { } iw && c.Needs[Need.Rest] >= iw.MinRest && InSeason(iw.Seasons) &&
-                    !(pen != null && InPen(c));
-        bool sleeps = sleepPlaces[c.Species] != 0 && next == Need.Rest && !idle && !explores && !(pen != null && InPen(c));
+                    !(HasPens && InPen(c));
+        bool sleeps = sleepPlaces[c.Species] != 0 && next == Need.Rest && !idle && !explores && !(HasPens && InPen(c));
         if (c.SleepPlace != SleepPlace.None && !sleeps) StopSleeping(c, keepBurrow: next == Need.Safety);
         if (next != Need.Safety)
         {
@@ -2306,7 +2162,7 @@ public sealed class Simulation
     bool Explores(Creature c, ExploreConfig ex, int next)
     {
         bool can = next != Need.Safety && c.Needs[Need.Food] >= ex.MinFood && c.Needs[Need.Water] >= ex.MinFood &&
-                   c.Needs[Need.Rest] >= ex.MinRest && InSeason(ex.Seasons) && !c.Domesticated && !(pen != null && InPen(c));
+                   c.Needs[Need.Rest] >= ex.MinRest && InSeason(ex.Seasons) && !c.Domesticated && !(HasPens && InPen(c));
         if (c.TargetKind == TargetKind.Explore)
         {
             if (can && Map.LoopDistance(c.X, c.Y, c.TargetPoint.X, c.TargetPoint.Y) > Map.TileSize) return true;
@@ -2450,11 +2306,11 @@ public sealed class Simulation
         switch (need)
         {
             case Need.Food:
-                if (pen != null && pen.Feed > 0 && InPen(c) && EatsFeed(c))
+                if (HasPens && InPen(c) && EatsFeed(c) && NearestFeeder(c) is { } feeder)
                 {
-                    c.TargetKind = TargetKind.Feeder; // en el corral, primero el comedero
+                    c.TargetKind = TargetKind.Feeder; // en un corral, primero el comedero
                     c.TargetCreature = null;
-                    c.TargetPoint = pen.Feeder;
+                    c.TargetPoint = new Vec2(feeder.X, feeder.Y);
                     break;
                 }
                 SetTarget(c, c.Def.Config.FoodChoice == FoodChoice.BestValue
@@ -2469,12 +2325,15 @@ public sealed class Simulation
             case Need.Water:
                 c.TargetKind = TargetKind.Water;
                 c.TargetCreature = null;
-                c.TargetPoint = pen != null && InPen(c) ? pen.Trough : Map.ClosestWaterPoint(c.X, c.Y);
+                // En un corral, su bebedero; si no tiene, el agua (si queda dentro del corral, la alcanza).
+                c.TargetPoint = HasPens && InPen(c) && NearestTrough(c) is { } trough
+                    ? new Vec2(trough.X, trough.Y)
+                    : Map.ClosestWaterPoint(c.X, c.Y);
                 break;
             case Need.Mate:
-                if (pen != null && InPen(c))
+                if (HasPens && InPen(c))
                 {
-                    SetTarget(c, PartnerHere(c) ? c.Partner : null); // en el corral, solo su pareja
+                    SetTarget(c, PartnerHere(c) ? c.Partner : null); // en un corral, solo su pareja
                     break;
                 }
                 SetTarget(c, FindNearest(c, ownSpecies[c.Species], requireEdible: false, mateRangePx[c.Species]));
@@ -2537,7 +2396,7 @@ public sealed class Simulation
         foreach (var b in burrows[c.Species]!)
         {
             if (!b.HasRoom || !ColorAdmitted(c, b, cfg)) continue;
-            if (pen != null && InPen(b.X, b.Y) != InPen(c)) continue; // al otro lado de la cerca
+            if (HasPens && EnclosureId(b.X, b.Y) != EnclosureId(c)) continue; // al otro lado de la cerca
             double d = Map.LoopDistance(c.X, c.Y, b.X, b.Y);
             if (d < best)
             {
@@ -2639,7 +2498,7 @@ public sealed class Simulation
                 foreach (var p in grid.Cell(s, cell))
                 {
                     if (p.Dead || !p.Landed) continue;
-                    if (pen != null && InPen(p) != InPen(x, y)) continue; // al otro lado de la cerca
+                    if (HasPens && EnclosureId(p) != EnclosureId(x, y)) continue; // al otro lado de la cerca
                     double d = Map.LoopDistance(x, y, p.X, p.Y);
                     if (d >= best || !ok(p)) continue;
                     best = d;
@@ -2700,7 +2559,7 @@ public sealed class Simulation
                 foreach (var other in grid.Cell(s, cell))
                 {
                     if (other == self || other.Dead) continue;
-                    if (pen != null && !SameSide(self, other)) continue; // al otro lado de la cerca: no lo ve
+                    if (HasPens && !SameSide(self, other)) continue; // al otro lado de la cerca: no lo ve
                     double d = Map.LoopDistance(self.X, self.Y, other.X, other.Y);
                     if (d >= best) continue;
                     if (d > sightCutPx && ForestAt(other.X, other.Y)) continue; // en el bosque: de lejos no se lo ve
@@ -2755,7 +2614,7 @@ public sealed class Simulation
                 foreach (var other in grid.Cell(s, cell))
                 {
                     if (other == self || other.Dead) continue;
-                    if (pen != null && !SameSide(self, other)) continue; // al otro lado de la cerca: no lo ve
+                    if (HasPens && !SameSide(self, other)) continue; // al otro lado de la cerca: no lo ve
                     double d = Map.LoopDistance(self.X, self.Y, other.X, other.Y);
                     if (d >= range) continue;
                     if (d > sightCutPx && ForestAt(other.X, other.Y)) continue; // en el bosque: de lejos no se lo ve
@@ -2979,7 +2838,7 @@ public sealed class Simulation
         double oldX = c.X, oldY = c.Y;
         c.X = Map.Wrap(c.X + c.Vx);
         c.Y = Map.Wrap(c.Y + c.Vy);
-        if (pen != null && !c.IsPlant) KeepFence(c, oldX, oldY);
+        if (HasWalls && !c.IsPlant) KeepWalls(c, oldX, oldY);
         c.Z += c.Vz;
         if (c.IsPlant)
         {
@@ -3049,7 +2908,7 @@ public sealed class Simulation
             c.LastSeedTick = Tick;
             if (c.FirstSeedTick == long.MinValue) c.FirstSeedTick = Tick; // desde ahora es adulta
             c.Children++;
-            Reproduce(c);
+            if (!TryCross(c)) Reproduce(c);
         }
     }
 
@@ -3073,7 +2932,7 @@ public sealed class Simulation
     {
         if (!IsSeedling(c)) return 0;
         var s = c.Def.Plant.Seedling!;
-        int others = plantsPerTile[c.TileX, c.TileY] - 1;
+        int others = plantsPerTile[c.TileX, c.TileY] + crossPerTile[c.TileX, c.TileY] - 1; // también la del lugar de cruza
         return s.RiskPerDay + s.ShadeRiskPerDay * others + s.TerrainRiskPerDay * (1 - HeightFactor(c));
     }
 
@@ -3116,7 +2975,7 @@ public sealed class Simulation
         if (prey.Dead || prey.Captured || prey.Hibernating) return; // se murió, se lo llevó el jugador o está en su cueva
         // Primero la distancia: casi siempre está lejos, y ver qué le conviene comer (BestMeal) es más caro.
         if (Distance3(c, prey) >= Config.Movement.CollisionDistancePx) return;
-        if (pen != null && !SameSide(c, prey)) return; // la cerca está entre los dos
+        if (HasPens && !SameSide(c, prey)) return; // la cerca está entre los dos
         var meal = BestMeal(c, prey, out double calories);
         if (meal == MealKind.None) return;
         if (meal == MealKind.Whole && c.Def.Config.Territory is { Interference: > 0 } territory && HuntFails(c, territory)) return;
@@ -3181,11 +3040,8 @@ public sealed class Simulation
     void TryDrink(Creature c)
     {
         if (c.TopNeed != Need.Water) return;
-        if (pen != null && InPen(c))
-        {
-            if (Map.LoopDistance(c.X, c.Y, pen.Trough.X, pen.Trough.Y) > PenReachPx) return; // en el corral, del bebedero
-        }
-        else if (c.Z >= Map.WaterLevel(c.X, c.Y, Tick)) return;
+        bool trough = HasPens && InPen(c) && AtTrough(c); // en un corral, del bebedero (o del agua, si queda adentro)
+        if (!trough && c.Z >= Map.WaterLevel(c.X, c.Y, Tick)) return;
         c.Needs[Need.Water] = Math.Min(1, c.Needs[Need.Water] + Config.Needs.WaterGain);
         c.Drinks++;
         Raise(SimEventType.Drank, c);
@@ -3203,13 +3059,15 @@ public sealed class Simulation
         if (!FedEnoughToBreed(c) || !FedEnoughToBreed(partner)) return; // breedMinFood: con hambre no se cría
         if (Tick < c.BreedReadyTick || Tick < partner.BreedReadyTick) return; // breedCooldownDays: crió hace poco
         if (Distance3(c, partner) >= Config.Movement.CollisionDistancePx) return;
-        if (pen != null)
+        if (HasPens)
         {
             if (!SameSide(c, partner)) return; // la cerca está entre los dos
-            // En el corral, solo con la pareja que eligió el jugador y los dos bien comidos.
-            if (InPen(c) && (partner != c.Partner || Math.Min(c.Needs[Need.Food], partner.Needs[Need.Food]) < pen.Config.BreedMinFood))
-                return;
-            if (InPen(c) && PenPopulation() >= pen.Config.Capacity) return; // el corral está lleno
+            // En un corral, solo con la pareja que eligió el jugador y los dos bien comidos.
+            if (EnclosureId(c) is int pen and > 0)
+            {
+                if (partner != c.Partner || Math.Min(c.Needs[Need.Food], partner.Needs[Need.Food]) < PenCfg.BreedMinFood) return;
+                if (PenPopulation(pen) >= enclosures[pen - 1].Capacity) return; // el corral está lleno
+            }
         }
 
         // Tener una cría cansa: cada padre pierde 1/3 de su comida, y la cría recibe 1/3 de la suma.

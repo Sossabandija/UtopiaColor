@@ -9,7 +9,8 @@ namespace UtopiaViewer;
 /// ve arriba a la derecha, está hacia allá. Arriba es el norte, como en el juego 2D y como mira la cámara del 3D al empezar.
 ///
 /// Muestra el terreno (los colores del mundo 2D), las cuevas de hibernación (triángulos grises; en el mapa grande, con
-/// cuántos duermen adentro), el corral y al jugador (una flecha hacia donde mira). Con
+/// cuántos duermen adentro), el granero (rojo), los corrales (amarillo) con sus cercas y al jugador (una flecha hacia donde
+/// mira). Con
 /// <see cref="ShowBeings"/> (la opción de desarrollador "Ver todo el mapa") muestra además los seres, en vivo: los animales
 /// del color de su gen, con el borde de su especie (como en el visor: azul los conejos, rojo los depredadores) y, con
 /// <see cref="ShowPlants"/>, las plantas como puntos chicos. Lo usan el minimapa y el mapa grande de <see cref="GameHud"/>.
@@ -24,6 +25,7 @@ public partial class MapView : Control
     static readonly Color PenFill = new(0.93f, 0.80f, 0.35f, 0.35f);
     static readonly Color PenLine = new(1.00f, 0.86f, 0.35f);
     static readonly Color Outline = new(0, 0, 0, 0.85f);
+    static readonly Color BarnColor = new(0.78f, 0.20f, 0.15f);
 
     public GameSession? Session { get; set; }
     /// <summary>Mostrar los animales (opción de desarrollador).</summary>
@@ -68,17 +70,38 @@ public partial class MapView : Control
         if (ShowBeings) DrawBeings(session, At);
         foreach (var cave in sim.Caves) DrawCave(At(cave.X, cave.Y), cave.Sleepers.Count);
 
-        if (sim.Pen is { } pen)
-        {
-            float h = Math.Max(3f * MarkScale, (float)pen.HalfSide * scale);
-            var rect = new Rect2(At(pen.CenterX, pen.CenterY) - new Vector2(h, h), new Vector2(2 * h, 2 * h));
-            DrawRect(rect, PenFill);
-            DrawRect(rect.Grow(1), Outline, filled: false, width: 1);
-            DrawRect(rect, PenLine, filled: false, width: 2);
-        }
+        DrawFarm(session, At, scale);
 
         DrawPlayer(middle, session.Facing);
         DrawRect(area, Border, filled: false, width: 2);
+    }
+
+    /// <summary>Los corrales (sus casillas), las cercas y el granero.</summary>
+    void DrawFarm(GameSession session, Func<double, double, Vector2> at, float scale)
+    {
+        var sim = session.Sim;
+        var map = sim.Map;
+        double t = map.TileSize;
+        float tile = (float)t * scale;
+        if (sim.Enclosures.Count > 0)
+            for (int x = 0; x < map.Size; x++)
+                for (int y = 0; y < map.Size; y++)
+                    if (sim.EnclosureId((x + 0.5) * t, (y + 0.5) * t) != 0)
+                        DrawRect(new Rect2(at((x + 0.5) * t, (y + 0.5) * t) - new Vector2(tile, tile) / 2, new Vector2(tile, tile)), PenFill);
+        float width = Math.Max(1.5f, 1.2f * MarkScale);
+        foreach (var e in sim.Fences)
+        {
+            var (a, b) = sim.EdgeEnds(e);
+            var mid = at((a.X + b.X) / 2, (a.Y + b.Y) / 2);
+            var along = e.Vertical ? new Vector2(0, tile / 2) : new Vector2(tile / 2, 0);
+            DrawLine(mid - along, mid + along, Outline, width + 2);
+            DrawLine(mid - along, mid + along, PenLine, width);
+        }
+        float side = Math.Max(4f * MarkScale, GameSession.BarnTiles * tile);
+        var barn = at((session.Barn.X + 0.5 * GameSession.BarnTiles) * t, (session.Barn.Y + 0.5 * GameSession.BarnTiles) * t);
+        var rect = new Rect2(barn - new Vector2(side, side) / 2, new Vector2(side, side));
+        DrawRect(rect.Grow(1), Outline);
+        DrawRect(rect, BarnColor);
     }
 
     static readonly Vector2[] Octagon = Enumerable.Range(0, 8).Select(i => Vector2.FromAngle(i * Mathf.Tau / 8)).ToArray();

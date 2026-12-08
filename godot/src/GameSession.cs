@@ -55,7 +55,7 @@ namespace UtopiaViewer;
 ///
 /// Jornada (opción del menú o --jornada; apagada, la simulación corre a 1× sin parar, como siempre): el jugador vive un día
 /// y duerme tres. El día va de las 5:30 a las 23:00 a una hora por minuto (17,5 minutos; la simulación corre ~10 veces más
-/// lento que a 1×, y el jugador camina más lento en la misma proporción: <see cref="WalkSpeed"/>). A las 22:30 se le avisa
+/// lento que a 1×, y el jugador camina y salta más lento en la misma proporción: <see cref="TimeScale"/>). A las 22:30 se le avisa
 /// y a las 23:00 se desmaya. Junto al granero puede dormir cuando quiera (Z, y Z otra vez para confirmar). Durmiendo (o
 /// desmayado), la simulación corre de fondo lo más rápido que puede hasta las 5:30 del cuarto día: cada ronda son 4 días,
 /// 1 vivido y 3 dormidos. Despierta frente a la puerta del granero.
@@ -358,11 +358,17 @@ public sealed class GameSession
     double TicksPerRealSecond => Jornada ? Sim.Config.World.TicksPerDay / 24.0 / (60 * JornadaMinutesPerHour) : TicksPerSecond;
 
     /// <summary>
+    /// Qué tan rápido pasa el tiempo comparado con 1×: 1, o en la jornada ~0,1. Lo del jugador va a este ritmo, como los
+    /// animales: caminar (<see cref="WalkSpeed"/>) y, en el 3D, el paso y el salto.
+    /// </summary>
+    public double TimeScale => TicksPerRealSecond / TicksPerSecond;
+
+    /// <summary>
     /// Velocidad del jugador ahora (px por segundo real): <see cref="WalkPxPerSecond"/> a 1×; en la jornada, más lento en la
     /// misma proporción que la simulación (~27 px/s, ~0,2 casillas por segundo), así que comparado con los animales camina
     /// igual que a 1×.
     /// </summary>
-    public float WalkSpeed => (float)(WalkPxPerSecond * TicksPerRealSecond / TicksPerSecond);
+    public float WalkSpeed => (float)(WalkPxPerSecond * TimeScale);
 
     void RunTicks(double delta)
     {

@@ -2705,13 +2705,14 @@ public sealed partial class Simulation
         double reach = Config.Movement.CollisionDistancePx;
         double bestValue = WalkCostPerPx(self), bestDistance = double.PositiveInfinity; // por debajo, no vale la pena
         double maxCalories = MaxMealCalories(self);
+        double whole = WholeFactor(self), fruit = FruitFactor(self);
         Creature? result = null;
         int rings = grid.RingsFor(range);
         if (rings < 0)
         {
             cellBuffer.Clear();
             for (int i = 0; i < grid.CellCount; i++) cellBuffer.Add(i);
-            ScanMeals(self, speciesList, range, reach, ref bestValue, ref bestDistance, ref result);
+            ScanMeals(self, speciesList, range, reach, whole, fruit, ref bestValue, ref bestDistance, ref result);
             return result;
         }
         for (int r = 0; r <= rings; r++)
@@ -2719,16 +2720,21 @@ public sealed partial class Simulation
             // Más allá, ni la mejor comida posible rinde más que lo que ya encontró.
             if (r > 0 && maxCalories / Math.Max((r - 1) * grid.CellSize, reach) < bestValue) break;
             grid.CollectRing(self.X, self.Y, r, cellBuffer);
-            ScanMeals(self, speciesList, range, reach, ref bestValue, ref bestDistance, ref result);
+            ScanMeals(self, speciesList, range, reach, whole, fruit, ref bestValue, ref bestDistance, ref result);
         }
         return result;
     }
 
-    void ScanMeals(Creature self, int[] speciesList, double range, double reach,
+    /// <param name="whole">WholeFactor de <paramref name="self"/>.</param>
+    /// <param name="fruit">FruitFactor de <paramref name="self"/>.</param>
+    void ScanMeals(Creature self, int[] speciesList, double range, double reach, double whole, double fruit,
         ref double bestValue, ref double bestDistance, ref Creature? result)
     {
         foreach (int s in speciesList)
         {
+            var sp = Species[s];
+            double rate = sp.Config.CaloriesRate;
+            double fruitCalories = sp.Plant.Dispersal?.Fruit is { } f ? f.Calories * fruit : 0;
             foreach (int cell in cellBuffer)
             {
                 foreach (var other in grid.Cell(s, cell))
@@ -2737,6 +2743,11 @@ public sealed partial class Simulation
                     if (HasPens && !SameSide(self, other)) continue; // al otro lado de la cerca: no lo ve
                     double d = Map.LoopDistance(self.X, self.Y, other.X, other.Y);
                     if (d >= range) continue;
+                    // Lo más que le podría dar (las mismas cuentas de BestMeal, sin ver si se lo puede comer, que es lo caro):
+                    // si ni eso rinde más que lo que ya encontró, lo salta. El resultado es el mismo que revisarlo.
+                    double most = whole > 0 ? rate * (other.IsPlant ? other.PlantSize : other.Needs[Need.Food]) * whole : 0;
+                    if (other.Fruits > 0 && fruitCalories > most) most = fruitCalories;
+                    if (most / Math.Max(d, reach) < bestValue) continue;
                     if (d > sightCutPx && ForestAt(other.X, other.Y)) continue; // en el bosque: de lejos no se lo ve
                     if (HiddenFrom(other, d)) continue; // escondido en una planta: no lo ve
                     if (BestMeal(self, other, out double calories) == MealKind.None) continue;

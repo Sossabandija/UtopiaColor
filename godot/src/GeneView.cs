@@ -14,6 +14,28 @@ public partial class GeneView : Control
     const int LineBins = 30;
     static ImageTexture? wheel;
 
+    // Los símbolos de los seres (radio 3,5 px, trazo 1,2 px) y los puntos de los alelos ocultos van en MultiMesh, una
+    // tanda por especie (ver MarkBatch2D: un DrawArc, un DrawCircle o un DrawRect sin relleno por ser era un polígono
+    // aparte para Godot, miles por cuadro). Mallas de radio 1, en el orden de DrawSymbol: cruz, cuadrado, círculo, triángulo.
+    const float SymbolRadius = 3.5f;
+    const float SymbolStroke = 1.2f / SymbolRadius;
+    const float HiddenDotRadius = 1.6f;
+    static readonly ArrayMesh[] SymbolMeshes =
+    [
+        MarkBatch2D.Build([.. MarkBatch2D.Segment(new(-1, -1), new(1, 1), SymbolStroke), .. MarkBatch2D.Segment(new(-1, 1), new(1, -1), SymbolStroke)]),
+        MarkBatch2D.Build(MarkBatch2D.Outline([new(-1, -1), new(1, -1), new(1, 1), new(-1, 1)], SymbolStroke)),
+        MarkBatch2D.Build(MarkBatch2D.Outline(MarkBatch2D.Regular(9), SymbolStroke)), // DrawArc de 10 puntos: 9 lados
+        MarkBatch2D.Build(MarkBatch2D.Outline([new(0, -1), new(1, 1), new(-1, 1)], SymbolStroke)),
+    ];
+    readonly MarkBatch2D hiddenDots = new(MarkBatch2D.Octagon);
+    readonly List<MarkBatch2D> symbolBatches = []; // por especie (dos especies pueden tener la misma forma)
+
+    // Vista de madrigueras: el anillo de los colores que entran (una malla con el borde oscuro y encima el claro; el radio
+    // es igual para todas y se rearma si cambia) y el punto de su color, con su borde negro.
+    float ringRadius = -1;
+    MarkBatch2D? burrowRings;
+    readonly MarkBatch2D burrowDots = new(MarkBatch2D.Octagon);
+
     Simulation? sim;
     GeneDef? gene;
     /// <summary>Especie con madrigueras de un solo color que se está mostrando (vista de madrigueras), o null.</summary>
@@ -117,7 +139,16 @@ public partial class GeneView : Control
         DrawArc(center, radius, 0, Mathf.Tau, 96, new Color(1, 1, 1, 0.5f), 1.5f, true);
         DrawSymbols(center, radius, [sp.Index], s => Palette.ForSpecies(s).Darkened(0.55f) with { A = 0.35f });
 
-        float r = (float)sp.Config.Burrows!.MaxColorDistance!.Value * radius;
+        float r = Math.Max(4, (float)sp.Config.Burrows!.MaxColorDistance!.Value * radius);
+        if (r != ringRadius)
+        {
+            ringRadius = r;
+            // Como DrawArc de 48 puntos, suavizado: 3,2 px oscuros y encima 1,4 px claros.
+            burrowRings = new MarkBatch2D(MarkBatch2D.Rings(47, 1 / r, (3.2f / r, new Color(0, 0, 0, 0.8f)), (1.4f / r, new Color(1, 1, 1, 0.9f))));
+        }
+        burrowRings!.Clear();
+        burrowDots.Clear();
+        Vector2? minePosition = null; // la madriguera del seleccionado: su anillo va encima de todos, en amarillo
         int colored = 0, open = 0;
         foreach (var b in sim!.Burrows)
         {
@@ -129,13 +160,19 @@ public partial class GeneView : Control
             }
             colored++;
             var p = ToScreen(bc, center, radius);
-            bool mine = Selected?.Burrow == b;
-            DrawArc(p, r, 0, Mathf.Tau, 48, new Color(0, 0, 0, 0.8f), 3.2f, true);
-            DrawArc(p, r, 0, Mathf.Tau, 48, mine ? new Color(1, 0.85f, 0.2f) : new Color(1, 1, 1, 0.9f), mine ? 2.2f : 1.4f, true);
+            if (Selected?.Burrow == b) minePosition = p;
+            else burrowRings.Add(p, r, Colors.White);
             float dot = 3 + 2.5f * b.Claims / b.Capacity;
-            DrawCircle(p, dot + 1.3f, Colors.Black);
-            DrawCircle(p, dot, Palette.FromDisk(bc));
+            burrowDots.Add(p, dot + 1.3f, Colors.Black);
+            burrowDots.Add(p, dot, Palette.FromDisk(bc));
         }
+        burrowRings.Draw(this);
+        if (minePosition is { } mp)
+        {
+            DrawArc(mp, r, 0, Mathf.Tau, 48, new Color(0, 0, 0, 0.8f), 3.2f, true);
+            DrawArc(mp, r, 0, Mathf.Tau, 48, new Color(1, 0.85f, 0.2f), 2.2f, true);
+        }
+        burrowDots.Draw(this); // los puntos, encima de todos los anillos
 
         var font = Palette.Font;
         var pos = new Vector2(10, Size.Y - 8);
@@ -277,6 +314,7 @@ public partial class GeneView : Control
     {
         int g = gene!.Index;
         // Genética diploide: primero los alelos ocultos, como puntos tenues debajo de los símbolos.
+        hiddenDots.Clear();
         foreach (int s in shown)
         {
             if (sim!.Species[s].Config.Diploid == null) continue;
@@ -287,19 +325,24 @@ public partial class GeneView : Control
             {
                 if (c.Species != s || k++ % stride != 0 || c.Alleles is not { } al) continue;
                 int h = c.HiddenAllele(g);
-                if (h >= 0) DrawCircle(ToScreen(al[2 * g + h].Value, center, radius), 1.6f, faint);
+                if (h >= 0) hiddenDots.Add(ToScreen(al[2 * g + h].Value, center, radius), HiddenDotRadius, faint);
             }
         }
+        hiddenDots.Draw(this);
         foreach (int s in shown)
         {
             int stride = Math.Max(1, sim!.Population(s) / MaxSymbolsPerSpecies);
             int k = 0;
             var color = colorOf(s);
+            while (symbolBatches.Count <= s) symbolBatches.Add(new MarkBatch2D(SymbolMeshes[symbolBatches.Count % SymbolMeshes.Length]));
+            var symbols = symbolBatches[s];
+            symbols.Clear();
             foreach (var c in sim.Creatures)
             {
                 if (c.Species != s || k++ % stride != 0) continue;
-                DrawSymbol(s, ToScreen(c.Genes[g], center, radius), color);
+                symbols.Add(ToScreen(c.Genes[g], center, radius), SymbolRadius, color);
             }
+            symbols.Draw(this); // especie por especie, en el orden de shown: las raras quedan encima
         }
         if (Selected is { } sel)
         {
@@ -316,8 +359,11 @@ public partial class GeneView : Control
         }
     }
 
-    /// <summary>Símbolos del original: planta X, herbívoro cuadrado, carnívoro círculo.</summary>
-    void DrawSymbol(int species, Vector2 p, Color color, float r = 3.5f)
+    /// <summary>
+    /// Símbolos del original: planta X, herbívoro cuadrado, carnívoro círculo. Uno solo (la leyenda): los de los seres van
+    /// en MultiMesh, con las mismas formas (<see cref="SymbolMeshes"/>).
+    /// </summary>
+    void DrawSymbol(int species, Vector2 p, Color color, float r)
     {
         switch (species % 4)
         {

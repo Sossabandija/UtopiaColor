@@ -1,0 +1,48 @@
+// Zorros que gastan 3/4 de la comida con pausa entre crías, sobre el juego de hoy (2026-12-08), con los zorros llegando
+// el día 6 desde sus cuevas. Base: juego.json.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/gasto_pausa_juego.json --variants base,gasto075+pausa025,gasto075+pausa05
+//   (y con -s 33, las semillas 33-64)
+//
+// En experimentos/zorros_gasto_llegada.json (sobre el juego de antes, con los zorros desde el día 0), gastando 3/4 y con
+// medio día de pausa los zorros vivían mucho más (edad al morir ~29 horas contra ~8) y coexistía 56/64 contra 50/64.
+//
+// Variantes (pausa025 y pausa05 son la misma opción con distinto valor):
+//   gasto075   a los zorros la comida les baja 3/4 de lo de hoy (needRates[0] 12,375 en vez de 16,5).
+//   pausa025   después de tener una cría, los dos padres no crían de nuevo en 1/4 de día (breedCooldownDays).
+//   pausa05    medio día.
+//
+// Resultados (semillas 1-64, 100 días; base = juego.json, la variante llegan6+salen de experimentos/zorros_gasto_llegada.json,
+// que se corrió ahí):
+//
+//   variante            coexisten   McNemar   primera extinción
+//   base                  53/64               zorros 10 (días 11-12: 3; 43-90: 7), conejos 1 (día 82)
+//   gasto075+pausa025     41/64     p = 0,02  zorros 23 (días 11-15: 11; 45-95: 12)
+//   gasto075+pausa05      53/64     p = 1     zorros 10 (días 12-17: 7; 47-73: 3), conejos 1 (día 84)
+//
+// Cuánto viven los zorros (12 semillas, nacidos entre los días 6 y 24):
+//
+//                         nacen por zorro y día  edad al morir p50  pasan 1 día  vida p50/p75 (d)
+//     base                        2,3                  7,5 h              4%         1,1 / 1,2
+//     gasto075+pausa025           1,0                   22 h             46%         1,3 / 1,8
+//     gasto075+pausa05            0,6                   29 h             56%         1,9 / 2,6
+//
+// - Con la pausa, al llegar crecen más lento pero por más tiempo: en la base son ~110 el día 8 y los conejos bajan a ~116
+//   el día 9; con medio día de pausa, ~90 los días 9-10 y los conejos ~100 el día 11; con 6 horas, ~108 el día 9, los
+//   conejos ~60 los días 10-11 y quedan ~14 zorros el día 12 (semillas 1-32). Por eso hay más extinciones en los días
+//   11-17 (7 y 11 de 64, contra 3).
+// - Con medio día de pausa, 13-23% menos zorros en la primera primavera y el segundo verano, y 36-43% más conejos en el
+//   segundo verano; las extinciones de después del día 40 bajan (3 contra 7), quizá por ruido.
+// No adoptado.
+{
+  "base": "../juego.json",
+  "days": 100,
+  "runs": 32,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "gasto075": { "species": [ { "name": "carnivoro", "needRates": [ 12.375, 5.0, 4.32, 0, 0, -60 ] } ] },
+    "pausa025": { "species": [ { "name": "carnivoro", "breedCooldownDays": 0.25 } ] },
+    "pausa05": { "species": [ { "name": "carnivoro", "breedCooldownDays": 0.5 } ] }
+  }
+}

@@ -1,0 +1,13 @@
+<Project>
+  <!--
+    Todo compila optimizado, también en Debug: el juego y el visor de Godot (que siempre cargan la compilación Debug), la
+    simulación y los tests. Sin esto, Debug corre la simulación ~4 veces más lento (los resultados son idénticos: misma
+    huella). Con optimización, los tests bajan de ~3 min a ~45 s y el juego arranca en ~1/3 del tiempo.
+
+    Para depurar paso a paso sigue sirviendo F5 en VS Code: launch.json le pide al depurador que no optimice
+    (suppressJITOptimizations) y que no se salte este código (justMyCode: false).
+  -->
+  <PropertyGroup>
+    <Optimize>true</Optimize>
+  </PropertyGroup>
+</Project>

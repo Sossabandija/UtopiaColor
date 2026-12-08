@@ -32,6 +32,8 @@ En la vista *Ejecutar y depurar* (Ctrl+Shift+D) hay cuatro opciones; F5 abre la 
 
 Las configuraciones están en `.vscode/launch.json`. Si Godot está en otra carpeta, cambia `"program"` en las tres opciones que abren Godot. Ctrl+Shift+B solo compila.
 
+Godot siempre carga la compilación *Debug*, pero el proyecto la compila optimizada (`Directory.Build.props`, en la raíz del repo): sin eso la simulación corre ~4 veces más lenta dentro del juego. Al depurar con F5, `launch.json` le pide al depurador que no optimice (`suppressJITOptimizations`), así que paso a paso todo se ve como antes; solo ese rato corre lento.
+
 Las configuraciones se leen de `sim/configs/*.json` y de `sim/configs/guardadas/*.json` (las que se guardan desde **Ajustes**). Si editas un JSON, basta con apretar **Reiniciar**: no hay que recompilar.
 
 ### Si Godot se ve todo gris

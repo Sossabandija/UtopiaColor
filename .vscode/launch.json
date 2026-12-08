@@ -1,6 +1,9 @@
 // F5 en VS Code: compila y abre Godot con el depurador de C# conectado: el juego en 3D o el visor (se elige en la lista de
 // "Ejecutar y depurar"; VS Code recuerda la última).
 // Los breakpoints funcionan en godot/src y en sim/UtopiaSim.Core (la simulación).
+// Todo compila optimizado (Directory.Build.props, en la raíz): para depurar paso a paso, cada configuración le pide al
+// depurador que no optimice (suppressJITOptimizations) y que no se salte este código (justMyCode: false). Así, solo al
+// depurar corre lento.
 // Requiere la extensión "C#" (ms-dotnettools.csharp).
 // Si Godot 4.6 .NET está en otra carpeta, cambia "program" en las configuraciones de Godot.
 {
@@ -16,7 +19,9 @@
       "args": ["--path", "${workspaceFolder}/godot", "res://Juego3D.tscn"],
       "cwd": "${workspaceFolder}/godot",
       "console": "internalConsole",
-      "stopAtEntry": false
+      "stopAtEntry": false,
+      "justMyCode": false,
+      "suppressJITOptimizations": true
     },
     {
       "name": "Visor Godot (debug)",
@@ -27,7 +32,9 @@
       "args": ["--path", "${workspaceFolder}/godot"],
       "cwd": "${workspaceFolder}/godot",
       "console": "internalConsole",
-      "stopAtEntry": false
+      "stopAtEntry": false,
+      "justMyCode": false,
+      "suppressJITOptimizations": true
     },
     {
       // Pregunta la configuración y la semilla antes de abrir.
@@ -39,7 +46,9 @@
       "args": ["--path", "${workspaceFolder}/godot", "--", "--config", "${input:config}", "--seed", "${input:seed}"],
       "cwd": "${workspaceFolder}/godot",
       "console": "internalConsole",
-      "stopAtEntry": false
+      "stopAtEntry": false,
+      "justMyCode": false,
+      "suppressJITOptimizations": true
     },
     {
       // La simulación sin gráficos (UtopiaSim.Headless): 5 días de ecosistema.json, resultados en sim/runs/debug.
@@ -51,7 +60,9 @@
       "args": ["-c", "configs/ecosistema.json", "-d", "5", "-o", "runs/debug"],
       "cwd": "${workspaceFolder}/sim",
       "console": "integratedTerminal",
-      "stopAtEntry": false
+      "stopAtEntry": false,
+      "justMyCode": false,
+      "suppressJITOptimizations": true
     }
   ],
   "inputs": [

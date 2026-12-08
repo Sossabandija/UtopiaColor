@@ -14,7 +14,7 @@ namespace UtopiaViewer;
 /// <see cref="ShowBeings"/> (la opción de desarrollador "Ver todo el mapa") muestra además los seres, en vivo: los animales
 /// del color de su gen, con el borde de su especie (como en el visor: azul los conejos, rojo los depredadores) y, con
 /// <see cref="ShowPlants"/>, las plantas como puntos chicos. Lo usan el minimapa y el mapa grande de <see cref="GameHud"/>.
-/// Los seres se dibujan como cuadrados y octágonos, no círculos: son ~1.500 por cuadro.
+/// Los seres son miles por cuadro: se dibujan como cuadrados y octágonos en dos MultiMesh (<see cref="MarkBatch2D"/>).
 /// </summary>
 public partial class MapView : Control
 {
@@ -76,6 +76,12 @@ public partial class MapView : Control
         DrawRect(area, Border, filled: false, width: 2);
     }
 
+    // Las casillas de los corrales y de los surcos: se buscan en el mapa entero solo cuando cambia la granja
+    // (Simulation.FarmVersion), no en cada cuadro.
+    readonly List<(int X, int Y)> penTiles = [];
+    readonly List<(int X, int Y)> furrowTiles = [];
+    int farmVersion = -1;
+
     /// <summary>Los surcos, los corrales (sus casillas), las cercas y el granero.</summary>
     void DrawFarm(GameSession session, Func<double, double, Vector2> at, float scale)
     {
@@ -83,12 +89,20 @@ public partial class MapView : Control
         var map = sim.Map;
         double t = map.TileSize;
         float tile = (float)t * scale;
-        if (sim.Enclosures.Count > 0)
-            for (int x = 0; x < map.Size; x++)
-                for (int y = 0; y < map.Size; y++)
-                    if (sim.EnclosureId((x + 0.5) * t, (y + 0.5) * t) != 0)
-                        DrawRect(new Rect2(at((x + 0.5) * t, (y + 0.5) * t) - new Vector2(tile, tile) / 2, new Vector2(tile, tile)), PenFill);
-        foreach (var (x, y) in sim.Furrows()) FurrowView.DrawFurrow(this, at((x + 0.5) * t, (y + 0.5) * t), Math.Max(2f, tile));
+        if (sim.FarmVersion != farmVersion)
+        {
+            farmVersion = sim.FarmVersion;
+            penTiles.Clear();
+            if (sim.Enclosures.Count > 0)
+                for (int x = 0; x < map.Size; x++)
+                    for (int y = 0; y < map.Size; y++)
+                        if (sim.EnclosureId((x + 0.5) * t, (y + 0.5) * t) != 0) penTiles.Add((x, y));
+            furrowTiles.Clear();
+            furrowTiles.AddRange(sim.Furrows());
+        }
+        foreach (var (x, y) in penTiles)
+            DrawRect(new Rect2(at((x + 0.5) * t, (y + 0.5) * t) - new Vector2(tile, tile) / 2, new Vector2(tile, tile)), PenFill);
+        foreach (var (x, y) in furrowTiles) FurrowView.DrawFurrow(this, at((x + 0.5) * t, (y + 0.5) * t), Math.Max(2f, tile));
         float width = Math.Max(1.5f, 1.2f * MarkScale);
         foreach (var e in sim.Fences)
         {
@@ -105,36 +119,35 @@ public partial class MapView : Control
         DrawRect(rect, BarnColor);
     }
 
-    static readonly Vector2[] Octagon = Enumerable.Range(0, 8).Select(i => Vector2.FromAngle(i * Mathf.Tau / 8)).ToArray();
-    readonly Vector2[] shape = new Vector2[8];
+    // Los seres van en dos tandas, una llamada de dibujo cada una (ver MarkBatch2D: dibujarlos uno a uno con
+    // DrawColoredPolygon dejaba el juego con "Ver todo" a 16–28 fps).
+    readonly MarkBatch2D plantMarks = new(MarkBatch2D.Square);
+    readonly MarkBatch2D animalMarks = new(MarkBatch2D.Octagon);
 
     void DrawBeings(GameSession session, Func<double, double, Vector2> at)
     {
         var sim = session.Sim;
         if (ShowPlants)
         {
-            float plant = Math.Max(1.5f, 1.6f * MarkScale);
-            var size = new Vector2(plant, plant);
+            float half = Math.Max(1.5f, 1.6f * MarkScale) / 2;
+            plantMarks.Clear();
             foreach (var c in sim.Creatures)
             {
                 if (c.Dead || !c.IsPlant) continue;
-                DrawRect(new Rect2(at(c.X, c.Y) - size / 2, size), Palette.ForCreature(c, session.ColorGene) with { A = 0.8f });
+                plantMarks.Add(at(c.X, c.Y), half, Palette.ForCreature(c, session.ColorGene) with { A = 0.8f });
             }
+            plantMarks.Draw(this);
         }
         float animal = 2.4f * MarkScale;
+        animalMarks.Clear();
         foreach (var c in sim.Creatures)
         {
             if (c.Dead || c.IsPlant) continue;
             var p = at(c.X, c.Y);
-            DrawOctagon(p, animal + 1, Palette.ForSpecies(c.Species));
-            DrawOctagon(p, animal, Palette.ForCreature(c, session.ColorGene));
+            animalMarks.Add(p, animal + 1, Palette.ForSpecies(c.Species)); // el borde, del color de la especie
+            animalMarks.Add(p, animal, Palette.ForCreature(c, session.ColorGene));
         }
-    }
-
-    void DrawOctagon(Vector2 at, float radius, Color color)
-    {
-        for (int i = 0; i < 8; i++) shape[i] = at + Octagon[i] * radius;
-        DrawColoredPolygon(shape, color);
+        animalMarks.Draw(this);
     }
 
     static readonly Color CaveRock = new(0.62f, 0.60f, 0.58f);

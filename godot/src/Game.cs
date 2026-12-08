@@ -49,6 +49,11 @@ public partial class Game : Node
 
     public override void _Process(double delta)
     {
+        if (session.Sleeping)
+        {
+            session.Update(delta); // la simulación corre de fondo; la pantalla de dormir tapa el mundo, que no se redibuja
+            return;
+        }
         var dir = Vector2.Zero;
         if (Input.IsPhysicalKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) dir.Y -= 1;
         if (Input.IsPhysicalKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) dir.Y += 1;

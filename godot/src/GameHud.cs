@@ -20,6 +20,8 @@ namespace UtopiaViewer;
 /// la sesión desde el día 1 (N pasa al siguiente), y a la izquierda los genes, como en el visor: cómo se reparte cada gen en
 /// cada especie, con los alelos ocultos en tenue, y marcado el conejo al alcance o el elegido (H pasa al gen siguiente).
 /// El menú no pausa (para eso, P).
+/// En el menú está también la jornada (<see cref="GameSession.Jornada"/>): mientras duerme, una pantalla oscura tapa todo y
+/// muestra los días que pasan.
 ///
 /// Con la opción --screenshot guarda una captura a los ~2,5 s (alcanza a medir los cuadros por segundo), escribe cómo está
 /// el juego y cierra.
@@ -72,6 +74,10 @@ public partial class GameHud : CanvasLayer
     Control hotbar = null!;
     Control menu = null!;
     CheckButton devMapBox = null!;
+    CheckButton jornadaBox = null!;
+    Control sleepScreen = null!;
+    Label sleepLabel = null!;
+    ProgressBar sleepBar = null!;
     CheckButton devChartsBox = null!;
     Control chartsPanel = null!;
     ChartPanel charts = null!;
@@ -135,6 +141,7 @@ public partial class GameHud : CanvasLayer
         BuildInventory();
         BuildControls();
         BuildHotbar();
+        BuildSleepScreen(); // al final: queda encima de todo
 
         Session.BagChanged += RefreshBag;
         RefreshBag();
@@ -157,6 +164,14 @@ public partial class GameHud : CanvasLayer
 
     public override void _Process(double delta)
     {
+        sleepScreen.Visible = Session.Sleeping;
+        if (Session.Sleeping)
+        {
+            sleepLabel.Text = Session.SleepText;
+            sleepBar.Value = Session.SleepProgress;
+            if (inventoryPanel.Visible) ShowInventory(false);
+        }
+        if (jornadaBox.ButtonPressed != Session.Jornada) jornadaBox.SetPressedNoSignal(Session.Jornada);
         clockLabel.Text = Session.ClockText;
         keysLabel.Text = $"I: inventario · Esc: menú y controles · M: mapa  ·  {Engine.GetFramesPerSecond():0} fps";
         moneyLabel.Text = Session.MoneyText;
@@ -256,6 +271,16 @@ public partial class GameHud : CanvasLayer
         var mapButton = MakeButton("Mapa (M)");
         mapButton.Pressed += () => ShowMap(true);
         column.AddChild(mapButton);
+
+        column.AddChild(new HSeparator());
+        column.AddChild(MakeLabel("Juego", 15, Palette.TextDim));
+        jornadaBox = new CheckButton { Text = "Jornada: vivir un día y dormir tres", FocusMode = Control.FocusModeEnum.None,
+                                       ButtonPressed = Session.Jornada };
+        jornadaBox.Toggled += Session.SetJornada;
+        column.AddChild(jornadaBox);
+        column.AddChild(Hint($"El día va de las 5:30 a las 23:00, una hora por minuto (17,5 minutos). Duermes en el granero (Z); " +
+                             $"a las 23:00 te desmayas. Durmiendo pasan {GameSession.SleepDays} días más, de fondo. Apagada, el " +
+                             "tiempo corre a 1×, como siempre."));
 
         column.AddChild(new HSeparator());
         column.AddChild(MakeLabel("Desarrollador", 15, Palette.TextDim));
@@ -441,6 +466,32 @@ public partial class GameHud : CanvasLayer
             label.CustomMinimumSize = new Vector2(620, 0);
             grid.AddChild(label);
         }
+    }
+
+    /// <summary>
+    /// La pantalla de dormir (jornada): oscura, encima de todo, con el día y la hora que van pasando y cuánto falta para las
+    /// 5:30. Mientras tanto la simulación corre de fondo.
+    /// </summary>
+    void BuildSleepScreen()
+    {
+        var screen = new ColorRect { Color = new Color(0.02f, 0.03f, 0.06f), Visible = false, MouseFilter = Control.MouseFilterEnum.Stop };
+        screen.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        AddChild(screen);
+        sleepScreen = screen;
+        var column = new VBoxContainer { Alignment = BoxContainer.AlignmentMode.Center };
+        column.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        column.AddThemeConstantOverride("separation", 14);
+        screen.AddChild(column);
+        column.AddChild(new Label { Text = "zZ", HorizontalAlignment = HorizontalAlignment.Center, LabelSettings = new LabelSettings { FontSize = 48, FontColor = Palette.Sleep } });
+        sleepLabel = MakeLabel("", 20, Colors.White);
+        sleepLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        column.AddChild(sleepLabel);
+        sleepBar = new ProgressBar { MinValue = 0, MaxValue = 1, Step = 0, ShowPercentage = false, CustomMinimumSize = new Vector2(360, 10),
+                                     SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter };
+        column.AddChild(sleepBar);
+        var note = MakeLabel("La simulación corre de fondo mientras duermes.", 14, Palette.TextDim);
+        note.HorizontalAlignment = HorizontalAlignment.Center;
+        column.AddChild(note);
     }
 
     void ShowControls(bool on)

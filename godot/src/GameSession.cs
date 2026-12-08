@@ -52,6 +52,12 @@ namespace UtopiaViewer;
 ///
 /// Desde el inicio anota lo que muestran los gráficos del visor (<see cref="History"/> y <see cref="Metrics"/>), para el menú
 /// de desarrollador: medir cuesta ~2 ms cada 450 ticks (15 s de juego).
+///
+/// Jornada (opción del menú o --jornada; apagada, la simulación corre a 1× sin parar, como siempre): el jugador vive un día
+/// y duerme tres. El día va de las 5:30 a las 23:00 a una hora por minuto (17,5 minutos; la simulación corre ~10 veces más
+/// lento que a 1×). A las 22:30 se le avisa y a las 23:00 se desmaya. Junto al granero puede dormir cuando quiera (Z, y Z
+/// otra vez para confirmar). Durmiendo (o desmayado), la simulación corre de fondo lo más rápido que puede hasta las 5:30
+/// del cuarto día: cada ronda son 4 días, 1 vivido y 3 dormidos. Despierta frente a la puerta del granero.
 /// </summary>
 public sealed class GameSession
 {
@@ -90,6 +96,21 @@ public sealed class GameSession
     /// <summary>A qué distancia (px) alcanza un comedero o un bebedero para llenarlo o sacarlo.</summary>
     const double FeederReachPx = 90;
 
+    /// <summary>Jornada: a qué hora despierta, desde qué hora se le avisa que vaya a dormir y a qué hora se desmaya.</summary>
+    public const double WakeHour = 5.5, LateHour = 22.5, FaintHour = 23;
+    /// <summary>Jornada: minutos reales por hora del día (de 5:30 a 23:00, 17,5 minutos).</summary>
+    public const double JornadaMinutesPerHour = 1;
+    /// <summary>Jornada: días enteros que pasan durmiendo, además de la noche (por ronda, 1 vivido y 3 dormidos).</summary>
+    public const int SleepDays = 3;
+    /// <summary>
+    /// Durmiendo: cuánto simula por cuadro (la pantalla de dormir sigue a ~20 cuadros por segundo). La noche tarda lo que
+    /// cuesta simular esos ~3,3-4 días: con juego.json en los días 3-7, ~10 s (~1.800 ticks por segundo, igual que en la
+    /// consola; dibujar casi no resta).
+    /// </summary>
+    const double SleepFrameSeconds = 0.050;
+    /// <summary>Cuánto espera la segunda Z que confirma que se va a dormir.</summary>
+    const double SleepConfirmSeconds = 3;
+
     readonly List<Creature> bag = [];
     readonly List<Creature> plantBag = [];
     readonly int[] harvested = new int[Enum.GetValues<HarvestKind>().Length]; // cuántas cosechó en total (para las estadísticas)
@@ -104,6 +125,11 @@ public sealed class GameSession
     double pendingTicks;
     string message = "";
     double messageLeft;
+    long sleepFromTick, sleepUntilTick = -1; // durmiendo: desde y hasta qué tick (-1: despierto)
+    string wakeMessage = "";
+    int pennedAtBedtime;                     // conejos en los corrales al dormirse (para contar al despertar)
+    double sleepConfirmLeft;                 // dijo Z una vez: la segunda, antes de que se acabe, lo hace dormir
+    bool lateWarned;                         // ya se le avisó a las 22:30 de hoy
 
     public GameSession(GameOptions options)
     {
@@ -124,7 +150,7 @@ public sealed class GameSession
         double tile = Sim.Map.TileSize;
         (X, Y) = options.StartTile is { } t ? ((t.X + 0.5) * tile, (t.Y + 0.5) * tile) : StartPosition();
         Barn = PlaceBarn(X, Y);
-        if (options.StartTile == null) (X, Y) = (Sim.Map.Wrap((Barn.X + 0.5 * BarnTiles) * tile), Sim.Map.Wrap((Barn.Y + BarnTiles + 0.4) * tile));
+        if (options.StartTile == null) (X, Y) = BarnDoor;
         ShopOpen = options.OpenShop;
         var autoPen = options.AutoPen ? AutoBuildPen() : null;
         for (int i = 0; i < options.AutoCatch; i++) AutoCatch();
@@ -134,8 +160,9 @@ public sealed class GameSession
         if (options.Move is { } move)
             (X, Y) = (Sim.Map.Wrap(X + move.X * Sim.Map.TileSize), Sim.Map.Wrap(Y + move.Y * Sim.Map.TileSize));
         if (RabbitHours is { } rest) Say($"Los conejos descansan escondidos {rest}: búscalos el resto del día.", StartMessageSeconds);
+        if (options.Jornada) SetJornada(true);
         if (options.Script != null) RunScript(options.Script);
-        Sim.SetPlayer(X, Y);
+        if (!Sleeping) Sim.SetPlayer(X, Y);
     }
 
     public Simulation Sim { get; }
@@ -189,6 +216,7 @@ public sealed class GameSession
     /// </summary>
     public void Walk(double dirX, double dirY, double distancePx)
     {
+        if (Sleeping) return;
         Facing = (float)Math.Atan2(dirY, dirX);
         double nx = Sim.Map.Wrap(X + dirX * distancePx);
         if (!Underwater(nx, Y) && !Sim.IsBuilt(nx, Y)) X = nx;
@@ -207,9 +235,16 @@ public sealed class GameSession
     /// </summary>
     public void Update(double delta)
     {
+        if (Sleeping)
+        {
+            SleepSome();
+            return;
+        }
         Sim.SetPlayer(X, Y);
         if (ShopOpen && !NearBarn) ShopOpen = false; // se alejó del granero
         if (!Paused && !ShopOpen && !InventoryOpen) RunTicks(delta);
+        if (Jornada && CheckJornadaClock()) return; // se desmayó: empieza a dormir
+        if (sleepConfirmLeft > 0) sleepConfirmLeft -= delta;
         if (fenceMode != null)
         {
             if (Input.IsPhysicalKeyPressed(Key.C)) PaintFence(FenceTarget, verbose: false); // mantiene C y camina
@@ -231,6 +266,8 @@ public sealed class GameSession
     /// </summary>
     public bool HandleKey(Key key)
     {
+        if (Sleeping) return true; // durmiendo no hace nada
+        if (key != Key.Z) sleepConfirmLeft = 0; // otra tecla: ya no era para dormir
         if (ShopOpen && key >= Key.Key1 && key <= Key.Key9)
         {
             Buy((int)(key - Key.Key1));
@@ -259,6 +296,7 @@ public sealed class GameSession
             case Key.F: FeederKey(); break;
             case Key.B: PlaceTroughAhead(); break;
             case Key.R: PairUp(); break;
+            case Key.Z: SleepKey(); break;
             case Key.P: Paused = !Paused; break;
             default: return false;
         }
@@ -281,6 +319,7 @@ public sealed class GameSession
         ("F", "Poner el comedero que llevas o, junto a uno, echarle alimento"),
         ("B", "Poner el bebedero que llevas"),
         ("R", "En un corral: R junto a un conejo lo elige y R junto a otro los empareja"),
+        ("Z", "Con la jornada (en el menú): junto al granero, dormir (Z otra vez para confirmar). Pasan 3 días más y despiertas a las 5:30"),
         ("P", "Pausa (se puede seguir caminando)"),
         ("M", "Mapa"),
         ("Esc", "Menú, o cerrar lo que esté abierto"),
@@ -314,9 +353,12 @@ public sealed class GameSession
         return result;
     }
 
+    /// <summary>Ticks por segundo real: 1× (30), o en la jornada los de una hora del día por minuto (~3,1).</summary>
+    double TicksPerRealSecond => Jornada ? Sim.Config.World.TicksPerDay / 24.0 / (60 * JornadaMinutesPerHour) : TicksPerSecond;
+
     void RunTicks(double delta)
     {
-        pendingTicks += TicksPerSecond * delta;
+        pendingTicks += TicksPerRealSecond * delta;
         var clock = Stopwatch.StartNew();
         while (pendingTicks >= 1)
         {
@@ -335,6 +377,139 @@ public sealed class GameSession
         Sim.Step();
         History.Observe(Sim);
         Metrics.Observe(Sim);
+    }
+
+    // ------------------------------------------------------------------ jornada: vivir un día, dormir tres
+
+    /// <summary>¿Está prendida la jornada? (Ver la descripción de la clase.)</summary>
+    public bool Jornada { get; private set; }
+    /// <summary>¿Está durmiendo (o desmayado), mientras la simulación corre de fondo hasta las 5:30?</summary>
+    public bool Sleeping => sleepUntilTick >= 0;
+    /// <summary>¿Se desmayó (en vez de irse a dormir)?</summary>
+    public bool Fainted { get; private set; }
+    /// <summary>Durmiendo: cuánto de la noche ya pasó (0-1).</summary>
+    public double SleepProgress => Sleeping ? Math.Clamp((double)(Sim.Tick - sleepFromTick) / Math.Max(1, sleepUntilTick - sleepFromTick), 0, 1) : 0;
+    /// <summary>Durmiendo: qué día y hora va en la simulación, y hasta cuándo duerme.</summary>
+    public string SleepText => $"{(Fainted ? "Desmayado" : "Durmiendo")} en el granero…\nDía {(int)Sim.Day + 1}, {ClockHour(Sim.Hour)}  ·  " +
+                               $"despiertas el día {sleepUntilTick / Sim.Config.World.TicksPerDay + 1} a las {HourText(WakeHour)}";
+    /// <summary>Frente a la puerta del granero (donde parte el juego y donde despierta).</summary>
+    public (double X, double Y) BarnDoor =>
+        (Sim.Map.Wrap((Barn.X + 0.5 * BarnTiles) * Sim.Map.TileSize), Sim.Map.Wrap((Barn.Y + BarnTiles + 0.4) * Sim.Map.TileSize));
+
+    bool AwakeHours(double hour) => hour >= WakeHour && hour < FaintHour;
+
+    /// <summary>
+    /// Prende o apaga la jornada. Si se prende de noche (de las 23:00 a las 5:30), amanece: la simulación corre de fondo hasta
+    /// las 5:30, sin los días extra de dormir.
+    /// </summary>
+    public void SetJornada(bool on)
+    {
+        if (on == Jornada) return;
+        Jornada = on;
+        sleepConfirmLeft = 0;
+        lateWarned = Sim.Hour >= LateHour;
+        if (!on)
+        {
+            if (!Sleeping) Say("Jornada apagada: el tiempo corre a 1×, sin desmayos.");
+            return;
+        }
+        if (!AwakeHours(Sim.Hour))
+        {
+            GoToSleep(NextWakeTick(extraDays: 0), fainted: false, "Amanece: empieza tu jornada.");
+            return;
+        }
+        Say($"Jornada: de 5:30 a 23:00, una hora por minuto. Duerme en el granero (Z): pasan {SleepDays} días más.", StartMessageSeconds);
+    }
+
+    /// <summary>El tick de las próximas 5:30, más <paramref name="extraDays"/> días.</summary>
+    long NextWakeTick(int extraDays)
+    {
+        long perDay = Sim.Config.World.TicksPerDay;
+        // Hacia arriba: a esa hora ya son las 5:30 (y no las 5:29,9, que todavía sería de noche).
+        long wake = Sim.Tick / perDay * perDay + (long)Math.Ceiling(WakeHour / 24 * perDay);
+        if (wake <= Sim.Tick) wake += perDay;
+        return wake + extraDays * perDay;
+    }
+
+    /// <summary>Después de correr la simulación: el aviso de las 22:30 y el desmayo de las 23:00. True si se desmayó.</summary>
+    bool CheckJornadaClock()
+    {
+        double hour = Sim.Hour;
+        if (!AwakeHours(hour))
+        {
+            GoToSleep(NextWakeTick(SleepDays), fainted: true,
+                $"Te desmayaste de cansancio a las {HourText(FaintHour)}. Despiertas en el granero: pasaron {SleepDays} días más.");
+            return true;
+        }
+        if (hour < LateHour) lateWarned = false;
+        else if (!lateWarned)
+        {
+            lateWarned = true;
+            Say($"Ya son las {HourText(LateHour)}: ve a dormir al granero (Z) antes de las {HourText(FaintHour)}, o te desmayas.", 15);
+        }
+        return false;
+    }
+
+    /// <summary>Z: junto al granero, dormir (la segunda Z lo confirma).</summary>
+    void SleepKey()
+    {
+        if (!Jornada)
+        {
+            Say("Dormir es parte de la jornada: préndela en el menú (Esc).");
+            return;
+        }
+        if (!NearBarn)
+        {
+            Say("Para dormir, ve al granero.");
+            return;
+        }
+        long wake = NextWakeTick(SleepDays);
+        long wakeDay = wake / Sim.Config.World.TicksPerDay + 1;
+        if (sleepConfirmLeft <= 0)
+        {
+            sleepConfirmLeft = SleepConfirmSeconds;
+            Say($"Z otra vez: dormir hasta el día {wakeDay} a las {HourText(WakeHour)} (pasan {SleepDays} días más).", SleepConfirmSeconds);
+            return;
+        }
+        GoToSleep(wake, fainted: false, $"Buenos días: pasaron {SleepDays} días mientras dormías.");
+    }
+
+    /// <summary>Se duerme (o se desmaya): desde ahora la simulación corre de fondo hasta <paramref name="untilTick"/>.</summary>
+    void GoToSleep(long untilTick, bool fainted, string onWake)
+    {
+        sleepFromTick = Sim.Tick;
+        sleepUntilTick = untilTick;
+        Fainted = fainted;
+        wakeMessage = onWake;
+        sleepConfirmLeft = 0;
+        ShopOpen = false;
+        Paused = false;
+        fenceMode = furrowMode = null;
+        messageLeft = 0;
+        pennedAtBedtime = Sim.PenPopulation();
+        Sim.ClearPlayer(); // está adentro del granero: nadie lo ve
+        GD.Print($"jornada: {(fainted ? "se desmaya" : "se duerme")} el día {(int)Sim.Day + 1} a las {ClockHour(Sim.Hour)}; " +
+                 $"despierta en el tick {untilTick} ({untilTick - Sim.Tick} ticks)");
+        sleepClock.Restart();
+    }
+
+    readonly Stopwatch sleepClock = new();
+
+    /// <summary>Durmiendo: simula lo que alcanza en este cuadro y, al llegar a las 5:30, despierta.</summary>
+    void SleepSome()
+    {
+        var clock = Stopwatch.StartNew();
+        while (Sim.Tick < sleepUntilTick && clock.Elapsed.TotalSeconds < SleepFrameSeconds) Step();
+        if (Sim.Tick < sleepUntilTick) return;
+
+        sleepUntilTick = -1;
+        pendingTicks = 0;
+        lateWarned = false;
+        (X, Y) = BarnDoor;
+        Sim.SetPlayer(X, Y);
+        string pens = Sim.Enclosures.Count > 0 ? $" En tus corrales hay {Sim.PenPopulation()} conejos (al dormirte, {pennedAtBedtime})." : "";
+        Say($"Día {(int)Sim.Day + 1}, {ClockHour(Sim.Hour)}. {wakeMessage}{pens}", StartMessageSeconds + 3);
+        GD.Print($"jornada: despierta el día {(int)Sim.Day + 1} a las {ClockHour(Sim.Hour)} (la noche tomó {sleepClock.Elapsed.TotalSeconds:0.0} s)");
     }
 
     // ------------------------------------------------------------------ atrapar y soltar
@@ -1108,7 +1283,7 @@ public sealed class GameSession
         {
             double day = Sim.Day, hours = day % 1 * 24;
             string season = Sim.Season is { } se ? $"  ·  {se.Name} {(int)Sim.SeasonDay + 1}/{Math.Ceiling(Sim.Config.Seasons!.LengthDays):0}" : "";
-            return $"Día {(int)day + 1}, {(int)hours:00}:{(int)(hours % 1 * 60):00}{season}{RabbitRestText}{(Paused ? "  ·  EN PAUSA" : "")}";
+            return $"Día {(int)day + 1}, {ClockHour(hours)}{season}{RabbitRestText}{JornadaText}{(Paused ? "  ·  EN PAUSA" : "")}";
         }
     }
 
@@ -1125,6 +1300,12 @@ public sealed class GameSession
         : null;
 
     static string HourText(double hour) => $"{(int)(hour % 24):00}:{(int)Math.Round(hour % 1 * 60):00}";
+
+    /// <summary>La hora del reloj (sin redondear los minutos hacia arriba: las 22:59,9 son las 22:59).</summary>
+    static string ClockHour(double hour) => $"{(int)hour:00}:{(int)(hour % 1 * 60):00}";
+
+    /// <summary>En la jornada: que está prendida o, desde las 22:30, que se vaya a dormir.</summary>
+    string JornadaText => !Jornada ? "" : Sim.Hour >= LateHour ? $"  ·  ¡a dormir antes de las {HourText(FaintHour)}! (Z en el granero)" : "  ·  jornada";
 
     /// <summary>El corral donde está el jugador (cuántos, parejas, comedero y bebedero), o cuántos corrales tiene.</summary>
     public string PenText
@@ -1213,7 +1394,7 @@ public sealed class GameSession
                 return $"Comedero: {feeder.Feed} de {Sim.MaxFeed}" + (feedPortions > 0 ? "  ·  F: echarle alimento" : "") + "  ·  T: sacarlo";
             if (ShowFurrowTarget) return FurrowPrompt;
             if (PlantTarget != null) return PlantPrompt(PlantTarget);
-            if (NearBarn) return "G: granero (vender la cosecha y comprar)";
+            if (NearBarn) return "G: granero (vender la cosecha y comprar)" + (Jornada ? "  ·  Z: dormir" : "");
             if (ShowFenceTarget)
             {
                 var edge = FenceTarget;
@@ -1405,6 +1586,7 @@ public sealed class GameSession
 ///   --shop (abre la tienda del granero)   --inventory (abre el inventario)   --controls (abre los controles)   --script "&lt;pasos&gt;" (teclas y movimientos al empezar; ver RunScript)   --auto-pair (con --auto-pen: empareja a dos y elige a un tercero)   --screenshot &lt;ruta.png&gt; (guarda una
 ///   captura a los ~2,5 s, escribe cómo está el juego y cierra)   --map (abre el mapa grande)   --menu (abre el menú)
 ///   --dev-map (opción de desarrollador: ver todo el mapa)   --dev-charts (opción de desarrollador: gráficos)
+///   --jornada (prende la jornada: vivir un día y dormir tres; sin --advance-days, parte el día 3 a las 5:30)
 ///   --chart &lt;n&gt; (con --dev-charts: el gráfico número n, desde 0)   --gene &lt;nombre&gt; (con --dev-charts: el gen que se
 ///   muestra, o "madrigueras")   --move &lt;dx&gt;,&lt;dy&gt; (después de lo demás, mueve al
 ///   jugador dx, dy casillas: para probar el mapa lejos del corral)
@@ -1434,6 +1616,8 @@ public sealed class GameOptions
     public int Chart { get; private set; } = -1;
     public string? Gene { get; private set; }
     public (int X, int Y)? Move { get; private set; }
+    /// <summary>Partir con la jornada prendida (vivir un día y dormir tres).</summary>
+    public bool Jornada { get; private set; }
 
     /// <summary>
     /// Lee las opciones comunes de <paramref name="args"/>. Las demás (las de cada vista) se las pasa a
@@ -1442,6 +1626,7 @@ public sealed class GameOptions
     public static GameOptions Parse(string[] args, Func<string, string, bool>? other = null)
     {
         var o = new GameOptions();
+        bool advanced = false;
         for (int i = 0; i < args.Length; i++)
         {
             string value = i + 1 < args.Length ? args[i + 1] : "";
@@ -1449,7 +1634,7 @@ public sealed class GameOptions
             {
                 case "--config": o.ConfigName = value; i++; break;
                 case "--seed": o.Seed = ulong.Parse(value, CultureInfo.InvariantCulture); i++; break;
-                case "--advance-days": o.AdvanceDays = double.Parse(value, CultureInfo.InvariantCulture); i++; break;
+                case "--advance-days": o.AdvanceDays = double.Parse(value, CultureInfo.InvariantCulture); advanced = true; i++; break;
                 case "--at": o.StartTile = Pair(value); i++; break;
                 case "--auto-catch": o.AutoCatch = int.Parse(value, CultureInfo.InvariantCulture); i++; break;
                 case "--auto-farm": o.AutoFarm = int.Parse(value, CultureInfo.InvariantCulture); i++; break;
@@ -1465,6 +1650,7 @@ public sealed class GameOptions
                 case "--map": o.OpenMap = true; break;
                 case "--menu": o.OpenMenu = true; break;
                 case "--dev-map": o.DevMap = true; break;
+                case "--jornada": o.Jornada = true; break;
                 case "--dev-charts": o.DevCharts = true; break;
                 case "--chart": o.Chart = int.Parse(value, CultureInfo.InvariantCulture); i++; break;
                 case "--gene": o.Gene = value; i++; break;
@@ -1474,6 +1660,7 @@ public sealed class GameOptions
                     break;
             }
         }
+        if (o.Jornada && !advanced) o.AdvanceDays = 2 + (GameSession.WakeHour + 0.01) / 24; // la jornada parte al amanecer (5:30 y algo)
         return o;
     }
 

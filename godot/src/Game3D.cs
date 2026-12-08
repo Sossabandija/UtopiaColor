@@ -89,6 +89,11 @@ public partial class Game3D : Node3D
 
     public override void _Process(double delta)
     {
+        if (session.Sleeping)
+        {
+            session.Update(delta); // la simulación corre de fondo; la pantalla de dormir tapa el mundo, que no se redibuja
+            return;
+        }
         Walk((float)delta);
         session.Update(delta);
         world.CameraDistance = distance;

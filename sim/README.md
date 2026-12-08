@@ -413,6 +413,18 @@ En el visor, los alelos ocultos aparecen como puntos tenues en el panel de genes
 
   Como valor fijo, `breedMinFood` 0,7 empeoró la coexistencia (`experimentos/criar_llenos.json`). Como rasgo heredable, la selección podría ajustarlo según haya muchas o pocas presas. Base natural: `ecosistema.json`.
 
+- **Mapa más grande, con calidad según la distancia al jugador** (2026-12-08), para el juego. Se acepta que esto cambie la simulación:
+  - cerca del jugador, dentro de un radio, la simulación completa, como ahora;
+  - alrededor, un anillo intermedio de transición;
+  - el resto del mapa, en baja calidad.
+
+  Lo que ya se sabe:
+  - **Qué abaratar.** Lo caro son los animales: ~75% del tick en `juego.json`, unos 355 ns por animal y tick en decidir y 213 en moverse. Crecer cuesta ~8 ns por planta, y `world.plantUpdateEvery` 10 acelera solo un 2-3%. La baja calidad tiene que abaratar a los animales lejanos: que decidan o se muevan menos seguido, o tratarlos como grupo.
+  - **Cuidado con el equilibrio.** Que los animales decidieran cada 2 ticks subió los herbívoros un 11-19%, y cada 3 rompió la coexistencia (`movement.decideEvery`, probado y sacado el 2026-11-28). Habrá que medir poblaciones y genes (`dieta`, `etapa`) dentro y fuera del radio.
+  - **Para qué la transición.** Evita los cortes bruscos en el borde: animales que cruzan, cazan o huyen de un lado a otro, o semillas que caen al otro lado.
+  - **Reproducibilidad.** Como la calidad dependería de dónde anda el jugador, una corrida ya no se repetiría solo con la configuración y la semilla. Conviene que sea solo para el juego y opcional, y que los experimentos (`--compare`) sigan en calidad completa; si entra al núcleo, debe ser parte de la clave del caché de corridas.
+  - **Otra opción para comparar.** Dividir el mapa en zonas separadas, cada una con su propia `Simulation` (sus colores, en otro hilo o poniéndose al día al visitarla), en vez de una calidad que baje con la distancia.
+
 ## Diferencias con el original de Processing
 
 1. **Azar con semilla.** Cada corrida es reproducible. No se reproduce la secuencia aleatoria exacta de Processing.

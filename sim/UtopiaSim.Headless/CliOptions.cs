@@ -20,6 +20,10 @@ sealed class CliOptions
     public bool WriteGenes { get; private set; }
     public bool StopWhenExtinct { get; private set; } = true;
     public int Parallel { get; private set; } = Environment.ProcessorCount;
+    /// <summary>Con --compare: reutilizar las corridas ya hechas y anotar las nuevas (ver RunCache). --no-cache lo apaga.</summary>
+    public bool UseCache { get; private set; } = true;
+    /// <summary>Dónde están las corridas ya hechas. Null = runs/cache.</summary>
+    public string? CacheDir { get; private set; }
     public bool ShowHelp { get; private set; }
 
     public static CliOptions Parse(string[] args)
@@ -47,6 +51,8 @@ sealed class CliOptions
                 case "--compare": o.ComparePath = Value(); break;
                 case "--variants": o.Variants = Value().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).ToList(); break;
                 case "-p" or "--parallel": o.Parallel = (int)ParseDouble(a, Value(), min: 1); break;
+                case "--no-cache": o.UseCache = false; break;
+                case "--cache": o.CacheDir = Value(); break;
                 case "-h" or "--help": o.ShowHelp = true; break;
                 default: throw new ArgumentException($"Opción desconocida: {a}");
             }
@@ -89,6 +95,9 @@ sealed class CliOptions
                                   y muestra en cuántas corridas sobreviven todas las especies.
                                   -d, -r, -s, -p y -o reemplazan lo que diga el experimento.
               --variants <a,b>    Con --compare, solo esas variantes (por ejemplo base,grande+suelo)
+              --no-cache          Con --compare, correr todo de nuevo: no reutilizar las corridas ya hechas
+                                  (misma configuración, semilla, días y programa) ni anotar las nuevas
+              --cache <carpeta>   Dónde están las corridas ya hechas (por defecto runs/cache)
           -p, --parallel <n>      Corridas en paralelo (por defecto, núcleos del PC)
           -h, --help              Esta ayuda
 

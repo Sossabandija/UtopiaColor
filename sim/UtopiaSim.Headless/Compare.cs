@@ -8,6 +8,7 @@ namespace UtopiaSim.Headless;
 /// <c>--compare experimento.json</c>: corre cada combinación de mecanismos con las mismas semillas
 /// y muestra en cuántas corridas coexisten todas las especies hasta el final.
 /// Cada corrida se detiene en su primera extinción: para esta pregunta no hace falta seguir.
+/// Las corridas ya hechas (misma configuración, semilla, días y programa) se copian de <see cref="RunCache"/>.
 /// </summary>
 static class Compare
 {
@@ -51,17 +52,21 @@ static class Compare
                           $"({firstSeed}..{firstSeed + (ulong)runs - 1}) × {days} días");
         Console.WriteLine("Cada corrida se detiene en su primera extinción (un animal con menos de 2 individuos cuenta como extinto).");
         Console.WriteLine($"Salida: {Path.GetFullPath(outDir)}");
-        Console.WriteLine();
 
         var names = variants[0].Config.Species.Select(s => s.Name).ToArray();
         var table = new Table(names, variants.Max(v => v.Name.Length), days);
-        Console.WriteLine(table.Header());
 
         var results = new RunResult[variants.Count][];
         for (int v = 0; v < variants.Count; v++) results[v] = new RunResult[runs];
         var remaining = Enumerable.Repeat(runs, variants.Count).ToArray();
         var consoleLock = new object();
         var total = Stopwatch.StartNew();
+        string RunDir(int v, ulong seed) => Path.Combine(outDir, variants[v].Name, $"seed-{seed}");
+        void Finished(int v)
+        {
+            Runner.WriteSummary(Path.Combine(outDir, variants[v].Name, "summary.csv"), results[v]);
+            lock (consoleLock) Console.WriteLine(table.Row(variants[v].Name, results[v]));
+        }
 
         // Las variantes más pesadas primero (mapa más grande, más plantas por casilla): así las corridas largas no quedan
         // para el final, cuando ya hay núcleos sin trabajo. El orden no cambia los resultados: cada corrida es independiente.
@@ -70,18 +75,46 @@ static class Compare
             .ThenBy(job => job % runs)
             .ThenBy(job => job / runs)
             .ToArray();
-        Runner.RunJobs(jobs.Length, opts.Parallel, k =>
+
+        // Las corridas ya hechas (misma configuración, semilla, días y programa) se copian en vez de correrlas de nuevo.
+        var cache = opts.UseCache ? new RunCache(opts.CacheDir ?? Path.Combine("runs", "cache")) : null;
+        var keys = variants.Select(v => cache?.Key(v.Json, settings)).ToArray();
+        var pending = new List<int>();
+        foreach (int job in jobs)
         {
-            int job = jobs[k];
+            int v = job / runs, i = job % runs;
+            ulong seed = firstSeed + (ulong)i;
+            if (cache?.TryReuse(keys[v]!, seed, RunDir(v, seed), settings) is { } done)
+            {
+                results[v][i] = done;
+                remaining[v]--;
+            }
+            else
+            {
+                pending.Add(job);
+            }
+        }
+        int reused = jobs.Length - pending.Count;
+        if (cache != null)
+            Console.WriteLine(reused > 0
+                ? $"Ya hechas: {reused} de {jobs.Length} corridas (misma configuración, semilla, días y programa), copiadas desde " +
+                  $"{Path.GetFullPath(cache.Root)}. --no-cache las corre de nuevo."
+                : $"Ninguna estaba hecha; las que se corran quedan anotadas en {Path.GetFullPath(cache.Root)} para la próxima vez.");
+        Console.WriteLine();
+        Console.WriteLine(table.Header());
+        for (int v = 0; v < variants.Count; v++)
+            if (remaining[v] == 0) Finished(v);
+
+        Runner.RunJobs(pending.Count, opts.Parallel, k =>
+        {
+            int job = pending[k];
             int v = job / runs, i = job % runs;
             ulong seed = firstSeed + (ulong)i;
             var variant = variants[v];
-            results[v][i] = Runner.Run(variant.Config, seed, Path.Combine(outDir, variant.Name, $"seed-{seed}"), settings, null);
-            if (Interlocked.Decrement(ref remaining[v]) == 0)
-            {
-                Runner.WriteSummary(Path.Combine(outDir, variant.Name, "summary.csv"), results[v]);
-                lock (consoleLock) Console.WriteLine(table.Row(variant.Name, results[v]));
-            }
+            string dir = RunDir(v, seed);
+            results[v][i] = Runner.Run(variant.Config, seed, dir, settings, null);
+            cache?.Save(keys[v]!, variant.Json, settings, seed, dir, results[v][i]);
+            if (Interlocked.Decrement(ref remaining[v]) == 0) Finished(v);
         });
 
         // Las filas salen a medida que terminan; al final, la tabla completa en orden.

@@ -62,7 +62,7 @@ public partial class Game : Node
         if (dir != Vector2.Zero)
         {
             dir = dir.Normalized();
-            session.Walk(dir.X, dir.Y, GameSession.WalkPxPerSecond * delta);
+            session.Walk(dir.X, dir.Y, session.WalkSpeed * delta);
         }
         session.Update(delta);
 

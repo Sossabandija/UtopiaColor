@@ -160,8 +160,9 @@ public partial class Game3D : Node3D
             float cos = Mathf.Cos(yaw), sin = Mathf.Sin(yaw);
             bool run = Input.IsPhysicalKeyPressed(Key.Shift);
             session.Walk(cos * input.Y - sin * input.X, sin * input.Y + cos * input.X,
-                GameSession.WalkPxPerSecond * (run ? RunFactor : 1) * delta);
-            walkCycle += delta * (run ? 16 : 10);
+                session.WalkSpeed * (run ? RunFactor : 1) * delta);
+            // El paso, al ritmo de lo que avanza (en la jornada, más lento).
+            walkCycle += delta * (run ? 16 : 10) * session.WalkSpeed / GameSession.WalkPxPerSecond;
         }
         else walkCycle = 0;
         shownFacing += Mathf.Wrap(session.Facing - shownFacing, -Mathf.Pi, Mathf.Pi) * Math.Min(1, TurnSpeed * delta);

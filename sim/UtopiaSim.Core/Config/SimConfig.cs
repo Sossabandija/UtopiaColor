@@ -199,6 +199,8 @@ public sealed class SimConfig
             Check(speciesNames.Add(s.Name), $"Especie repetida: '{s.Name}'.");
             Check(s.InitialCount >= 0, $"{who}: initialCount no puede ser negativo.");
             Check(s.ArrivalDay >= 0, $"{who}: arrivalDay no puede ser negativo.");
+            Check(!s.ArriveFromCaves || s.Hibernation?.HibernatesIn(SleepPlace.Cave) == true,
+                $"{who}: arriveFromCaves es solo para animales que hibernan en cuevas (hibernation).");
             Check(s.InitialFood is null or > 0 and <= 1, $"{who}: initialFood debe estar entre 0 (sin incluir) y 1.");
             Check(s.InitialFood == null || s.Kind == SpeciesKind.Animal, $"{who}: initialFood es solo para animales.");
             Check(s.BreedMinFood is >= 0 and <= 1, $"{who}: breedMinFood debe estar entre 0 y 1.");
@@ -765,6 +767,12 @@ public sealed class SpeciesConfig
     /// como el original. Sirve para que un depredador llegue cuando ya hay presas.
     /// </summary>
     public double ArrivalDay { get; set; }
+    /// <summary>
+    /// Animales que hibernan en cuevas: la población inicial (al comienzo o al llegar, con arrivalDay) sale de sus cuevas,
+    /// repartida entre ellas, a menos de una casilla de cada una (como al despertar), en vez de en lugares al azar. False =
+    /// al azar, como el original.
+    /// </summary>
+    public bool ArriveFromCaves { get; set; }
     /// <summary>
     /// Animales: comida con que parte la población inicial (0-1; 1 = recién comidos). Null = al azar entre 1/3 y 2/3,
     /// como el original. El peso es la comida, así que una presa llena queda fuera de la ventana de los cazadores

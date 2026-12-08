@@ -1,0 +1,92 @@
+// Zorros que gastan menos comida (con y sin pausa entre crías) o que llegan más tarde (2026-12-08). Base:
+// juego_sin_llegada.json (el juego.json de cuando se midió; hoy es la variante llegan6+salen).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/zorros_gasto_llegada.json --variants base,gasto075,gasto05,gasto075+pausa025,gasto05+pausa025,gasto05+pausa05,llegan3,llegan6,llegan12
+//   (y con -s 33, las semillas 33-64: --variants base,llegan6,llegan12; y --variants gasto075+pausa05,gasto075+pausa025+llegan6,gasto075+pausa05+llegan6;
+//   y con las semillas 1-32 y 33-64: --variants llegan6+salen)
+//
+// Hoy a un zorro la comida le baja 16,5 × 0,00003 por tick moviéndose (needRates[0]; quieto, un tercio): lleno, dura ~0,45
+// días cazando y ~1,35 quieto. Crían sin pausa: en verano nacen por día ~2,5 zorros por cada zorro y el 95% muere de
+// hambre antes de cumplir un día (experimentos/pausa_crias.json). Con pausa viven más, pero no alcanzan a reponerse
+// después de una baja y se extinguen en las primeras dos semanas.
+//
+// Variantes (gasto075 y gasto05, pausa025 y pausa05, y llegan3, llegan6 y llegan12 son la misma opción con distinto valor):
+//   gasto075   a los zorros la comida les baja 3/4 de lo de hoy (needRates[0] 12,375 en vez de 16,5).
+//   gasto05    la mitad (8,25).
+//   pausa025   después de tener una cría, los dos padres no crían de nuevo en 1/4 de día (breedCooldownDays).
+//   pausa05    medio día.
+//   llegan3    los 24 zorros llegan el día 3, cuando empieza el juego (arrivalDay; hoy el día 0), recién comidos.
+//   llegan6    el día 6, a mitad del verano.
+//   llegan12   el día 12, al empezar el otoño.
+//   salen      los zorros de la población inicial salen de sus cuevas, 6 por cueva, en vez de aparecer al azar
+//              (arriveFromCaves; con llegan6, el día 6).
+//
+// Resultados (semillas 1-32, 100 días; base = juego_sin_llegada.json, el juego.json de entonces):
+//
+//   variante            coexisten   primera extinción
+//   base                  24/32     zorros 7 (días 8-9 y 88-93), conejos 1 (día 82)
+//   gasto075              16/32     zorros 15 (12 en los días 5-8), conejos 1
+//   gasto05                1/32     zorros 29 (mediana día 5), conejos 2
+//   gasto075+pausa025     24/32     zorros 6 (días 7, 9 y 69-72), conejos 2 (días 69 y 84)
+//   gasto05+pausa025       1/32     zorros 26, conejos 5
+//   gasto05+pausa05        0/32     zorros 24, conejos 8
+//   llegan3               24/32     zorros 8 (días 7-9 y 69-93)
+//   llegan6               31/32     zorros 1 (día 21)
+//   llegan12              30/32     zorros 2 (días 17 y 69)
+//   gasto075+pausa05      30/32     zorros 2 (días 71 y 72)                          (McNemar p = 0,07)
+//   gasto075+pausa025+llegan6  26/32  zorros 5 (días 12-24 y 73-91), conejos 1 (día 20)
+//   gasto075+pausa05+llegan6   29/32  zorros 3 (días 12, 14 y 71)
+//
+// Semillas 33-64: base 26/32 (zorros 6: días 4-6 y 47-68), llegan6 28/32 (zorros 4: días 18 y 88-93), llegan12 30/32
+// (zorros 2: día 16), gasto075+pausa05 26/32 (zorros 6: días 46-48 y 62-74). Con las 64: base 50/64, llegan6 59/64
+// (McNemar p = 0,049), llegan12 60/64 (p = 0,02) y gasto075+pausa05 56/64 (p = 0,21).
+//
+// - Gastando menos, al comienzo los zorros crían más y se comen a los conejos, y después se mueren de hambre: con la
+//   mitad, se disparan a ~110 el día 2 y dejan ~15-30 conejos los días 3-5 (en la base, ~200-250); con 3/4, ~60-75 conejos
+//   los días 4-5, y quedan ~10-15 zorros los días 6-7 (en la base ~26-30). Con 3/4, 15-30% menos conejos todo el año.
+// - Con 3/4 y una pausa, los zorros viven mucho más (12 semillas, días 3-24; los conejos casi igual):
+//
+//                         zorros: nacen por zorro y día  edad al morir p50  pasan 1 día  vida p50/p75 (d)
+//     base                            2,3                    8 h               5%         1,1 / 1,2
+//     gasto075                        1,8                   10 h              13%         1,2 / 1,4
+//     gasto075+pausa025               1,0                   22 h              46%         1,4 / 1,9
+//     gasto075+pausa05                0,6                   29 h              56%         1,9 / 2,6
+//     llegan6                         2,3                    8 h               5%         1,1 / 1,2
+//
+//   Con la pausa de 6 horas coexiste igual que la base (conejos 11-18% menos del primer verano al primer invierno; zorros
+//   11-18% menos en las primaveras y el segundo verano, y 26% más en el segundo invierno). Con la de medio día, 56/64 y
+//   ninguna extinción antes del día 46 (en la base, 6 en los días 4-9): el mínimo de zorros en el primer verano es ~20 (en
+//   la base ~9), y hay 10-23% menos zorros en las primaveras, el segundo verano y el segundo otoño (semillas 1-32);
+//   conejos 10-15% menos en el primer año y 11-13% más en el segundo.
+// - Juntar la llegada tarde con el gasto y la pausa no suma: 26/32 y 29/32.
+// - Llegando tarde, los zorros encuentran ~550 conejos (en la base ~110 al día 0), se disparan a ~100-140 en uno o dos
+//   días y los conejos bajan a ~120-200, pero el mínimo de zorros queda más alto y desaparecen las extinciones de los días
+//   4-9 (6 de 64 en la base, ninguna con llegan6 o llegan12). Desde el otoño, casi igual que la base. No cambia cuánto
+//   viven.
+// - Llegando el día 3 no ayuda (4 extinciones en los días 7-9), aunque encuentran casi los mismos conejos (~600): no sé
+//   bien por qué. Lo que se ve distinto es que el día 3 los conejos todavía están aumentando (434 el día 2) y el día 6 ya
+//   no (576, 546 y 532 los días 4-6).
+//
+// Saliendo de sus cuevas (llegan6+salen, semillas 1-64): 27/32 y 26/32, 53/64 (McNemar p = 0,65 contra la base y 0,18
+// contra llegan6); primera extinción: zorros 10 (días 11, 11, 12, 43, 68, 69, 72, 88, 89 y 90), conejos 1 (día 82). Se
+// disparan igual (~110 el día 8) y ya no se extinguen en los días 4-9, pero sí en los días 11-12 (3 de 64; llegan6, 2 en
+// los días 18-21). Las de después del día 40 (7 de 64, como la base; llegan6, 3) parecen ruido.
+// Adoptado llegan6+salen en juego.json (2026-12-08). La base sigue siendo la de cuando se midió (juego_sin_llegada.json, el
+// juego.json de antes), así que las variantes no cambiaron de nombre.
+{
+  "base": "../juego_sin_llegada.json",
+  "days": 100,
+  "runs": 32,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "gasto075": { "species": [ { "name": "carnivoro", "needRates": [ 12.375, 5.0, 4.32, 0, 0, -60 ] } ] },
+    "gasto05": { "species": [ { "name": "carnivoro", "needRates": [ 8.25, 5.0, 4.32, 0, 0, -60 ] } ] },
+    "pausa025": { "species": [ { "name": "carnivoro", "breedCooldownDays": 0.25 } ] },
+    "pausa05": { "species": [ { "name": "carnivoro", "breedCooldownDays": 0.5 } ] },
+    "llegan3": { "species": [ { "name": "carnivoro", "arrivalDay": 3 } ] },
+    "llegan6": { "species": [ { "name": "carnivoro", "arrivalDay": 6 } ] },
+    "llegan12": { "species": [ { "name": "carnivoro", "arrivalDay": 12 } ] },
+    "salen": { "species": [ { "name": "carnivoro", "arriveFromCaves": true } ] }
+  }
+}

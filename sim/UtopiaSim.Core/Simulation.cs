@@ -903,13 +903,25 @@ public sealed partial class Simulation
         return (x, y);
     }
 
-    /// <summary>Los initialCount individuos de una especie, repartidos al azar (al comienzo o al llegar, con arrivalDay).</summary>
+    /// <summary>
+    /// Los initialCount individuos de una especie, repartidos al azar (al comienzo o al llegar, con arrivalDay), o saliendo
+    /// de sus cuevas (arriveFromCaves).
+    /// </summary>
     void SpawnPopulation(SpeciesDef sp)
     {
         var jitter = sp.Config.InitialJitter;
+        var caves = sp.Config.ArriveFromCaves ? allCaves.Where(cv => cv.Species == sp.Index).ToList() : null;
         for (int i = 0; i < sp.Config.InitialCount; i++)
         {
             double x = rng.Range(0, Map.Width), y = rng.Range(0, Map.Width), angle = rng.Angle();
+            if (caves is { Count: > 0 })
+            {
+                // Una cueva por turno; el lugar al azar ya sorteado da el rumbo y la distancia (hasta una casilla, como al
+                // despertar), para que el resto de la población salga igual que al azar.
+                var cave = caves[i % caves.Count];
+                double a = x / Map.Width * 2 * Math.PI, r = y / Map.Width * Map.TileSize;
+                (x, y, angle) = (Map.Wrap(cave.X + r * Math.Cos(a)), Map.Wrap(cave.Y + r * Math.Sin(a)), a);
+            }
             if (sp.IsPlant && soil != null) (x, y) = WherePlantsFit(x, y, sp.Plant.DrownInWater);
             else if (sp.IsPlant && sp.Plant.DrownInWater) (x, y) = OnLand(x, y);
             var genes = new Vec2[Genes.Count];

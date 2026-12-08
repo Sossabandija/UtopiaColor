@@ -80,6 +80,14 @@
 // al empezar el invierno, 20 conejos (maxHibernating) van a dormir a la madriguera o arbusto libre más cercano, 1 en cada
 // uno, y salen el día 10 del invierno, 6 días antes que los zorros. Casi no cambia nada (±8%; en el segundo invierno 17%
 // menos zorros): en experimentos/conejos_hibernan.json coexiste 24/32 contra 25/32 sin ellos.
+//
+// Llegada de los zorros (desde 2026-12-08, arrivalDay 6 y arriveFromCaves; sin ella, juego_sin_llegada.json): los 24
+// zorros llegan cuando han pasado 6 días (en pantalla, el día 7 a las 00:00), a mitad del primer verano y unos 3 días
+// después de que empieza el juego (el día 3 a las 17), y salen de sus cuevas, 6 por cueva.
+// Encuentran ~550 conejos, se disparan a ~110 en dos días y los conejos bajan a ~120-160. Ya no se extinguen en los días
+// 4-9 (sin la llegada, 6 de 64 corridas), pero sí 3 en los días 11-12; desde el otoño, casi igual. En
+// experimentos/zorros_gasto_llegada.json coexiste 53/64 contra 50/64 sin ella (p = 0,65); apareciendo al azar en vez de en
+// sus cuevas, 59/64 (p = 0,18 contra saliendo de las cuevas).
 {
   "extends": "ecosistema10.json",
   "world": { "furrows": { "natural": { "blobsPerFertileTile": 0.05, "minTiles": 1, "maxTiles": 3 } } },
@@ -115,6 +123,8 @@
     },
     {
       "name": "carnivoro",
+      "arrivalDay": 6,
+      "arriveFromCaves": true,
       "sleep": { "places": [ "cave", "forest" ], "hours": [8, 17], "windDownHours": 1.5, "depth": 0.45, "forceAt": 0.4, "otherDrainFactor": 0 },
       "hibernation": { "hibernateCapacity": 5, "cold": { "factor": 2, "rampDays": 6 } }
     }

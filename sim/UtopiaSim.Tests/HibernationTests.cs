@@ -279,8 +279,56 @@ public class HibernationTests
         Assert.Equal(10, h.WakeDay); // ...y salen 6 días antes que ellos (día 4 de la primavera)
         var foxes = game.Species.Single(s => s.Name == "carnivoro").Hibernation!;
         Assert.Equal(("primavera", 4), (foxes.WakeSeason, foxes.WakeDay));
-        rabbits.Hibernation = null; // sin ella, juego.json es juego_sin_hibernacion_conejos.json
-        Assert.Equal(SimConfig.Load(ConfigPath("juego_sin_hibernacion_conejos.json")).ToJson(), game.ToJson());
+        // Sin ella, el juego de antes de la llegada de los zorros (juego_sin_llegada.json) es juego_sin_hibernacion_conejos.json.
+        var before = SimConfig.Load(ConfigPath("juego_sin_llegada.json"));
+        before.Species.Single(s => s.Name == "herbivoro").Hibernation = null;
+        Assert.Equal(SimConfig.Load(ConfigPath("juego_sin_hibernacion_conejos.json")).ToJson(), before.ToJson());
+    }
+
+    [Fact]
+    public void Juego_FoxesArriveOnDaySixFromTheirCaves_AndJuegoSinLlegadaIsTheGameOfBefore()
+    {
+        var game = SimConfig.Load(ConfigPath("juego.json"));
+        var foxes = game.Species.Single(s => s.Name == "carnivoro");
+        Assert.Equal(6, foxes.ArrivalDay); // en pantalla, el día 7 a las 00:00 (el juego empieza a los 2,7 días)
+        Assert.True(foxes.ArriveFromCaves);
+        Assert.Equal(0, game.Species.Single(s => s.Name == "herbivoro").ArrivalDay);
+        foxes.ArrivalDay = 0;
+        foxes.ArriveFromCaves = false; // sin ella, juego.json es juego_sin_llegada.json
+        Assert.Equal(SimConfig.Load(ConfigPath("juego_sin_llegada.json")).ToJson(), game.ToJson());
+    }
+
+    /// <summary>Sleepy, con los carnívoros llegando el día <paramref name="arrivalDay"/> y, con <paramref name="fromCaves"/>, desde sus cuevas.</summary>
+    static Simulation Arriving(double arrivalDay, bool fromCaves, ulong seed = 3) => new(OriginalWith($$"""
+        { "seasons": { "lengthDays": 1, "list": [ { "name": "verano" }, { "name": "invierno" }, { "name": "primavera" } ] },
+          "species": [ { "name": "carnivoro", "arrivalDay": {{arrivalDay.ToString(System.Globalization.CultureInfo.InvariantCulture)}},
+                         "arriveFromCaves": {{(fromCaves ? "true" : "false")}},
+                         "hibernation": { "season": "invierno", "wakeSeason": "primavera", "wakeDay": 1, "caves": 2, "capacity": 3 } } ] }
+        """), seed);
+
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(0.01)]
+    public void ArriveFromCaves_TheyComeOutOfTheirCaves_TakingTurns_AndOtherwiseLikeAtRandom(double arrivalDay)
+    {
+        var caves = Arriving(arrivalDay, fromCaves: true);
+        var random = Arriving(arrivalDay, fromCaves: false);
+        int c = Carnivore(caves);
+        RunUntilDay(caves, arrivalDay);
+        RunUntilDay(random, arrivalDay);
+        var foxes = caves.Creatures.Where(x => x.Species == c).ToList();
+        Assert.Equal(caves.Config.Species[c].InitialCount, foxes.Count);
+        Assert.Equal(2, caves.Caves.Count);
+
+        // Cada uno a menos de una casilla de una cueva (más lo que caminó en el tick en que llegó), una cueva por turno: 3 y 3.
+        var cave = foxes.Select(x => caves.Caves.Single(cv => caves.Map.LoopDistance(x.X, x.Y, cv.X, cv.Y) <= 1.5 * caves.Map.TileSize)).ToList();
+        Assert.Equal(new[] { caves.Caves[0] }, cave.Where((_, i) => i % 2 == 0).Distinct());
+        Assert.Equal(new[] { caves.Caves[1] }, cave.Where((_, i) => i % 2 == 1).Distinct());
+
+        // Lo demás sale igual que al azar (no cambia los sorteos): los mismos zorros (nombre, genes) en otro lugar.
+        var others = random.Creatures.Where(x => x.Species == c).ToList();
+        Assert.Equal(others.Select(x => (x.Name, x.Genes[0])), foxes.Select(x => (x.Name, x.Genes[0])));
+        Assert.NotEqual(others.Select(x => (x.X, x.Y)), foxes.Select(x => (x.X, x.Y)));
     }
 
     static void AssertClaimsMatch(Simulation sim)
@@ -407,6 +455,8 @@ public class HibernationTests
     [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "planta", "hibernation": {} } ] }""")]
     [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "minFood": 1.5 } } ] }""")]
     [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "species": [ { "name": "carnivoro", "hibernation": { "minFood": -0.1 } } ] }""")]
+    [InlineData("""{ "species": [ { "name": "carnivoro", "arriveFromCaves": true } ] }""")] // sin cuevas
+    [InlineData("""{ "seasons": { "list": [ { "name": "invierno" }, { "name": "primavera" } ] }, "world": { "forest": {} }, "species": [ { "name": "herbivoro", "arriveFromCaves": true, "hibernation": { "places": [ "bush" ] } } ] }""")] // hiberna, pero no en cuevas
     public void Hibernation_Validation(string patch)
     {
         Assert.Throws<ConfigException>(() => OriginalWith(patch));

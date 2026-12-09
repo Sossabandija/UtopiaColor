@@ -11,11 +11,15 @@ public class HelperThreadsTests
         $"{c.BurrsCarried},{c.SeedsInGut},{string.Join(",", c.Needs.Select(n => n.ToString("R")))},{c.Dead}," +
         $"{c.Predator?.Id},{c.TargetCreature?.Id}"));
 
-    /// <summary>Avanza las dos simulaciones juntas hasta el tick <paramref name="end"/>, comparándolas cada 500 ticks.</summary>
-    static void Lockstep(Simulation serial, Simulation helped, long end)
+    /// <summary>
+    /// Avanza las dos simulaciones juntas hasta el tick <paramref name="end"/>, comparándolas cada 500 ticks.
+    /// <paramref name="beforeStep"/>, si está, se llama antes de cada tick.
+    /// </summary>
+    static void Lockstep(Simulation serial, Simulation helped, long end, Action? beforeStep = null)
     {
         while (serial.Tick < end)
         {
+            beforeStep?.Invoke();
             serial.Step();
             helped.Step();
             if (serial.Tick % 500 == 0) Assert.True(Digest(serial) == Digest(helped), $"distintos en el tick {serial.Tick}");
@@ -32,10 +36,29 @@ public class HelperThreadsTests
         if (HelperThreads.Shared == null) return; // con menos de 4 procesadores no hay ayudantes
         var cfg = SimConfig.Load(ConfigPath(config));
         var serial = new Simulation(cfg, seed);
-        var helped = new Simulation(cfg, seed) { UseHelperThreads = true };
+        var helped = new Simulation(cfg, seed) { UseHelperThreads = true, CheckSearchBatch = true };
         Lockstep(serial, helped, (long)(2.5 * cfg.World.TicksPerDay));
         Assert.True(helped.ParallelSearchTicks > 1000, $"los ayudantes buscaron en {helped.ParallelSearchTicks} ticks");
         Assert.True(helped.ParallelPhysicsTicks > 1000, $"los ayudantes adelantaron la física en {helped.ParallelPhysicsTicks} ticks");
+        Assert.True(helped.SkippedMealSearches > 1000, $"solo en {helped.SkippedMealSearches} casos no se adelantó la comida");
+    }
+
+    /// <summary>
+    /// Las comidas que no adelantaron los ayudantes las busca el hilo de la simulación, aunque al animal le hayan adelantado
+    /// una en su turno anterior. Por turnos se adelantan todas o ninguna.
+    /// </summary>
+    [Fact]
+    public void MealsNotPrecomputed_AreSearchedAsInOneThread()
+    {
+        if (HelperThreads.Shared == null) return;
+        var cfg = SimConfig.Load(ConfigPath("juego.json"));
+        var serial = new Simulation(cfg, 5);
+        var helped = new Simulation(cfg, 5) { UseHelperThreads = true };
+        int turns = cfg.Movement.TickBucketCount;
+        Lockstep(serial, helped, (long)(1.5 * cfg.World.TicksPerDay), () =>
+            helped.MealPredictionMargin = (helped.Tick + 1) / turns % 2 == 0 ? double.PositiveInfinity : double.NegativeInfinity);
+        Assert.True(helped.ParallelSearchTicks > 1000, $"los ayudantes buscaron en {helped.ParallelSearchTicks} ticks");
+        Assert.True(helped.SkippedMealSearches > 5000, $"solo en {helped.SkippedMealSearches} casos no se adelantó la comida");
     }
 
     /// <summary>Un depredador que se muere de hambre en la fase de decisiones ya no cuenta: se busca otro, como de a uno.</summary>

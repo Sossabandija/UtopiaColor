@@ -2825,11 +2825,11 @@ public sealed partial class Simulation
     /// con exactamente el mismo resultado que en uno solo.
     /// <list type="bullet">
     /// <item>Búsquedas: al empezar el tick, para los animales en su turno de re-buscar, los ayudantes buscan el depredador
-    /// más cercano (UpdateNeeds) y, si solo comen plantas, la mejor comida (Search), mientras este hilo sigue con las
-    /// decisiones de los demás; al llegar a uno de esos, espera lo suyo si todavía no está. Da lo mismo porque en la fase de
-    /// decisiones nadie se mueve y las plantas no cambian. Lo que sí puede cambiar se revisa al usarlo: el depredador, si
-    /// murió en este tick (se busca de nuevo), y cuánto vale la pena una comida, que depende del hambre del que busca (ver
-    /// <see cref="PrecomputedMeal"/>).</item>
+    /// más cercano (UpdateNeeds) y, si solo comen plantas y parece que la van a buscar (<see cref="MaySearchFood"/>), la
+    /// mejor comida (Search), mientras este hilo sigue con las decisiones de los demás; al llegar a uno de esos, espera lo
+    /// suyo si todavía no está. Da lo mismo porque en la fase de decisiones nadie se mueve y las plantas no cambian. Lo que
+    /// sí puede cambiar se revisa al usarlo: el depredador, si murió en este tick (se busca de nuevo), y cuánto vale la pena
+    /// una comida, que depende del hambre del que busca (ver <see cref="PrecomputedMeal"/>).</item>
     /// <item>Física: después, los ayudantes adelantan lo que cada animal y cada semilla en el aire calcula solo para sí:
     /// cómo se mueve (<see cref="ComputeMotion"/>), qué celdas toca (para los abrojos) y si algo de su estómago o de sus
     /// abrojos sale en este tick. Este hilo hace todo lo demás en el orden de siempre (las plantas crecen, se come, se cría
@@ -2858,9 +2858,23 @@ public sealed partial class Simulation
     /// <summary>En cuántos ticks buscaron los ayudantes (para los tests).</summary>
     internal long ParallelSearchTicks { get; private set; }
 
+    /// <summary>Cuántas comidas no adelantaron los ayudantes porque no parecía que fueran a buscarla (para los tests).</summary>
+    internal long SkippedMealSearches => skippedMealSearches;
+    long skippedMealSearches;
+
+    /// <summary>
+    /// Cuánto más alta que la más baja de las otras necesidades puede estar la comida para que igual se adelante la búsqueda
+    /// (ver <see cref="MaySearchFood"/>). Para los tests: con −∞ no se adelanta ninguna (las busca este hilo).
+    /// </summary>
+    internal double MealPredictionMargin { get; set; } = 0.02;
+
+    /// <summary>Para los tests: StartSearches revisa que el lote sea el mismo que recorriendo a todos los seres.</summary>
+    internal bool CheckSearchBatch { get; set; }
+
     /// <summary>Con menos búsquedas por tick que estas, repartirlas cuesta más de lo que ahorra: se busca como siempre.</summary>
     const int MinParallelSearches = 8;
     readonly List<Creature> searchBatch = [];
+    bool[]? searchBuckets; // por (especie, celda) de la grilla: ¿es de una especie a la que se le busca? (SearchesAhead)
     SearchScratch[] searchScratches = [];
     int searchNext;        // el último de searchBatch que tomó un ayudante
     bool searchesRunning;  // los ayudantes están buscando para este tick
@@ -2875,12 +2889,12 @@ public sealed partial class Simulation
         if (HelperThreads.Shared is not { } helpers) return false; // con menos de 4 procesadores, no hay
         int animals = 0;
         for (int s = 0; s < Species.Count; s++)
-            if (!Species[s].IsPlant && (predatorSpecies[s].Length > 0 || plantMealSearch[s])) animals += alive[s];
+            if (SearchesAhead(s)) animals += alive[s];
         if (animals < MinParallelSearches * Config.Movement.TickBucketCount) return false;
         searchBatch.Clear();
-        foreach (var c in creatures)
-            if (!c.Dead && !c.IsPlant && IsBucketTick(c) && (predatorSpecies[c.Species].Length > 0 || plantMealSearch[c.Species]))
-                searchBatch.Add(c);
+        CollectSearchBatch();
+        if (CheckSearchBatch && !searchBatch.SequenceEqual(creatures.Where(c => !c.Dead && IsBucketTick(c) && SearchesAhead(c.Species))))
+            throw new InvalidOperationException($"El lote de búsquedas del tick {Tick} no es el de recorrer a todos.");
         if (searchBatch.Count < MinParallelSearches || !helpers.TryAcquire()) return false; // otra simulación los está usando
         if (searchScratches.Length < helpers.Count)
             searchScratches = Enumerable.Range(0, helpers.Count).Select(_ => new SearchScratch()).ToArray();
@@ -2890,6 +2904,33 @@ public sealed partial class Simulation
         ParallelSearchTicks++;
         helpers.Start(searchWorker ??= SearchWorker);
         return true;
+    }
+
+    /// <summary>¿Los ayudantes les buscan algo a los de la especie <paramref name="s"/>? (Depredadores o comida entre plantas.)</summary>
+    bool SearchesAhead(int s) => !Species[s].IsPlant && (predatorSpecies[s].Length > 0 || plantMealSearch[s]);
+
+    /// <summary>
+    /// Anota en searchBatch, en el orden de la lista, a los vivos de esas especies que están en su turno de re-buscar. Mira
+    /// la celda que les anotó grid.Rebuild (un arreglo de enteros) y solo toca a los animales: recorrer a todos los seres,
+    /// que casi siempre son plantas, costaba unos 7 µs por tick con juego.json, antes de que los ayudantes pudieran empezar.
+    /// </summary>
+    void CollectSearchBatch()
+    {
+        int cells = grid.CellCount;
+        if (searchBuckets == null)
+        {
+            searchBuckets = new bool[Species.Count * cells];
+            for (int s = 0; s < Species.Count; s++)
+                if (SearchesAhead(s)) Array.Fill(searchBuckets, true, s * cells, cells);
+        }
+        var buckets = grid.BucketOfEach; // del Rebuild de este tick: la lista no ha cambiado
+        System.Diagnostics.Debug.Assert(buckets.Length == creatures.Count);
+        int turn = (int)(Tick % Config.Movement.TickBucketCount);
+        for (int i = 0; i < buckets.Length; i++)
+        {
+            int b = buckets[i];
+            if (b >= 0 && searchBuckets[b] && creatures[i].TickBucket == turn) searchBatch.Add(creatures[i]);
+        }
     }
 
     /// <summary>Un ayudante: toma el siguiente de searchBatch (en el orden en que este hilo los va a necesitar) hasta que no quedan.</summary>
@@ -2906,14 +2947,48 @@ public sealed partial class Simulation
     {
         double sight = VisionOf(c);
         c.PrePredator = FindNearest(search, c, predatorSpecies[c.Species], requireEdible: false, sight, bySight: true);
-        if (plantMealSearch[c.Species])
+        if (plantMealSearch[c.Species] && MaySearchFood(c, c.PrePredator))
         {
             // Un poco menos de lo que vale la pena ahora: en este tick el hambre le sube, y eso lo baja un poquito (ver
             // PrecomputedMeal; si no alcanzara, igual da lo mismo).
             c.PreMealFloor = WalkCostPerPx(c) * 0.999;
             c.PreMeal = FindBestMeal(search, c, sight, c.PreMealFloor, out c.PreMealValue);
         }
+        else if (plantMealSearch[c.Species])
+        {
+            c.PreMeal = null;
+            c.PreMealFloor = double.NaN; // no la adelantó: si la busca, la busca el hilo de la simulación (PrecomputedMeal)
+            Interlocked.Increment(ref skippedMealSearches);
+        }
         Volatile.Write(ref c.SearchTick, Tick); // listo: lo de arriba ya se ve desde el hilo de la simulación
+    }
+
+    /// <summary>
+    /// (Corre en un ayudante.) ¿Vale la pena adelantarle la comida? No, si es casi seguro que en este tick no la va a buscar:
+    /// está digiriendo o esperando tras una caza fallida, o la sed, el sueño o el peligro (con el depredador que acaba de
+    /// encontrar) le urgen claramente más que el hambre (por más de <see cref="MealPredictionMargin"/>). Sin esto, en la
+    /// jornada se adelantaban entre un cuarto y casi la mitad de comidas que nadie usaba, y el hilo de la simulación esperaba
+    /// más por las que sí usaba.
+    /// </summary>
+    /// <remarks>
+    /// Es solo una apuesta y no cambia ningún resultado, solo quién busca: si se equivoca y la busca, la busca el hilo de la
+    /// simulación. Por eso basta con lo aproximado: las necesidades del tick anterior (el hilo de la simulación todavía no
+    /// llega a él), sin la pareja ni el jugador.
+    /// </remarks>
+    bool MaySearchFood(Creature c, Creature? predator)
+    {
+        if (IsDigesting(c) || IsHuntCooldown(c)) return false;
+        var nc = Config.Needs;
+        double[] needs = c.Needs;
+        double restCap = nc.Caps[Need.Rest];
+        double rest = scheduledRest is { } sr && !double.IsNaN(sr[c.Species]) ? sr[c.Species] : restCap + (1 - restCap) * daylight;
+        double other = Math.Min(needs[Need.Water], rest);
+        if (predator != null)
+        {
+            double tiles = Map.LoopDistance(c.X, c.Y, predator.X, predator.Y) / Map.TileSize;
+            other = Math.Min(other, MathUtil.Clamp((tiles - nc.FleeNearTiles) / nc.FleeRangeTiles, 0, 1));
+        }
+        return needs[Need.Food] <= other + MealPredictionMargin;
     }
 
     /// <summary>DoActions de uno al que le están buscando los ayudantes: espera a que esté listo.</summary>
@@ -2938,13 +3013,13 @@ public sealed partial class Simulation
     /// Lo que daría FindBestMeal ahora, con lo que buscó un ayudante al empezar el tick (<see cref="PrecomputeSearch"/>).
     /// Solo cambió cuánto vale la pena (WalkCostPerPx, con el hambre de este tick). Si encontró algo, es lo que más rinde de
     /// todo, y sirve si rinde al menos eso. Si no encontró nada desde un piso más bajo, tampoco hay nada ahora; si el piso
-    /// quedó más alto, se busca de nuevo.
+    /// quedó más alto, o si no la buscó (<see cref="MaySearchFood"/>: el piso es NaN), se busca ahora.
     /// </summary>
     Creature? PrecomputedMeal(Creature c)
     {
         double floor = WalkCostPerPx(c);
         if (c.PreMeal != null) return c.PreMealValue >= floor ? c.PreMeal : null;
-        return c.PreMealFloor <= floor ? null : FindBestMeal(c, VisionOf(c));
+        return c.PreMealFloor <= floor ? null : FindBestMeal(c, VisionOf(c)); // con NaN, la comparación da false
     }
 
     /// <summary>

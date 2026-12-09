@@ -17,6 +17,7 @@ internal sealed class SpatialGrid
     Creature[] sorted = [];
     int used; // cuántos de sorted se usaron en el último Rebuild
     int[] bucketOf = [];
+    int built; // cuántos seres tenía la lista en el último Rebuild
 
     public SpatialGrid(double worldWidth, int cellsPerSide, int speciesCount)
     {
@@ -67,7 +68,14 @@ internal sealed class SpatialGrid
             if (bucketOf[i] >= 0) sorted[next[bucketOf[i]]++] = creatures[i];
         if (used > total) Array.Clear(sorted, total, used - total); // no retener a los que ya no están
         used = total;
+        built = count;
     }
+
+    /// <summary>
+    /// De cada ser de la lista del último Rebuild, en su orden: su (especie, celda), como especie · CellCount + celda, o −1
+    /// si estaba muerto. Sirve para encontrar a algunos sin tocar a cada uno.
+    /// </summary>
+    public ReadOnlySpan<int> BucketOfEach => new(bucketOf, 0, built);
 
     public ReadOnlySpan<Creature> Cell(int species, int index)
     {

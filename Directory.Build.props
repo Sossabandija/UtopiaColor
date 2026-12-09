@@ -10,4 +10,16 @@
   <PropertyGroup>
     <Optimize>true</Optimize>
   </PropertyGroup>
+
+  <!--
+    La extensión C# Dev Kit de VS Code (desde la 11.12) les agrega a las terminales y tareas de VS Code las variables
+    CustomAfterMicrosoftCommonTargets y EnableProjectDataOnBuild=true: así, cada dotnet build que se lanza desde VS Code
+    (también la tarea "Compilar visor" de F5) corre una tarea suya que está hecha para .NET 10, y con el SDK 9 falla
+    (error MSB4062: no se pudo cargar WriteProjectDataSliceTask, System.Runtime 10.0.0.0). Aquí se apaga: solo es un caché
+    de la extensión, y lo que se define en el proyecto manda sobre las variables de entorno. Las compilaciones de la propia
+    extensión (para el autocompletado) no cambian.
+  -->
+  <PropertyGroup>
+    <EnableProjectDataOnBuild>false</EnableProjectDataOnBuild>
+  </PropertyGroup>
 </Project>

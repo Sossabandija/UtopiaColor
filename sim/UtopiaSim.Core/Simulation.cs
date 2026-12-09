@@ -313,10 +313,17 @@ public sealed partial class Simulation
         if (coldFactor != null) UpdateCold();
         foreach (var sp in Species)
             if (arrivalTick[sp.Index] == Tick) SpawnPopulation(sp); // llega una especie que empezaba más tarde
-        grid.Rebuild(creatures);
+        if (UseHelperThreads && searchedLastTick && HelperThreads.Shared is { } helpers
+            && grid.Rebuild(creatures, helpers)) // si en el tick anterior buscaron (ver UseHelperThreads)
+        {
+            ParallelGridTicks++;
+            if (CheckGrid) grid.CheckSameAsSerial(creatures);
+        }
+        else grid.Rebuild(creatures);
         gridFresh = true;
         if (HasPens) CountPens();
         bool searched = UseHelperThreads && StartSearches();
+        searchedLastTick = searched;
 
         int count = creatures.Count;
         try
@@ -2824,12 +2831,14 @@ public sealed partial class Simulation
     /// Opcional (lo prende el juego): parte del trabajo de cada tick se adelanta en otros hilos (<see cref="HelperThreads"/>),
     /// con exactamente el mismo resultado que en uno solo.
     /// <list type="bullet">
-    /// <item>Búsquedas: al empezar el tick, para los animales en su turno de re-buscar, los ayudantes buscan el depredador
-    /// más cercano (UpdateNeeds) y, si solo comen plantas y parece que la van a buscar (<see cref="MaySearchFood"/>), la
-    /// mejor comida (Search), mientras este hilo sigue con las decisiones de los demás; al llegar a uno de esos, espera lo
-    /// suyo si todavía no está. Da lo mismo porque en la fase de decisiones nadie se mueve y las plantas no cambian. Lo que
-    /// sí puede cambiar se revisa al usarlo: el depredador, si murió en este tick (se busca de nuevo), y cuánto vale la pena
-    /// una comida, que depende del hambre del que busca (ver <see cref="PrecomputedMeal"/>).</item>
+    /// <item>Grilla: al empezar el tick, este hilo y los ayudantes la arman juntos, con los seres en el mismo orden que
+    /// en uno solo (ver <see cref="SpatialGrid.Rebuild(List{Creature}, HelperThreads)"/>).</item>
+    /// <item>Búsquedas: después, para los animales en su turno de re-buscar, los ayudantes buscan el depredador más
+    /// cercano (UpdateNeeds) y, si solo comen plantas y parece que la van a buscar (<see cref="MaySearchFood"/>), la
+    /// mejor comida (Search), mientras este hilo sigue con las decisiones de los demás; al llegar a uno de esos, espera
+    /// lo suyo si todavía no está. Da lo mismo porque en la fase de decisiones nadie se mueve y las plantas no cambian.
+    /// Lo que sí puede cambiar se revisa al usarlo: el depredador, si murió en este tick (se busca de nuevo), y cuánto
+    /// vale la pena una comida, que depende del hambre del que busca (ver <see cref="PrecomputedMeal"/>).</item>
     /// <item>Física: después, los ayudantes adelantan lo que cada animal y cada semilla en el aire calcula solo para sí:
     /// cómo se mueve (<see cref="ComputeMotion"/>), qué celdas toca (para los abrojos) y si algo de su estómago o de sus
     /// abrojos sale en este tick. Este hilo hace todo lo demás en el orden de siempre (las plantas crecen, se come, se cría
@@ -2837,11 +2846,13 @@ public sealed partial class Simulation
     /// porque en esa fase nadie le cambia a otro la posición, la velocidad, el estómago ni los abrojos; lo que un ser cambia
     /// en su turno antes de usarlo se revisa (si se tragó semillas, ver DoPhysics).</item>
     /// </list>
-    /// Con pocos animales (menos de 8 búsquedas por tick) no se reparte nada, porque cuesta más de lo que ahorra. La física
-    /// se reparte solo en los ticks en que se repartieron las búsquedas: despertar a los ayudantes solo para ella costaba
-    /// más de lo que ahorraba, porque mientras esperan girando le quitan al hilo de la simulación parte de su núcleo y de su
-    /// caché. Con juego.json, la primera noche de la jornada (días 3 a 7) se simula ~25% más rápido que en un solo hilo (la
-    /// mitad por las búsquedas y la mitad por la física). Apagado por defecto: la consola ya corre una semilla por núcleo.
+    /// Con pocos animales (menos de 8 búsquedas por tick) no se reparte nada, porque cuesta más de lo que ahorra. La
+    /// física se reparte solo en los ticks en que se repartieron las búsquedas, y la grilla (que se arma antes) solo si
+    /// se repartieron en el tick anterior: despertar a los ayudantes solo para la física costaba más de lo que
+    /// ahorraba, porque mientras esperan girando le quitan al hilo de la simulación parte de su núcleo y de su caché.
+    /// Con juego.json, la primera noche de la jornada (días 3 a 7) toma ~1/3 menos de tiempo que en un solo hilo: casi
+    /// todo por las búsquedas y la física, y ~6% por la grilla. Apagado por defecto: la consola ya corre una semilla por
+    /// núcleo.
     /// </summary>
     public bool UseHelperThreads { get; set; }
 
@@ -2857,6 +2868,17 @@ public sealed partial class Simulation
 
     /// <summary>En cuántos ticks buscaron los ayudantes (para los tests).</summary>
     internal long ParallelSearchTicks { get; private set; }
+
+    /// <summary>En cuántos ticks se armó la grilla con los ayudantes (para los tests).</summary>
+    internal long ParallelGridTicks { get; private set; }
+
+    /// <summary>Para los tests: cada vez que la grilla se arma con los ayudantes, revisa que quede igual.</summary>
+    internal bool CheckGrid { get; set; }
+
+    /// <summary>Para los tests: la planta se marchita ya, entre ticks (como las que sobran al cambiar la estación).</summary>
+    internal void Wither(Creature plant) => Kill(plant, DeathCause.Withered);
+
+    bool searchedLastTick; // en el tick anterior se repartieron las búsquedas: la grilla se arma con los ayudantes
 
     /// <summary>Cuántas comidas no adelantaron los ayudantes porque no parecía que fueran a buscarla (para los tests).</summary>
     internal long SkippedMealSearches => skippedMealSearches;

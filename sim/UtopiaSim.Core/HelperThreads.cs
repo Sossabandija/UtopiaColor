@@ -4,11 +4,11 @@ using System.Runtime.ExceptionServices;
 namespace UtopiaSim;
 
 /// <summary>
-/// Hilos ayudantes de <see cref="Simulation.UseHelperThreads"/> (búsquedas y física adelantadas). Sus trabajos son cortos
-/// (decenas de µs) y llegan miles de veces por segundo, así que entre uno y otro esperan girando ~1 ms antes de dormir: con
-/// Parallel.For, despertar hilos del ThreadPool en cada tick costaba más de lo que ahorraba. Hay un grupo para todo el
-/// proceso (con 4 procesadores o más), y lo usa una simulación a la vez: si otra lo está usando, esa hace todo como
-/// siempre.
+/// Hilos ayudantes de <see cref="Simulation.UseHelperThreads"/> (la grilla, las búsquedas y la física). Sus trabajos
+/// son cortos (decenas de µs) y llegan miles de veces por segundo, así que entre uno y otro esperan girando ~1 ms antes
+/// de dormir: con Parallel.For, despertar hilos del ThreadPool en cada tick costaba más de lo que ahorraba. Hay un
+/// grupo para todo el proceso (con 4 procesadores o más), y lo usa una simulación a la vez: si otra lo está usando, esa
+/// hace todo como siempre.
 /// </summary>
 internal sealed class HelperThreads
 {

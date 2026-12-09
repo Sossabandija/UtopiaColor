@@ -92,7 +92,9 @@ public partial class Game3D : Node3D
     {
         if (session.Sleeping)
         {
-            session.Update(delta); // la simulación corre de fondo; la pantalla de dormir tapa el mundo, que no se redibuja
+            // La noche se simula en otro hilo: el mundo 3D no se sincroniza (dibujarlo no lee la simulación) y la pantalla de
+            // dormir lo tapa.
+            session.Update(delta);
             return;
         }
         Walk((float)delta);

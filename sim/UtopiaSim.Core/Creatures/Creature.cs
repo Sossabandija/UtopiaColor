@@ -109,6 +109,13 @@ public sealed class Creature
     internal int TickBucket;
     /// <summary>(Especie, celda) de la grilla en el último Rebuild, con abrojos en juego; -1 si nació después.</summary>
     internal int GridBucket = -1;
+    /// <summary>
+    /// Con Simulation.ParallelSearches: el tick en que se le encargaron sus búsquedas a un ayudante y en que este terminó
+    /// (-1: nunca), el depredador más cercano y, si solo come plantas, la mejor comida, lo que rinde y desde cuánto se buscó.
+    /// </summary>
+    internal long SearchScheduled = -1, SearchTick = -1;
+    internal Creature? PrePredator, PreMeal;
+    internal double PreMealValue, PreMealFloor;
     /// <summary>Qué hace al deambular hasta su próximo turno: 0 quieto, 1 avanzar, 2 y 3 girar, 4 hacia la comida que recuerda, 5 hacia su rumbo (wanderGene).</summary>
     internal int WanderAction = -1;
     /// <summary>Con species.breedCooldownDays: desde qué tick puede volver a criar.</summary>

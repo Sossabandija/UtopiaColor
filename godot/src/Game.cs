@@ -50,9 +50,11 @@ public partial class Game : Node
 
     public override void _Process(double delta)
     {
+        // Durmiendo, la noche se simula en otro hilo: el mundo, que la lee al dibujarse, se esconde bajo la pantalla de dormir.
+        world.Visible = !session.Sleeping;
         if (session.Sleeping)
         {
-            session.Update(delta); // la simulación corre de fondo; la pantalla de dormir tapa el mundo, que no se redibuja
+            session.Update(delta);
             return;
         }
         var dir = Vector2.Zero;

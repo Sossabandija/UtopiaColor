@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using Godot;
 using UtopiaSim;
 
@@ -107,13 +108,6 @@ public sealed class GameSession
     /// </summary>
     public const double DefaultMinutesPerHour = 1;
     public const int DefaultSleepDays = 3;
-    /// <summary>
-    /// Durmiendo: cuánto simula por cuadro (la pantalla de dormir sigue a ~20 cuadros por segundo). La noche tarda lo que
-    /// cuesta simular esos ~3,3-4 días: con juego.json, la primera (días 3-7) ~4 s (~3.800-4.300 ticks por segundo, como en
-    /// la consola) y las siguientes ~2-3 s. Dibujar resta ~2 ms por cuadro porque la pantalla de dormir apaga la vsync
-    /// (GameHud.SleepVsync); con ella, cada cuadro esperaba ~28 ms más y la noche tardaba ~1,5 veces más.
-    /// </summary>
-    const double SleepFrameSeconds = 0.050;
     /// <summary>Cuánto espera la segunda Z que confirma que se va a dormir.</summary>
     const double SleepConfirmSeconds = 3;
 
@@ -143,7 +137,8 @@ public sealed class GameSession
         string path = File.Exists(options.ConfigName) ? options.ConfigName : Path.Combine(Main.FindConfigDir(), options.ConfigName);
         CrashTrail.Note($"juego: {options.ConfigName}{(options.EditedConfig != null ? " (con ajustes cambiados)" : "")}, " +
                         $"semilla {options.Seed}, avanza {options.AdvanceDays} días");
-        Sim = new Simulation(options.EditedConfig ?? SimConfig.Load(path), options.Seed);
+        // Las búsquedas en paralelo dan lo mismo y aceleran el arranque y las noches (ver Simulation.ParallelSearches).
+        Sim = new Simulation(options.EditedConfig ?? SimConfig.Load(path), options.Seed) { ParallelSearches = true };
         MinutesPerHour = options.MinutesPerHour;
         SleepDays = options.SleepDays;
         ColorGene = Palette.ColorGene(Sim);
@@ -598,12 +593,50 @@ public sealed class GameSession
     }
 
     readonly Stopwatch sleepClock = new();
+    Thread? night;                          // durmiendo: el hilo que simula la noche
+    volatile bool nightDone, stopNight;
+    ExceptionDispatchInfo? nightError;
 
-    /// <summary>Durmiendo: simula lo que alcanza en este cuadro y, al llegar a las 5:30, despierta.</summary>
+    /// <summary>
+    /// Durmiendo, una vez por cuadro: la noche se simula en otro hilo, lo más rápido que puede, mientras la pantalla de
+    /// dormir sigue a su ritmo. Con juego.json, la primera noche (días 3-7) tarda ~3 s y las siguientes ~2-2,5. Mientras
+    /// tanto nada más puede leer la simulación: el mundo y el HUD se esconden bajo la pantalla de dormir (Game y GameHud),
+    /// que solo lee el tick (SleepText y SleepProgress). Antes se simulaba de a 50 ms por cuadro, y la pantalla le quitaba
+    /// tiempo: con vsync, ~28 ms por cuadro (~5,9 s en vez de ~3,8). Al llegar a las 5:30, despierta.
+    /// </summary>
     void SleepSome()
     {
-        var clock = Stopwatch.StartNew();
-        while (Sim.Tick < sleepUntilTick && clock.Elapsed.TotalSeconds < SleepFrameSeconds) Step();
+        if (night == null)
+        {
+            // Game ya escondió el mundo, y GameHud esconde lo suyo en este mismo cuadro, antes de que se dibuje nada.
+            nightDone = false;
+            long until = sleepUntilTick;
+            night = new Thread(() =>
+            {
+                try
+                {
+                    while (Sim.Tick < until && !stopNight) Step();
+                }
+                catch (Exception e)
+                {
+                    nightError = ExceptionDispatchInfo.Capture(e);
+                }
+                finally
+                {
+                    nightDone = true;
+                }
+            }) { IsBackground = true, Name = "UtopiaColor: noche" };
+            night.Start();
+            return;
+        }
+        if (!nightDone) return;
+        night.Join();
+        night = null;
+        if (nightError is { } error)
+        {
+            nightError = null;
+            error.Throw(); // como antes, el error sale de este cuadro (y en el siguiente, otro hilo sigue la noche)
+        }
         if (Sim.Tick < sleepUntilTick) return;
 
         sleepUntilTick = -1;
@@ -614,6 +647,16 @@ public sealed class GameSession
         string pens = Sim.Enclosures.Count > 0 ? $" En tus corrales hay {Sim.PenPopulation()} conejos (al dormirte, {pennedAtBedtime})." : "";
         Say($"Día {(int)Sim.Day + 1}, {ClockHour(Sim.Hour)}. {wakeMessage}{pens}", StartMessageSeconds + 3);
         GD.Print($"jornada: despierta el día {(int)Sim.Day + 1} a las {ClockHour(Sim.Hour)} (la noche tomó {sleepClock.Elapsed.TotalSeconds:0.0} s)");
+    }
+
+    /// <summary>Si la escena se cierra durmiendo: detiene el hilo de la noche y lo espera (la partida se pierde igual).</summary>
+    public void StopNight()
+    {
+        if (night == null) return;
+        stopNight = true;
+        night.Join();
+        night = null;
+        stopNight = false;
     }
 
     // ------------------------------------------------------------------ atrapar y soltar

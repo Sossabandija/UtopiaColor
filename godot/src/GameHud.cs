@@ -148,8 +148,9 @@ public partial class GameHud : CanvasLayer
 
         Session.BagChanged += RefreshBag;
         RefreshBag();
-        CrashTrail.Status = () =>
-            $"juego: {Session.ClockText}, {Session.Sim.Creatures.Count} seres, jugador en ({Session.X:0}, {Session.Y:0}), " +
+        CrashTrail.Status = () => Session.Sleeping
+            ? $"juego: durmiendo (la noche va en otro hilo), {Session.SleepProgress:P0}" // no se puede leer la simulación
+            : $"juego: {Session.ClockText}, {Session.Sim.Creatures.Count} seres, jugador en ({Session.X:0}, {Session.Y:0}), " +
             $"lleva {Session.Bag.Count} conejos y {Session.PlantBag.Count} plantas{(bigMap.Visible ? ", mapa abierto" : "")}" +
             $"{(menu.Visible ? ", menú abierto" : "")}{(ExtraStats != null ? ", " + ExtraStats() : "")}";
         SetDevMap(Options.DevMap);
@@ -166,18 +167,18 @@ public partial class GameHud : CanvasLayer
     public override void _ExitTree()
     {
         Session.BagChanged -= RefreshBag;
-        SleepVsync(false); // si vuelve al menú de inicio durmiendo, que la otra escena tenga su vsync
+        Session.StopNight(); // si se va durmiendo (se cerró la escena), que no siga simulando de fondo
     }
 
     public override void _Process(double delta)
     {
         sleepScreen.Visible = Session.Sleeping;
-        SleepVsync(Session.Sleeping);
+        HideForSleep(Session.Sleeping);
         if (Session.Sleeping)
         {
             sleepLabel.Text = Session.SleepText;
             sleepBar.Value = Session.SleepProgress;
-            if (inventoryPanel.Visible) ShowInventory(false);
+            return; // lo demás lee la simulación, que ahora corre en otro hilo
         }
         if (jornadaBox.ButtonPressed != Session.Jornada) jornadaBox.SetPressedNoSignal(Session.Jornada);
         clockLabel.Text = Session.ClockText;
@@ -205,7 +206,7 @@ public partial class GameHud : CanvasLayer
 
     public override void _UnhandledInput(InputEvent e)
     {
-        if (e is not InputEventKey { Pressed: true, Echo: false } key) return;
+        if (e is not InputEventKey { Pressed: true, Echo: false } key || Session.Sleeping) return; // durmiendo: ni mapa ni menú
         switch (key.PhysicalKeycode)
         {
             case Key.M:
@@ -527,27 +528,31 @@ public partial class GameHud : CanvasLayer
         column.AddChild(note);
     }
 
-    /// <summary>La vsync de antes de la pantalla de dormir, mientras esta la tiene apagada (si no, null).</summary>
-    DisplayServer.VSyncMode? vsyncBeforeSleep;
+    readonly List<CanvasItem> hiddenForSleep = [];
+    bool hiddenSleeping;
 
     /// <summary>
-    /// Mientras se ve la pantalla de dormir, sin vsync. Cada cuadro simula ~50 ms (GameSession.SleepFrameSeconds) y con
-    /// vsync esperaba además ~28 ms al monitor: la noche tardaba ~1,5 veces lo que cuesta simularla (con juego.json, la
-    /// primera, ~5,9 s en vez de ~3,8). La pantalla casi no cambia, así que sin vsync no se nota. Al despertar vuelve la de
-    /// antes.
+    /// Durmiendo, la noche se simula en otro hilo (GameSession.SleepSome) y nada más puede leer la simulación: lo que se
+    /// ve del HUD (minimapa, mapa, gráficos, menú...) se esconde bajo la pantalla de dormir, para que no se dibuje, y vuelve
+    /// como estaba al despertar.
     /// </summary>
-    void SleepVsync(bool sleeping)
+    void HideForSleep(bool sleeping)
     {
-        if (sleeping && vsyncBeforeSleep == null)
+        if (sleeping == hiddenSleeping) return;
+        hiddenSleeping = sleeping;
+        if (sleeping)
         {
-            vsyncBeforeSleep = DisplayServer.WindowGetVsyncMode();
-            if (vsyncBeforeSleep != DisplayServer.VSyncMode.Disabled) DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+            if (inventoryPanel.Visible) ShowInventory(false); // y vuelve a correr el tiempo al despertar
+            foreach (var child in GetChildren())
+            {
+                if (child is not CanvasItem { Visible: true } item || item == sleepScreen) continue;
+                item.Visible = false;
+                hiddenForSleep.Add(item);
+            }
+            return;
         }
-        else if (!sleeping && vsyncBeforeSleep is { } before)
-        {
-            vsyncBeforeSleep = null;
-            if (before != DisplayServer.VSyncMode.Disabled) DisplayServer.WindowSetVsyncMode(before);
-        }
+        foreach (var item in hiddenForSleep) item.Visible = true;
+        hiddenForSleep.Clear();
     }
 
     void ShowControls(bool on)

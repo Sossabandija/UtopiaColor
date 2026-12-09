@@ -53,7 +53,8 @@ public sealed partial class Simulation
     readonly bool[,]? forestTile;
     readonly (int X, int Y)[,]? closestForest;
     readonly double[] forestVisionPx; // por especie (infinito sin bosques)
-    double sightCutPx = double.PositiveInfinity; // FindNearest: a los que están en el bosque, no los ve más allá de esto
+    readonly SearchScratch mainSearch = new(); // la de las búsquedas de siempre (en paralelo, cada hilo tiene la suya)
+    readonly bool[] plantMealSearch; // por especie: ¿busca su comida con FindBestMeal y solo come plantas? (ParallelSearches)
     readonly List<Bush> bushes = [];
     readonly int[] sleepPlaces, noDrainPlaces; // por especie: species.sleep.places y noDrainIn, como bits 1 << SleepPlace
     readonly double[]? scheduledRest; // por especie con species.sleep.hours: el sueño a esta hora (NaN sin horario); null si ninguna
@@ -122,6 +123,8 @@ public sealed partial class Simulation
             predatorSpecies[a] = Enumerable.Range(0, s).Where(b => canEatSpecies[b, a]).ToArray();
             ownSpecies[a] = [a];
         }
+        plantMealSearch = species.Select((sp, a) => !sp.IsPlant && sp.Config.FoodChoice == FoodChoice.BestValue &&
+                                                    foodSpecies[a].Length > 0 && foodSpecies[a].All(b => species[b].IsPlant)).ToArray();
 
         Map = new WorldMap(config.World, rng);
         grid = new SpatialGrid(Map.Width, Math.Max(1, config.World.Size / 2), s);
@@ -310,12 +313,20 @@ public sealed partial class Simulation
         grid.Rebuild(creatures);
         gridFresh = true;
         if (HasPens) CountPens();
+        if (ParallelSearches) StartSearches();
 
         int count = creatures.Count;
-        for (int i = 0; i < count; i++)
+        try
         {
-            var c = creatures[i];
-            if (!c.Dead && !c.IsPlant) DoActions(c);
+            for (int i = 0; i < count; i++)
+            {
+                var c = creatures[i];
+                if (!c.Dead && !c.IsPlant) DoActions(c);
+            }
+        }
+        finally
+        {
+            if (searchesRunning) FinishSearches();
         }
 
         // Las crías que nacen en este bucle se agregan al final y también se mueven este tick (como el original).
@@ -2222,6 +2233,7 @@ public sealed partial class Simulation
 
     void DoActions(Creature c)
     {
+        if (c.SearchScheduled == Tick) AwaitSearch(c); // ParallelSearches: lo que le están buscando los ayudantes
         UpdateNeeds(c);
         if (c.Dead) return;
         if (hibernationOpen != null && hibernationOpen[c.Species] && GoToCave(c)) return;
@@ -2387,7 +2399,9 @@ public sealed partial class Simulation
         if (IsBucketTick(c))
         {
             double sight = VisionOf(c);
-            c.Predator = FindNearest(c, predatorSpecies[c.Species], requireEdible: false, sight, bySight: true);
+            c.Predator = c.SearchTick == Tick && c.PrePredator is not { Dead: true }
+                ? c.PrePredator // lo buscó un ayudante (ParallelSearches): el mismo resultado
+                : FindNearest(c, predatorSpecies[c.Species], requireEdible: false, sight, bySight: true);
             c.ThreatIsPlayer = false;
             if (playerPresent && c.Def.Config.FearsPlayer && !c.Domesticated)
             {
@@ -2437,7 +2451,7 @@ public sealed partial class Simulation
                     break;
                 }
                 SetTarget(c, c.Def.Config.FoodChoice == FoodChoice.BestValue
-                    ? FindBestMeal(c, VisionOf(c))
+                    ? (c.SearchTick == Tick && plantMealSearch[c.Species] ? PrecomputedMeal(c) : FindBestMeal(c, VisionOf(c)))
                     : FindNearest(c, foodSpecies[c.Species], requireEdible: true, VisionOf(c), bySight: true));
                 if (c.TargetCreature is { } seen && c.Def.Config.FoodMemory != null)
                 {
@@ -2589,7 +2603,8 @@ public sealed partial class Simulation
 
     /// <summary>
     /// La planta establecida (viva y en el suelo) más cercana a (x, y), a menos de <paramref name="range"/> px,
-    /// de las especies dadas y que cumpla <paramref name="ok"/>. Revisa anillos de celdas como <see cref="FindNearest"/>.
+    /// de las especies dadas y que cumpla <paramref name="ok"/>. Revisa anillos de celdas como
+    /// <see cref="FindNearest(Creature, int[], bool, double, bool)"/>.
     /// </summary>
     Creature? NearestPlant(double x, double y, int[] speciesList, double range, Func<Creature, bool> ok)
     {
@@ -2650,34 +2665,42 @@ public sealed partial class Simulation
     /// Con <paramref name="bySight"/> y bosques, a los que están en el bosque solo los encuentra hasta su visión en el bosque
     /// (forestVisionTiles de su especie, o world.forest.visionTiles).
     /// </summary>
-    Creature? FindNearest(Creature self, int[] speciesList, bool requireEdible, double range, bool bySight = false)
+    Creature? FindNearest(Creature self, int[] speciesList, bool requireEdible, double range, bool bySight = false) =>
+        FindNearest(mainSearch, self, speciesList, requireEdible, range, bySight);
+
+    /// <summary>
+    /// <see cref="FindNearest(Creature, int[], bool, double, bool)"/> con su propio <paramref name="search"/> (para buscar en
+    /// paralelo).
+    /// </summary>
+    Creature? FindNearest(SearchScratch search, Creature self, int[] speciesList, bool requireEdible, double range, bool bySight)
     {
         if (speciesList.Length == 0) return null;
-        sightCutPx = bySight && forestTile != null ? forestVisionPx[self.Species] : double.PositiveInfinity;
+        search.SightCut = bySight && forestTile != null ? forestVisionPx[self.Species] : double.PositiveInfinity;
         double best = range;
         Creature? result = null;
         int rings = grid.RingsFor(range);
         if (rings < 0)
         {
-            cellBuffer.Clear();
-            for (int i = 0; i < grid.CellCount; i++) cellBuffer.Add(i);
-            ScanCells(self, speciesList, requireEdible, ref best, ref result);
+            search.Cells.Clear();
+            for (int i = 0; i < grid.CellCount; i++) search.Cells.Add(i);
+            ScanCells(search, self, speciesList, requireEdible, ref best, ref result);
             return result;
         }
         for (int r = 0; r <= rings; r++)
         {
             if ((r - 1) * grid.CellSize >= best) break;
-            grid.CollectRing(self.X, self.Y, r, cellBuffer);
-            ScanCells(self, speciesList, requireEdible, ref best, ref result);
+            grid.CollectRing(self.X, self.Y, r, search.Cells);
+            ScanCells(search, self, speciesList, requireEdible, ref best, ref result);
         }
         return result;
     }
 
-    void ScanCells(Creature self, int[] speciesList, bool requireEdible, ref double best, ref Creature? result)
+    void ScanCells(SearchScratch search, Creature self, int[] speciesList, bool requireEdible, ref double best, ref Creature? result)
     {
+        double sightCut = search.SightCut;
         foreach (int s in speciesList)
         {
-            foreach (int cell in cellBuffer)
+            foreach (int cell in search.Cells)
             {
                 foreach (var other in grid.Cell(s, cell))
                 {
@@ -2685,7 +2708,7 @@ public sealed partial class Simulation
                     if (HasPens && !SameSide(self, other)) continue; // al otro lado de la cerca: no lo ve
                     double d = Map.LoopDistance(self.X, self.Y, other.X, other.Y);
                     if (d >= best) continue;
-                    if (d > sightCutPx && ForestAt(other.X, other.Y)) continue; // en el bosque: de lejos no se lo ve
+                    if (d > sightCut && ForestAt(other.X, other.Y)) continue; // en el bosque: de lejos no se lo ve
                     if (requireEdible && HiddenFrom(other, d)) continue; // escondido en una planta: no lo ve
                     if (requireEdible && BestMeal(self, other, out _) == MealKind.None) continue;
                     best = d;
@@ -2698,47 +2721,62 @@ public sealed partial class Simulation
     /// <summary>
     /// foodChoice bestValue: de lo que ve y puede comer, lo que más calorías le da por cada px de camino (a lo menos
     /// collisionDistancePx), si le da más de lo que gasta en llegar (<see cref="WalkCostPerPx"/>). En un empate, lo más
-    /// cercano. Null si nada vale la pena. Mismas reglas de vista que <see cref="FindNearest"/> con bySight.
+    /// cercano. Null si nada vale la pena. Mismas reglas de vista que
+    /// <see cref="FindNearest(Creature, int[], bool, double, bool)"/> con bySight.
     /// </summary>
-    Creature? FindBestMeal(Creature self, double range)
+    Creature? FindBestMeal(Creature self, double range) => FindBestMeal(mainSearch, self, range, WalkCostPerPx(self), out _);
+
+    /// <summary>
+    /// <see cref="FindBestMeal(Creature, double)"/> con su propio <paramref name="search"/> (para buscar en paralelo) y desde
+    /// <paramref name="floor"/> calorías por px (lo que vale la pena; ahí, WalkCostPerPx). <paramref name="bestValue"/>: lo que
+    /// rinde la que encontró (si no encontró, <paramref name="floor"/>).
+    /// </summary>
+    /// <remarks>
+    /// Con otro <paramref name="floor"/> el resultado no cambia mientras lo encontrado rinda al menos lo que se pide: es
+    /// siempre la que más rinde de todas (en un empate, la más cercana y, si también empatan, la primera que revisa), porque
+    /// los cortes solo saltan lo que no puede superar a lo ya encontrado. Lo usa <see cref="PrecomputedMeal"/>.
+    /// </remarks>
+    Creature? FindBestMeal(SearchScratch search, Creature self, double range, double floor, out double bestValue)
     {
+        bestValue = floor; // por debajo, no vale la pena
         var speciesList = foodSpecies[self.Species];
         if (speciesList.Length == 0) return null;
-        sightCutPx = forestTile != null ? forestVisionPx[self.Species] : double.PositiveInfinity;
+        search.SightCut = forestTile != null ? forestVisionPx[self.Species] : double.PositiveInfinity;
         double reach = Config.Movement.CollisionDistancePx;
-        double bestValue = WalkCostPerPx(self), bestDistance = double.PositiveInfinity; // por debajo, no vale la pena
+        double bestDistance = double.PositiveInfinity;
         double maxCalories = MaxMealCalories(self);
         double whole = WholeFactor(self), fruit = FruitFactor(self);
         Creature? result = null;
         int rings = grid.RingsFor(range);
         if (rings < 0)
         {
-            cellBuffer.Clear();
-            for (int i = 0; i < grid.CellCount; i++) cellBuffer.Add(i);
-            ScanMeals(self, speciesList, range, reach, whole, fruit, ref bestValue, ref bestDistance, ref result);
+            search.Cells.Clear();
+            for (int i = 0; i < grid.CellCount; i++) search.Cells.Add(i);
+            ScanMeals(search, self, speciesList, range, reach, whole, fruit, ref bestValue, ref bestDistance, ref result);
             return result;
         }
         for (int r = 0; r <= rings; r++)
         {
             // Más allá, ni la mejor comida posible rinde más que lo que ya encontró.
             if (r > 0 && maxCalories / Math.Max((r - 1) * grid.CellSize, reach) < bestValue) break;
-            grid.CollectRing(self.X, self.Y, r, cellBuffer);
-            ScanMeals(self, speciesList, range, reach, whole, fruit, ref bestValue, ref bestDistance, ref result);
+            grid.CollectRing(self.X, self.Y, r, search.Cells);
+            ScanMeals(search, self, speciesList, range, reach, whole, fruit, ref bestValue, ref bestDistance, ref result);
         }
         return result;
     }
 
     /// <param name="whole">WholeFactor de <paramref name="self"/>.</param>
     /// <param name="fruit">FruitFactor de <paramref name="self"/>.</param>
-    void ScanMeals(Creature self, int[] speciesList, double range, double reach, double whole, double fruit,
+    void ScanMeals(SearchScratch search, Creature self, int[] speciesList, double range, double reach, double whole, double fruit,
         ref double bestValue, ref double bestDistance, ref Creature? result)
     {
+        double sightCut = search.SightCut;
         foreach (int s in speciesList)
         {
             var sp = Species[s];
             double rate = sp.Config.CaloriesRate;
             double fruitCalories = sp.Plant.Dispersal?.Fruit is { } f ? f.Calories * fruit : 0;
-            foreach (int cell in cellBuffer)
+            foreach (int cell in search.Cells)
             {
                 foreach (var other in grid.Cell(s, cell))
                 {
@@ -2751,7 +2789,7 @@ public sealed partial class Simulation
                     double most = whole > 0 ? rate * (other.IsPlant ? other.PlantSize : other.Needs[Need.Food]) * whole : 0;
                     if (other.Fruits > 0 && fruitCalories > most) most = fruitCalories;
                     if (most / Math.Max(d, reach) < bestValue) continue;
-                    if (d > sightCutPx && ForestAt(other.X, other.Y)) continue; // en el bosque: de lejos no se lo ve
+                    if (d > sightCut && ForestAt(other.X, other.Y)) continue; // en el bosque: de lejos no se lo ve
                     if (HiddenFrom(other, d)) continue; // escondido en una planta: no lo ve
                     if (BestMeal(self, other, out double calories) == MealKind.None) continue;
                     double value = calories / Math.Max(d, reach);
@@ -2762,6 +2800,122 @@ public sealed partial class Simulation
                 }
             }
         }
+    }
+
+    // ------------------------------------------------------------------ búsquedas en paralelo
+
+    /// <summary>
+    /// Lo que usa una búsqueda (FindNearest, FindBestMeal) mientras corre: las celdas por revisar y hasta dónde ve en el
+    /// bosque. Las de siempre usan <see cref="mainSearch"/>; las de los ayudantes, una cada uno.
+    /// </summary>
+    sealed class SearchScratch
+    {
+        public readonly List<int> Cells = [];
+        public double SightCut = double.PositiveInfinity; // a los que están en el bosque, no los ve más allá de esto
+    }
+
+    /// <summary>
+    /// Opcional (lo prende el juego): las búsquedas más caras de la fase de decisiones se adelantan en otros hilos, con el
+    /// mismo resultado que de a una. Al empezar el tick, para los animales en su turno de re-buscar, unos hilos ayudantes
+    /// (<see cref="SearchHelpers"/>) buscan el depredador más cercano (UpdateNeeds) y, si solo comen plantas, la mejor
+    /// comida (Search), mientras este hilo sigue con las decisiones de los demás; al llegar a uno de esos, espera lo suyo
+    /// si todavía no está. Con juego.json, la primera noche de la jornada (días 3-7) se simula ~18% más rápido.
+    /// <para>
+    /// Da lo mismo porque en la fase de decisiones nadie se mueve y las plantas no cambian, así que lo que leen los ayudantes
+    /// no cambia mientras buscan. Lo que sí puede cambiar se revisa al usarlo: el depredador, si murió en este tick (se busca
+    /// de nuevo), y cuánto vale la pena una comida, que depende del hambre del que busca (ver <see cref="PrecomputedMeal"/>).
+    /// Con pocos animales repartir cuesta más de lo que ahorra, y se busca como siempre. Apagado por defecto: la consola ya
+    /// corre una semilla por núcleo.
+    /// </para>
+    /// </summary>
+    public bool ParallelSearches { get; set; }
+
+    /// <summary>En cuántos ticks buscaron los ayudantes (para los tests).</summary>
+    internal long ParallelSearchTicks { get; private set; }
+
+    /// <summary>Con menos búsquedas por tick que estas, repartirlas cuesta más de lo que ahorra: se busca como siempre.</summary>
+    const int MinParallelSearches = 8;
+    readonly List<Creature> searchBatch = [];
+    SearchScratch[] searchScratches = [];
+    int searchNext;        // el último de searchBatch que tomó un ayudante
+    bool searchesRunning;  // los ayudantes están buscando para este tick
+    Action<int>? searchWorker;
+
+    /// <summary>Al empezar el tick (ParallelSearches): les pasa a los ayudantes las búsquedas de los que están en su turno.</summary>
+    void StartSearches()
+    {
+        if (SearchHelpers.Shared is not { } helpers) return; // con menos de 4 procesadores, no hay
+        int animals = 0;
+        for (int s = 0; s < Species.Count; s++)
+            if (!Species[s].IsPlant && (predatorSpecies[s].Length > 0 || plantMealSearch[s])) animals += alive[s];
+        if (animals < MinParallelSearches * Config.Movement.TickBucketCount) return;
+        searchBatch.Clear();
+        foreach (var c in creatures)
+            if (!c.Dead && !c.IsPlant && IsBucketTick(c) && (predatorSpecies[c.Species].Length > 0 || plantMealSearch[c.Species]))
+                searchBatch.Add(c);
+        if (searchBatch.Count < MinParallelSearches || !helpers.TryAcquire()) return; // otra simulación los está usando
+        if (searchScratches.Length < helpers.Count)
+            searchScratches = Enumerable.Range(0, helpers.Count).Select(_ => new SearchScratch()).ToArray();
+        foreach (var c in searchBatch) c.SearchScheduled = Tick;
+        searchNext = -1;
+        searchesRunning = true;
+        ParallelSearchTicks++;
+        helpers.Start(searchWorker ??= SearchWorker);
+    }
+
+    /// <summary>Un ayudante: toma el siguiente de searchBatch (en el orden en que este hilo los va a necesitar) hasta que no quedan.</summary>
+    void SearchWorker(int helper)
+    {
+        var search = searchScratches[helper];
+        int n = searchBatch.Count;
+        for (int i = Interlocked.Increment(ref searchNext); i < n; i = Interlocked.Increment(ref searchNext))
+            PrecomputeSearch(searchBatch[i], search);
+    }
+
+    /// <summary>Solo lee (corre en un ayudante): anota en el animal lo que encontró, para este tick.</summary>
+    void PrecomputeSearch(Creature c, SearchScratch search)
+    {
+        double sight = VisionOf(c);
+        c.PrePredator = FindNearest(search, c, predatorSpecies[c.Species], requireEdible: false, sight, bySight: true);
+        if (plantMealSearch[c.Species])
+        {
+            // Un poco menos de lo que vale la pena ahora: en este tick el hambre le sube, y eso lo baja un poquito (ver
+            // PrecomputedMeal; si no alcanzara, igual da lo mismo).
+            c.PreMealFloor = WalkCostPerPx(c) * 0.999;
+            c.PreMeal = FindBestMeal(search, c, sight, c.PreMealFloor, out c.PreMealValue);
+        }
+        Volatile.Write(ref c.SearchTick, Tick); // listo: lo de arriba ya se ve desde el hilo de la simulación
+    }
+
+    /// <summary>DoActions de uno al que le están buscando los ayudantes: espera a que esté listo.</summary>
+    void AwaitSearch(Creature c)
+    {
+        var spin = new SpinWait();
+        while (Volatile.Read(ref c.SearchTick) != Tick)
+        {
+            if (SearchHelpers.Shared!.Failed) FinishSearches(); // lanza el error del ayudante
+            spin.SpinOnce(sleep1Threshold: -1);
+        }
+    }
+
+    /// <summary>Al terminar la fase de decisiones: los ayudantes terminan antes de que alguien se mueva.</summary>
+    void FinishSearches()
+    {
+        searchesRunning = false;
+        SearchHelpers.Shared!.Finish();
+    }
+
+    /// <summary>
+    /// Lo que daría FindBestMeal ahora, con lo que buscó un ayudante al empezar el tick (<see cref="PrecomputeSearch"/>).
+    /// Solo cambió cuánto vale la pena (WalkCostPerPx, con el hambre de este tick). Si encontró algo, es lo que más rinde de
+    /// todo, y sirve si rinde al menos eso. Si no encontró nada desde un piso más bajo, tampoco hay nada ahora; si el piso
+    /// quedó más alto, se busca de nuevo.
+    /// </summary>
+    Creature? PrecomputedMeal(Creature c)
+    {
+        double floor = WalkCostPerPx(c);
+        if (c.PreMeal != null) return c.PreMealValue >= floor ? c.PreMeal : null;
+        return c.PreMealFloor <= floor ? null : FindBestMeal(c, VisionOf(c));
     }
 
     /// <summary>

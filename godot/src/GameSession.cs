@@ -109,8 +109,9 @@ public sealed class GameSession
     public const int DefaultSleepDays = 3;
     /// <summary>
     /// Durmiendo: cuánto simula por cuadro (la pantalla de dormir sigue a ~20 cuadros por segundo). La noche tarda lo que
-    /// cuesta simular esos ~3,3-4 días: con juego.json en los días 3-7, ~10 s (~1.800 ticks por segundo, igual que en la
-    /// consola; dibujar casi no resta).
+    /// cuesta simular esos ~3,3-4 días: con juego.json, la primera (días 3-7) ~4 s (~3.800-4.300 ticks por segundo, como en
+    /// la consola) y las siguientes ~2-3 s. Dibujar resta ~2 ms por cuadro porque la pantalla de dormir apaga la vsync
+    /// (GameHud.SleepVsync); con ella, cada cuadro esperaba ~28 ms más y la noche tardaba ~1,5 veces más.
     /// </summary>
     const double SleepFrameSeconds = 0.050;
     /// <summary>Cuánto espera la segunda Z que confirma que se va a dormir.</summary>

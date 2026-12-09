@@ -163,11 +163,16 @@ public partial class GameHud : CanvasLayer
         if (Options.ScreenshotPath != null) screenshotCountdown = ScreenshotFrames;
     }
 
-    public override void _ExitTree() => Session.BagChanged -= RefreshBag;
+    public override void _ExitTree()
+    {
+        Session.BagChanged -= RefreshBag;
+        SleepVsync(false); // si vuelve al menú de inicio durmiendo, que la otra escena tenga su vsync
+    }
 
     public override void _Process(double delta)
     {
         sleepScreen.Visible = Session.Sleeping;
+        SleepVsync(Session.Sleeping);
         if (Session.Sleeping)
         {
             sleepLabel.Text = Session.SleepText;
@@ -520,6 +525,29 @@ public partial class GameHud : CanvasLayer
         var note = MakeLabel("La simulación corre de fondo mientras duermes.", 14, Palette.TextDim);
         note.HorizontalAlignment = HorizontalAlignment.Center;
         column.AddChild(note);
+    }
+
+    /// <summary>La vsync de antes de la pantalla de dormir, mientras esta la tiene apagada (si no, null).</summary>
+    DisplayServer.VSyncMode? vsyncBeforeSleep;
+
+    /// <summary>
+    /// Mientras se ve la pantalla de dormir, sin vsync. Cada cuadro simula ~50 ms (GameSession.SleepFrameSeconds) y con
+    /// vsync esperaba además ~28 ms al monitor: la noche tardaba ~1,5 veces lo que cuesta simularla (con juego.json, la
+    /// primera, ~5,9 s en vez de ~3,8). La pantalla casi no cambia, así que sin vsync no se nota. Al despertar vuelve la de
+    /// antes.
+    /// </summary>
+    void SleepVsync(bool sleeping)
+    {
+        if (sleeping && vsyncBeforeSleep == null)
+        {
+            vsyncBeforeSleep = DisplayServer.WindowGetVsyncMode();
+            if (vsyncBeforeSleep != DisplayServer.VSyncMode.Disabled) DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+        }
+        else if (!sleeping && vsyncBeforeSleep is { } before)
+        {
+            vsyncBeforeSleep = null;
+            if (before != DisplayServer.VSyncMode.Disabled) DisplayServer.WindowSetVsyncMode(before);
+        }
     }
 
     void ShowControls(bool on)

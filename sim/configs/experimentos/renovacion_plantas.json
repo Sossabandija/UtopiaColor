@@ -1,0 +1,88 @@
+// Más renovación de las plantas, para que se alejen del blanco sin cambiar la mutación (2026-12-08). Base:
+// juego_sin_vejez.json (el juego de entonces).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/renovacion_plantas.json --variants base,vejez12,vejez6,brotetono075,vejez12+brotetono,vejez12+brotetono075,vejez12+brotetono075+pri
+//
+// Por qué se renuevan poco (12 semillas, 100 días): cada día nacen ~20.000 semillas y el 95% muere sin espacio (cae en
+// una casilla llena). Las adultas (75-86% de las plantas miden 0,7 o más) casi no mueren: los conejos (etapa ~0,45,
+// ventana 0,16) solo comen plantas de 0,29 a 0,61, y las adultas del juego van de 0,75 a 1 (sizeLossOnSeed 0,25). Solo
+// se marchitan en otoño e invierno (~100 por día). La generación nueva entra en primavera, cuando el invierno ya dejó
+// lugar: al día 100 van en la generación ~4-5 (experimentos/colores_plantas.json).
+//
+// Variantes (vejez12, vejez6 y vejez3; brote, brotetono y brotetono075 son la misma opción con distinto valor):
+//   vejez12      las plantas pueden morir de viejas (plant.oldAge): desde los 12 días, el 10% por día.
+//   vejez6       desde los 6 días, el 25% por día.
+//   vejez3       desde los 3 días, el 50% por día.
+//   brote        una semilla que cae en una casilla llena le quita el lugar a un brote (plant.replaceSprouts: una planta
+//                más chica que 0,3), a cualquiera (el más chico): más recambio, sin elegir colores.
+//   brotetono    solo a un brote más pálido que ella (strongerGene color): la semilla de tono más fuerte gana el lugar.
+//   brotetono075 lo mismo, con brotes de hasta 0,75 (toda la juventud).
+//   pri          con brotetono075, solo en primavera (seasons).
+//
+// Resultados. El color, con un arnés aparte (semillas 1-12, días 50-100, promedio de cada semilla, mediana entre
+// semillas; sat = saturación de las plantas, su distancia al centro de la rueda; blancas = sat < 0,15 el día 96); la
+// coexistencia, con 12 semillas en el arnés y con --compare (semillas 1-32):
+//
+//   variante                  sat media  sat > 0,5  blancas d96  coexisten (12)  coexisten (32)
+//   base                        0,21        5%         38%          10/12           27/32
+//   vejez12                     0,32       16%         18%          11/12           30/32  (p = 0,38)
+//   vejez6                      0,43       36%         10%          12/12           30/32  (p = 0,45)
+//   vejez3                      0,55       57%                       3/12
+//   brote                       0,21        5%                      11/12
+//   brotetono                   0,27       11%                       9/12
+//   brotetono075                0,37       26%         12%          12/12           30/32  (p = 0,45)
+//   brotetono075+pri            0,28       15%                      11/12
+//   vejez12+brotetono           0,58       59%          3%          10/12           28/32  (p = 1)
+//   vejez12+brotetono075        0,77       85%          0%          12/12           31/32  (p = 0,22)
+//   vejez12+brotetono075+pri    0,43       35%                      12/12           31/32  (p = 0,12)
+//
+// - Sin elegir colores, más recambio de brotes no sirve (brote: 0,21): una semilla reemplaza a un brote, pero las adultas
+//   siguen ocupando los mismos lugares. Lo que renueva es que mueran adultas: con vejez6 la generación media del día 96
+//   es ~19 (en la base, 4,5) y la saturación sigue subiendo (0,47 en la segunda primavera).
+// - El recambio por tono es selección, no renovación (generación 5,7 contra 4,5): sin cambiar las poblaciones (conejos y
+//   zorros ±9%), la semilla más saturada se queda con el lugar.
+// - Juntos se potencian: con la vejez se abren lugares todo el año y en cada uno gana la semilla más saturada. Pero se
+//   pierden las blancas: el centro de la rueda queda vacío desde el día ~48 y las plantas se separan en 2-3 linajes en
+//   el borde, de tonos distintos (k-medias, abajo).
+// - Costo de la vejez: menos plantas en invierno (vejez12 -25%, vejez6 -44%), y con ellas menos conejos (-26%, -46%) y
+//   zorros (-17%, -38%; vejez6 -47% en el segundo invierno). Con vejez3 se extinguen los zorros en el primer invierno
+//   (6 de 12 en los días 23-25; 9 en total).
+//
+// Grupos de color con k-medias (cada 12 días, k = 1..8; k sube mientras agregar un grupo baje la pérdida 0,05 más que
+// en una mancha sin grupos de la misma forma): en la base, con la vejez o con el recambio por tono solos hay un solo
+// grupo, una nube que con la vejez se abre en todos los tonos (dispersión 0,27 en la base, 0,39 con vejez12 y 0,53 con
+// vejez6 el día 96) y en la que las blancas siguen en el centro, aunque bajan (el día 96, 18% con vejez12 y 10% con
+// vejez6, contra 38% en la base). Solo con vejez y recambio por tono juntos aparecen grupos separados (con brotes de
+// hasta 0,75, k = 2-3 desde el día 48; de hasta 0,3, k = 2 el día 96), y es cuando ya no quedan blancas.
+//
+// Con la cosecha del juego (12 semillas, 96 días, sin jugador; plant.harvest: cosechable 1 día después de la primera
+// semilla, madura 3 días después):
+//
+//                                                  base    vejez12   vejez6
+//   maduras en el mapa (promedio desde el día 3)   1286     1055       678
+//   maduras en invierno                             632      407       212
+//   días madura antes de morir (p50; p10)         19 (6)  11,5 (5)  3,9 (1,9)
+//   cosechas de frutilla por planta (p50)             7        4         2
+//   trigo + frutillas entre las maduras              2%       4%       10%
+//
+// La primera semilla llega a las ~6 horas de nacer (p90 ~1 día), así que contar la vejez desde el nacimiento o desde la
+// primera semilla da lo mismo. En la base el 82% de las maduras muere marchita (otoño e invierno); con vejez12, el 61% de
+// vieja. Con más recambio hay más plantas especializadas, y por eso más trigo y frutillas.
+//
+// Adoptado vejez12 (2026-12-09): juego.json (la base es juego_sin_vejez.json, el juego de antes).
+{
+  "base": "../juego_sin_vejez.json",
+  "days": 100,
+  "runs": 32,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "vejez12": { "species": [ { "name": "planta", "plant": { "oldAge": { "fromDays": 12, "riskPerDay": 0.1 } } } ] },
+    "vejez6": { "species": [ { "name": "planta", "plant": { "oldAge": { "fromDays": 6, "riskPerDay": 0.25 } } } ] },
+    "vejez3": { "species": [ { "name": "planta", "plant": { "oldAge": { "fromDays": 3, "riskPerDay": 0.5 } } } ] },
+    "brote": { "species": [ { "name": "planta", "plant": { "replaceSprouts": { "untilSize": 0.3 } } } ] },
+    "brotetono": { "species": [ { "name": "planta", "plant": { "replaceSprouts": { "untilSize": 0.3, "strongerGene": "color" } } } ] },
+    "brotetono075": { "species": [ { "name": "planta", "plant": { "replaceSprouts": { "untilSize": 0.75, "strongerGene": "color" } } } ] },
+    "pri": { "species": [ { "name": "planta", "plant": { "replaceSprouts": { "seasons": [ "primavera" ] } } } ] }
+  }
+}

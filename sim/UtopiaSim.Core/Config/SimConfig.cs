@@ -246,6 +246,19 @@ public sealed class SimConfig
                     Check(sd.RiskPerDay >= 0 && sd.ShadeRiskPerDay >= 0 && sd.TerrainRiskPerDay >= 0,
                         $"{who}: los riesgos de plant.seedling no pueden ser negativos.");
                 }
+                if (p.OldAge is { } oa)
+                    Check(oa.FromDays >= 0 && oa.RiskPerDay > 0, $"{who}: plant.oldAge necesita fromDays ≥ 0 y riskPerDay positivo.");
+                if (p.ReplaceSprouts is { } rs)
+                {
+                    var seasonNames = Seasons?.List.Select(x => x.Name).ToList() ?? [];
+                    Check(rs.UntilSize > 0 && rs.MinAdvantage >= 0 && (rs.Seasons ?? []).All(seasonNames.Contains),
+                        $"{who}: plant.replaceSprouts necesita untilSize positivo, minAdvantage ≥ 0, y seasons solo puede tener estaciones de seasons.");
+                    Check(rs.StrongerGene == null || Genes.Any(g => g.Name == rs.StrongerGene),
+                        $"{who}: plant.replaceSprouts.strongerGene '{rs.StrongerGene}' no es un gen.");
+                }
+                if (p.Trample is { } tr)
+                    Check(tr.MaxSize > 0 && tr.ChancePerPass is > 0 and <= 1 && tr.RadiusPx > 0 && tr.MinSpeedPx >= 0,
+                        $"{who}: plant.trample necesita maxSize y radiusPx positivos, chancePerPass entre 0 (sin incluir) y 1, y minSpeedPx ≥ 0.");
                 if (p.Dispersal is { } dp)
                 {
                     Check(IsTriangleGene(dp.Gene), $"{who}: plant.dispersal.gene '{dp.Gene}' debe ser un gen polygon de 3 lados (fruto, viento, abrojo).");
@@ -927,6 +940,15 @@ public sealed class PlantConfig
     public double SeedRangeFactor { get; set; } = 1;
     /// <summary>Etapa de brote frágil. Null = apagada (como el original: el brote solo muere si cae en una casilla llena).</summary>
     public SeedlingConfig? Seedling { get; set; }
+    /// <summary>Vejez: desde cierta edad la planta puede morir. Null = apagada (como el original: no muere de vieja).</summary>
+    public PlantOldAgeConfig? OldAge { get; set; }
+    /// <summary>
+    /// Una semilla que cae en una casilla llena le quita el lugar a un brote. Null = apagado (como el original: la semilla
+    /// muere sin espacio).
+    /// </summary>
+    public ReplaceSproutsConfig? ReplaceSprouts { get; set; }
+    /// <summary>Los animales pisan las plantas chicas. Null = apagado (como el original).</summary>
+    public TrampleConfig? Trample { get; set; }
     /// <summary>Modos de dispersión de semillas según un gen triangular. Null = apagada (semilla normal, como el original).</summary>
     public DispersalConfig? Dispersal { get; set; }
     /// <summary>
@@ -1539,4 +1561,44 @@ public sealed class SeedlingConfig
     public double RiskPerDay { get; set; }
     public double ShadeRiskPerDay { get; set; }
     public double TerrainRiskPerDay { get; set; }
+}
+
+/// <summary>
+/// Vejez de una planta: desde <see cref="FromDays"/> de edad (desde que nació; las iniciales, desde el comienzo) puede morir
+/// en cualquier tick, con <see cref="RiskPerDay"/> por día (0,1 = el 10% de las que pasan esa edad muere cada día: en
+/// promedio vive 1 / riskPerDay días más).
+/// </summary>
+public sealed class PlantOldAgeConfig
+{
+    public double FromDays { get; set; } = 12;
+    public double RiskPerDay { get; set; } = 0.1;
+}
+
+/// <summary>
+/// Recambio de brotes: una semilla que cae en una casilla llena, en vez de morir, le quita el lugar a un brote de su especie
+/// en esa casilla (una planta ya caída más chica que <see cref="UntilSize"/>), que muere desplazado. Solo si con ese lugar le
+/// basta. Sin <see cref="StrongerGene"/>, a cualquier brote (el más chico). Con él, solo a uno cuyo gen esté más cerca del
+/// centro que el de la semilla, por al menos <see cref="MinAdvantage"/>, y al más cercano al centro: con el color, la
+/// semilla de tono más fuerte le gana el lugar al brote más pálido. Con <see cref="Seasons"/>, solo en esas estaciones. La
+/// planta del lugar de cruza de un surco no se desplaza.
+/// </summary>
+public sealed class ReplaceSproutsConfig
+{
+    public double UntilSize { get; set; } = 0.3;
+    public string? StrongerGene { get; set; }
+    public double MinAdvantage { get; set; }
+    public List<string>? Seasons { get; set; }
+}
+
+/// <summary>
+/// Pisoteo: un animal que camina (en el suelo, a <see cref="MinSpeedPx"/> px por tick o más) sobre una planta ya caída más
+/// chica que <see cref="MaxSize"/> (a menos de <see cref="RadiusPx"/>) la mata con probabilidad
+/// <see cref="ChancePerPass"/> por pasada: en cada tick, chancePerPass × velocidad / (2 × radiusPx).
+/// </summary>
+public sealed class TrampleConfig
+{
+    public double MaxSize { get; set; } = 0.3;
+    public double ChancePerPass { get; set; } = 0.5;
+    public double RadiusPx { get; set; } = 12;
+    public double MinSpeedPx { get; set; } = 0.5;
 }

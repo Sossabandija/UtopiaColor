@@ -53,6 +53,9 @@ public partial class ChartPanel : VBoxContainer
         [DeathCause.Seedling] = ("como brote", new Color(0.55f, 0.85f, 0.35f)),
         [DeathCause.Drowned] = ("ahogadas", new Color(0.3f, 0.45f, 0.9f)),
         [DeathCause.Withered] = ("marchitas (estación)", new Color(0.75f, 0.5f, 0.2f)),
+        [DeathCause.OldAge] = ("de viejas", new Color(0.6f, 0.4f, 0.65f)),
+        [DeathCause.Trampled] = ("pisadas", new Color(0.5f, 0.35f, 0.25f)),
+        [DeathCause.Displaced] = ("desplazadas (brote)", new Color(0.3f, 0.7f, 0.6f)),
     };
 
     /// <summary>

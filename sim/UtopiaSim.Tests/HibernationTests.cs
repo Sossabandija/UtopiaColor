@@ -288,7 +288,9 @@ public class HibernationTests
     [Fact]
     public void Juego_FoxesArriveOnDaySixFromTheirCaves_AndJuegoSinLlegadaIsTheGameOfBefore()
     {
-        var game = SimConfig.Load(ConfigPath("juego.json"));
+        // juego_sin_llegada.json es juego.json de antes (sin la vejez de las plantas, que se adoptó después:
+        // juego_sin_vejez.json) sin la llegada.
+        var game = SimConfig.Load(ConfigPath("juego_sin_vejez.json"));
         var foxes = game.Species.Single(s => s.Name == "carnivoro");
         Assert.Equal(6, foxes.ArrivalDay); // en pantalla, el día 7 a las 00:00 (el juego empieza a los 2,7 días)
         Assert.True(foxes.ArriveFromCaves);

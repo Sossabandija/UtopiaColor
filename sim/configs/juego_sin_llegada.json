@@ -1,9 +1,10 @@
 // juego.json sin la llegada de los zorros (2026-12-08): los zorros están desde el día 0, repartidos al azar, como antes.
 // Es juego.json de antes (la base de experimentos/zorros_gasto_llegada.json y experimentos/pausa_crias.json, y lo que
 // extiende juego_sin_hibernacion_conejos.json), para que sigan siendo lo que se midió. En el juego: --config
-// juego_sin_llegada.json.
+// juego_sin_llegada.json. También sin la vejez de las plantas, que se adoptó después (por eso extiende
+// juego_sin_vejez.json).
 {
-  "extends": "juego.json",
+  "extends": "juego_sin_vejez.json",
   "species": [
     { "name": "carnivoro", "arrivalDay": null, "arriveFromCaves": null }
   ]

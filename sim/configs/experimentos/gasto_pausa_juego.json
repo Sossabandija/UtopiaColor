@@ -1,5 +1,5 @@
 // Zorros que gastan 3/4 de la comida con pausa entre crías, sobre el juego de hoy (2026-12-08), con los zorros llegando
-// el día 6 desde sus cuevas. Base: juego.json.
+// el día 6 desde sus cuevas. Base: juego_sin_vejez.json (el juego de entonces).
 //
 //   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/gasto_pausa_juego.json --variants base,gasto075+pausa025,gasto075+pausa05
 //   (y con -s 33, las semillas 33-64)
@@ -12,8 +12,8 @@
 //   pausa025   después de tener una cría, los dos padres no crían de nuevo en 1/4 de día (breedCooldownDays).
 //   pausa05    medio día.
 //
-// Resultados (semillas 1-64, 100 días; base = juego.json, la variante llegan6+salen de experimentos/zorros_gasto_llegada.json,
-// que se corrió ahí):
+// Resultados (semillas 1-64, 100 días; base = juego_sin_vejez.json, la variante llegan6+salen de
+// experimentos/zorros_gasto_llegada.json, que se corrió ahí):
 //
 //   variante            coexisten   McNemar   primera extinción
 //   base                  53/64               zorros 10 (días 11-12: 3; 43-90: 7), conejos 1 (día 82)
@@ -35,7 +35,7 @@
 //   segundo verano; las extinciones de después del día 40 bajan (3 contra 7), quizá por ruido.
 // No adoptado.
 {
-  "base": "../juego.json",
+  "base": "../juego_sin_vejez.json",
   "days": 100,
   "runs": 32,
   "firstSeed": 1,

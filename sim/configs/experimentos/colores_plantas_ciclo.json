@@ -1,0 +1,54 @@
+// Las velocidades del año, del crecimiento de las plantas y cuánto importa el color al comer, para ver si cambian cuánto
+// se alejan del blanco las plantas (2026-12-08). Base: juego_sin_vejez.json (el juego de entonces). Ver
+// experimentos/colores_plantas.json.
+//
+//   Medido con un arnés aparte (12 semillas, 100 días, cada cuarto de día: la saturación de las plantas, su distancia al
+//   centro de la rueda de color); con --compare: --variants base,ciclo8,ciclo18,crece15,crece067,dist025,dist1
+//
+// Variantes (ciclo8 y ciclo18; crece15 y crece067; dist025 y dist1 son la misma opción con distinto valor):
+//   ciclo8, ciclo18  estaciones de 8 o 18 días en vez de 12 (el año da la vuelta más rápido o más lento); la caída en otoño,
+//                la hibernación de conejos y zorros, el frío y la llegada de los zorros, en proporción.
+//   crece15, crece067  las plantas crecen 1,5 o 0,67 veces más rápido (plant.growthRate): vuelven más rápido o más lento
+//                después del invierno.
+//   dist025, dist1  cuánto angosta la distancia de color la ventana de presa (predation.distanceFactor 0,25 o 1 en vez de
+//                0,5), para todos: el color importa menos o más al comer.
+//
+// Resultados (semillas 1-12, 100 días; la saturación de las plantas en los días 50-100):
+//
+//   variante    sat media  sat > 0,5  coexisten (12)
+//   base          0,21        5%         10/12
+//   ciclo8        0,23        5%         10/12
+//   ciclo18       0,25        9%         10/12
+//   crece15       0,21        5%          9/12
+//   crece067      0,23        6%          9/12
+//   dist025       0,21        3%          9/12
+//   dist1         0,25        8%          9/12
+//
+// Casi no cambian nada: lo que decide cuánto se alejan del blanco es el salto de la mutación y los colores con que
+// parten (experimentos/colores_plantas.json). Con estaciones más largas sube un poco: después de cada invierno, en
+// primavera, la saturación sube (0,19 → 0,25 con ciclo18; 0,17 → 0,21 en la base): en primavera nace una generación
+// nueva (la mediana pasa de la 2.ª a la 4.ª).
+// No adoptado.
+{
+  "base": "../juego_sin_vejez.json",
+  "days": 100,
+  "runs": 32,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "ciclo8": {
+      "seasons": { "lengthDays": 8, "list": [ { "name": "invierno", "leadDays": 4 } ] },
+      "species": [ { "name": "herbivoro", "hibernation": { "wakeDay": 7 } },
+                   { "name": "carnivoro", "arrivalDay": 4, "hibernation": { "wakeDay": 3, "cold": { "rampDays": 4 } } } ]
+    },
+    "ciclo18": {
+      "seasons": { "lengthDays": 18, "list": [ { "name": "invierno", "leadDays": 9 } ] },
+      "species": [ { "name": "herbivoro", "hibernation": { "wakeDay": 15 } },
+                   { "name": "carnivoro", "arrivalDay": 9, "hibernation": { "wakeDay": 6, "cold": { "rampDays": 9 } } } ]
+    },
+    "crece15": { "species": [ { "name": "planta", "plant": { "growthRate": 4.5 } } ] },
+    "crece067": { "species": [ { "name": "planta", "plant": { "growthRate": 2.0 } } ] },
+    "dist025": { "predation": { "distanceFactor": 0.25 } },
+    "dist1": { "predation": { "distanceFactor": 1.0 } }
+  }
+}

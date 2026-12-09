@@ -47,10 +47,12 @@ public enum TargetKind { None, Creature, Water, Refuge, Player, Feeder, Cave, Sl
 /// Starved hambre, Dehydrated sed, Eaten comido, Crowded semilla que cayó en una casilla llena,
 /// Seedling brote que murió antes de establecerse (ver <see cref="SeedlingConfig"/>),
 /// Drowned semilla que cayó bajo el agua (con plant.drownInWater),
-/// Withered planta que sobraba en su casilla cuando una estación empezó a admitir menos (ver <see cref="SeasonsConfig"/>).
+/// Withered planta que sobraba en su casilla cuando una estación empezó a admitir menos (ver <see cref="SeasonsConfig"/>),
+/// OldAge planta que murió de vieja (ver <see cref="PlantOldAgeConfig"/>), Trampled planta chica que pisó un animal (ver
+/// <see cref="TrampleConfig"/>), Displaced brote al que una semilla le quitó el lugar (ver <see cref="ReplaceSproutsConfig"/>).
 /// Las nuevas van al final, para no cambiar el orden de los CSV.
 /// </summary>
-public enum DeathCause { Starved, Dehydrated, Eaten, Crowded, Seedling, Drowned, Withered }
+public enum DeathCause { Starved, Dehydrated, Eaten, Crowded, Seedling, Drowned, Withered, OldAge, Trampled, Displaced }
 
 /// <summary>Qué come un animal de una presa: nada, la presa entera (la mata) o un fruto (la planta sigue viva).</summary>
 public enum MealKind { None, Whole, Fruit }

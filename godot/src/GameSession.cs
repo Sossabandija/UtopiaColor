@@ -56,7 +56,7 @@ namespace UtopiaViewer;
 /// Jornada (opción del menú o --jornada; apagada, la simulación corre a 1× sin parar, como siempre): el jugador vive un día
 /// y duerme tres. El día va de las 5:30 a las 23:00 a una hora por minuto (17,5 minutos; la simulación corre ~10 veces más
 /// lento que a 1×, y el jugador camina y salta más lento en la misma proporción: <see cref="TimeScale"/>). A las 22:30 se le avisa
-/// y a las 23:00 se desmaya. Junto al granero puede dormir cuando quiera (Z, y Z otra vez para confirmar). Durmiendo (o
+/// y a las 23:00 se desmaya y pierde lo que llevaba (<see cref="LoseWhatYouCarry"/>). Junto al granero puede dormir cuando quiera (Z, y Z otra vez para confirmar). Durmiendo (o
 /// desmayado), la simulación corre de fondo lo más rápido que puede hasta las 5:30 del cuarto día: cada ronda son 4 días,
 /// 1 vivido y 3 dormidos. Despierta frente a la puerta del granero.
 /// </summary>
@@ -128,6 +128,7 @@ public sealed class GameSession
     double messageLeft;
     long sleepFromTick, sleepUntilTick = -1; // durmiendo: desde y hasta qué tick (-1: despierto)
     string wakeMessage = "";
+    string lostOnFainting = "";            // lo que perdió al desmayarse ("" si nada), para la pantalla de dormir
     int pennedAtBedtime;                     // conejos en los corrales al dormirse (para contar al despertar)
     double sleepConfirmLeft;                 // dijo Z una vez: la segunda, antes de que se acabe, lo hace dormir
     bool lateWarned;                         // ya se le avisó a las 22:30 de hoy
@@ -403,8 +404,10 @@ public sealed class GameSession
     public bool Fainted { get; private set; }
     /// <summary>Durmiendo: cuánto de la noche ya pasó (0-1).</summary>
     public double SleepProgress => Sleeping ? Math.Clamp((double)(Sim.Tick - sleepFromTick) / Math.Max(1, sleepUntilTick - sleepFromTick), 0, 1) : 0;
-    /// <summary>Durmiendo: qué día y hora va en la simulación, y hasta cuándo duerme.</summary>
-    public string SleepText => $"{(Fainted ? "Desmayado" : "Durmiendo")} en el granero…\nDía {(int)Sim.Day + 1}, {ClockHour(Sim.Hour)}  ·  " +
+    /// <summary>Durmiendo: si se desmayó (y qué perdió), qué día y hora va en la simulación, y hasta cuándo duerme.</summary>
+    public string SleepText => (!Fainted ? "Durmiendo en el granero…\n"
+                                : lostOnFainting.Length > 0 ? $"Te desmayaste y perdiste {lostOnFainting}.\n" : "Te desmayaste.\n") +
+                               $"Día {(int)Sim.Day + 1}, {ClockHour(Sim.Hour)}  ·  " +
                                $"despiertas el día {sleepUntilTick / Sim.Config.World.TicksPerDay + 1} a las {HourText(WakeHour)}";
     /// <summary>Frente a la puerta del granero (donde parte el juego y donde despierta).</summary>
     public (double X, double Y) BarnDoor =>
@@ -451,17 +454,63 @@ public sealed class GameSession
         double hour = Sim.Hour;
         if (!AwakeHours(hour))
         {
-            GoToSleep(NextWakeTick(SleepDays), fainted: true,
-                $"Te desmayaste de cansancio a las {HourText(FaintHour)}. Despiertas en el granero: pasaron {SleepDays} días más.");
+            lostOnFainting = LoseWhatYouCarry();
+            GoToSleep(NextWakeTick(SleepDays), fainted: true, lostOnFainting.Length > 0
+                ? $"Te desmayaste a las {HourText(FaintHour)} y perdiste {lostOnFainting}."
+                : $"Te desmayaste de cansancio a las {HourText(FaintHour)}. Despiertas en el granero.");
             return true;
         }
         if (hour < LateHour) lateWarned = false;
         else if (!lateWarned)
         {
             lateWarned = true;
-            Say($"Ya son las {HourText(LateHour)}: ve a dormir al granero (Z) antes de las {HourText(FaintHour)}, o te desmayas.", 15);
+            Say($"Ya son las {HourText(LateHour)}: ve a dormir al granero (Z) antes de las {HourText(FaintHour)}, o te desmayas y pierdes lo que llevas.", 15);
         }
         return false;
+    }
+
+    /// <summary>
+    /// El castigo por desmayarse: pierde lo que llevaba. Los conejos se le escapan donde cayó (vuelven al mundo; si cayó en un
+    /// corral, quedan en el corral), y pierde las plantas que había sacado, lo de los sacos (cosechas y semillas) y las
+    /// cercas, comederos, bebederos y alimento que llevaba. Conserva las herramientas (la hoz no se vende) y las monedas.
+    /// Devuelve qué perdió, para los avisos ("" si no llevaba nada).
+    /// </summary>
+    string LoseWhatYouCarry()
+    {
+        var lost = new List<string>();
+        if (bag.Count > 0)
+        {
+            lost.Add(bag.Count == 1 ? "1 conejo (se escapó)" : $"{bag.Count} conejos (se escaparon)");
+            foreach (var rabbit in bag) Sim.Release(rabbit, X, Y);
+            bag.Clear();
+            BagChanged?.Invoke();
+        }
+        if (plantBag.Count > 0)
+        {
+            lost.Add(plantBag.Count == 1 ? "1 planta sacada" : $"{plantBag.Count} plantas sacadas");
+            plantBag.Clear();
+        }
+        int sacks = 0, things = 0;
+        for (int i = 0; i < Inventory.Slots; i++)
+        {
+            if (Items[i] is not { } stack) continue;
+            sacks++;
+            things += stack.Count;
+            Items.Discard(i);
+        }
+        if (sacks > 0) lost.Add($"lo de {(sacks == 1 ? "1 saco" : $"{sacks} sacos")} ({Plural(things, "cosa")})");
+        if (fences > 0) lost.Add(fences == 1 ? "1 tramo de cerca" : $"{fences} tramos de cerca");
+        if (feederItems > 0) lost.Add(Plural(feederItems, "comedero"));
+        if (troughItems > 0) lost.Add(Plural(troughItems, "bebedero"));
+        if (feedPortions > 0) lost.Add(feedPortions == 1 ? "1 porción de alimento" : $"{feedPortions} porciones de alimento");
+        fences = feederItems = troughItems = feedPortions = 0;
+        Chosen = null;
+        return lost.Count switch
+        {
+            0 => "",
+            1 => lost[0],
+            _ => string.Join(", ", lost.Take(lost.Count - 1)) + " y " + lost[^1],
+        };
     }
 
     /// <summary>Z: junto al granero, dormir (la segunda Z lo confirma).</summary>
@@ -494,6 +543,7 @@ public sealed class GameSession
         sleepFromTick = Sim.Tick;
         sleepUntilTick = untilTick;
         Fainted = fainted;
+        if (!fainted) lostOnFainting = "";
         wakeMessage = onWake;
         sleepConfirmLeft = 0;
         ShopOpen = false;
@@ -503,7 +553,8 @@ public sealed class GameSession
         pennedAtBedtime = Sim.PenPopulation();
         Sim.ClearPlayer(); // está adentro del granero: nadie lo ve
         GD.Print($"jornada: {(fainted ? "se desmaya" : "se duerme")} el día {(int)Sim.Day + 1} a las {ClockHour(Sim.Hour)}; " +
-                 $"despierta en el tick {untilTick} ({untilTick - Sim.Tick} ticks)");
+                 $"despierta en el tick {untilTick} ({untilTick - Sim.Tick} ticks)" +
+                 (fainted && lostOnFainting.Length > 0 ? $"; pierde {lostOnFainting}" : ""));
         sleepClock.Restart();
     }
 

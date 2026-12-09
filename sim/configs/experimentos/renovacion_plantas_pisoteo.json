@@ -1,0 +1,46 @@
+// Más renovación de las plantas: que se pisen o que se puedan comer de grandes (2026-12-08). Base: juego_sin_vejez.json
+// (el juego de entonces). Ver experimentos/renovacion_plantas.json (por qué se renuevan poco, y la vejez y el recambio de
+// brotes).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/renovacion_plantas_pisoteo.json --variants base,pisa03,pisa1,pisa1f,viejas,perdida05
+//   (medido solo con el arnés de colores, 12 semillas: con tantas extinciones no hizo falta correr las 32)
+//
+// Variantes (pisa1 y pisa1f son la misma opción con distinto valor):
+//   pisa03     los animales que caminan pisan los brotes (plant.trample: plantas más chicas que 0,3, la mitad de las
+//              veces que pasan por encima).
+//   pisa1      pisan cualquier planta (más chica que 1, o sea casi todas), una de cada 10 veces que pasan.
+//   pisa1f     3 de cada 10 veces.
+//   viejas     los conejos se pueden comer plantas de 3 días o más de cualquier tamaño (oldPrey, ventana 0,6 en vez de
+//              0,16), si el color se parece.
+//   perdida05  al soltar una semilla la planta se achica 0,5 en vez de 0,25 (sizeLossOnSeed, el valor del original): las
+//              adultas quedan al alcance de los conejos después de cada semilla.
+//
+// Resultados (arnés de colores, semillas 1-12, 100 días; sat = saturación de las plantas en los días 50-100, solo de las
+// semillas que siguen):
+//
+//   variante    sat media  sat > 0,5  coexisten (12)  primera extinción
+//   base          0,21        5%         10/12
+//   pisa03        0,22        5%          9/12        días 10, 68, 70
+//   pisa1         0,74       86%          2/12        zorros, casi todas en los días 22-25 y 51-72
+//   pisa1f                                0/12        días 10-23
+//   viejas        0,78       86%          1/12        zorros, días 23-25 y 69-96
+//   perdida05                             0/12        días 2-19: los conejos se comen casi todas las plantas
+//
+// - Pisar solo los brotes no cambia nada (0,22): mata a las nuevas, y las adultas siguen ocupando los mismos lugares.
+// - Pisar o comer adultas sí renueva (generación ~22-25 el día 96) y aleja mucho del blanco, pero deja muy pocas
+//   plantas para el invierno (~400 contra ~800), y los zorros se extinguen en el primer invierno (los conejos, ~90-110).
+// No adoptado.
+{
+  "base": "../juego_sin_vejez.json",
+  "days": 100,
+  "runs": 32,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "pisa03": { "species": [ { "name": "planta", "plant": { "trample": { "maxSize": 0.3, "chancePerPass": 0.5 } } } ] },
+    "pisa1": { "species": [ { "name": "planta", "plant": { "trample": { "maxSize": 1, "chancePerPass": 0.1 } } } ] },
+    "pisa1f": { "species": [ { "name": "planta", "plant": { "trample": { "maxSize": 1, "chancePerPass": 0.3 } } } ] },
+    "viejas": { "species": [ { "name": "herbivoro", "oldPrey": { "minAgeDays": 3, "halfWidth": 0.6 } } ] },
+    "perdida05": { "species": [ { "name": "planta", "plant": { "sizeLossOnSeed": 0.5 } } ] }
+  }
+}

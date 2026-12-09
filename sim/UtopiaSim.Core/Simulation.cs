@@ -65,6 +65,8 @@ public sealed partial class Simulation
     readonly Rng burrowRng;           // cuánto dura cada madriguera: su propio generador, para no cambiar el resto
     readonly long[] arrivalTick;      // por especie: tick en que llega su población inicial (0 = desde el comienzo)
     readonly int[] plantSpecies;   // dónde buscar cobertura
+    readonly SpeciesDef[] trampledPlants; // plantas que se pueden pisar (plant.trample)
+    readonly List<int> plantCells = [];   // celdas de la grilla de una casilla o de un pie (replaceSprouts, trample)
     readonly Rng geneticsRng;      // genética diploide: su propio generador, para que activarla no cambie la población inicial
     Rng? landRng;                  // plant.drownInWater: re-sorteo en tierra de las plantas iniciales, aparte del resto
     // Estaciones: cuánto dura cada una, qué casillas son cerro, y su propio generador (quién se marchita, qué tierra se pierde).
@@ -179,6 +181,7 @@ public sealed partial class Simulation
             refuges[sp.Index] = (Map.ClosestVertices((x, y) => InHeightRange(Map.Elevation(x, y) / ef, r)), r);
         }
         plantSpecies = species.Where(sp => sp.IsPlant).Select(sp => sp.Index).ToArray();
+        trampledPlants = species.Where(sp => sp.IsPlant && sp.Plant.Trample != null).ToArray();
         burrowRng = new Rng(Seed ^ 0x646572727562656DUL); // "derrubem"
         ruins = species.Select(sp => sp.Config.Burrows?.Collapse is { RuinDays: > 0 } ? new List<Ruin>() : null).ToArray();
         burrows = PlaceBurrows();
@@ -2954,6 +2957,7 @@ public sealed partial class Simulation
                 if ((Tick + c.Id) % every != 0) return;
                 GrowPlant(c, every);
                 SeedlingRisk(c, every);
+                OldAgeRisk(c, every);
                 return;
             }
             GrowPlant(c, 1);
@@ -2961,6 +2965,7 @@ public sealed partial class Simulation
             if (c.Landed)
             {
                 SeedlingRisk(c, 1);
+                OldAgeRisk(c, 1);
                 return;
             }
         }
@@ -3003,7 +3008,7 @@ public sealed partial class Simulation
                         Kill(c, DeathCause.Drowned);
                         return;
                     }
-                    if (plantsPerTile[c.TileX, c.TileY] > PlantCapacity(c.TileX, c.TileY))
+                    if (plantsPerTile[c.TileX, c.TileY] > PlantCapacity(c.TileX, c.TileY) && !ReplaceSprout(c))
                     {
                         Kill(c, DeathCause.Crowded);
                         return;
@@ -3017,6 +3022,7 @@ public sealed partial class Simulation
         }
 
         if (c.IsPlant) return;
+        if (trampledPlants.Length > 0) Trample(c);
         TryEat(c);
         TryDrink(c);
         TryMate(c);
@@ -3076,6 +3082,76 @@ public sealed partial class Simulation
         double perTick = risk / Config.World.TicksPerDay;
         double chance = ticks == 1 ? perTick : 1 - Math.Pow(1 - Math.Min(1, perTick), ticks);
         if (rng.NextDouble() < chance) Kill(c, DeathCause.Seedling);
+    }
+
+    /// <summary>Vejez (plant.oldAge) durante <paramref name="ticks"/> ticks: desde fromDays de edad, muere con riskPerDay por día.</summary>
+    void OldAgeRisk(Creature c, int ticks)
+    {
+        if (c.Def.Plant.OldAge is not { } old || c.Dead) return; // apagada: sin costo y sin gastar números al azar
+        if (Tick - c.BirthTick < old.FromDays * Config.World.TicksPerDay) return;
+        double perTick = old.RiskPerDay / Config.World.TicksPerDay;
+        double chance = ticks == 1 ? perTick : 1 - Math.Pow(1 - Math.Min(1, perTick), ticks);
+        if (rng.NextDouble() < chance) Kill(c, DeathCause.OldAge);
+    }
+
+    /// <summary>
+    /// plant.replaceSprouts: <paramref name="seed"/> cayó en una casilla llena. Si con un lugar le basta, se lo quita a un
+    /// brote de su especie en la casilla (que muere desplazado) y devuelve true; si no hay a quién, false.
+    /// </summary>
+    bool ReplaceSprout(Creature seed)
+    {
+        if (seed.Def.Plant.ReplaceSprouts is not { } rs) return false;
+        int tx = seed.TileX, ty = seed.TileY;
+        if (plantsPerTile[tx, ty] - 1 > PlantCapacity(tx, ty)) return false; // ni sacando uno cabe
+        if (rs.Seasons != null && !rs.Seasons.Contains(Season?.Name ?? "")) return false;
+        int g = seed.Def.ReplaceSproutsGeneIndex;
+        double strength = g >= 0 ? seed.Genes[g].Length : 0;
+        Creature? victim = null;
+        double victimKey = double.MaxValue;
+        double half = Map.TileSize / 2;
+        // Las plantas caídas no se mueven: la grilla del comienzo del tick las tiene donde están.
+        grid.CollectOverlapping((tx + 0.5) * Map.TileSize, (ty + 0.5) * Map.TileSize, half * 0.999, plantCells);
+        foreach (int cell in plantCells)
+        {
+            foreach (var o in grid.Cell(seed.Species, cell))
+            {
+                if (o == seed || o.Dead || !o.Landed || o.InCrossSlot || o.TileX != tx || o.TileY != ty || o.PlantSize >= rs.UntilSize) continue;
+                double key = g >= 0 ? o.Genes[g].Length : o.PlantSize; // el más pálido o el más chico
+                if (g >= 0 && key > strength - rs.MinAdvantage) continue; // con strongerGene, solo uno más débil que la semilla
+                if (key < victimKey)
+                {
+                    victim = o;
+                    victimKey = key;
+                }
+            }
+        }
+        if (victim == null) return false;
+        Kill(victim, DeathCause.Displaced, seed);
+        return true;
+    }
+
+    /// <summary>plant.trample: si <paramref name="c"/> camina, puede pisar las plantas chicas que tiene debajo.</summary>
+    void Trample(Creature c)
+    {
+        if (c.Captured || !OnGround(c)) return;
+        double speed = Math.Sqrt(c.Vx * c.Vx + c.Vy * c.Vy);
+        foreach (var sp in trampledPlants)
+        {
+            var t = sp.Plant.Trample!;
+            if (speed < t.MinSpeedPx) continue;
+            double chance = Math.Min(1, t.ChancePerPass * speed / (2 * t.RadiusPx));
+            grid.CollectOverlapping(c.X, c.Y, t.RadiusPx, plantCells);
+            foreach (int cell in plantCells)
+            {
+                foreach (var p in grid.Cell(sp.Index, cell))
+                {
+                    if (p.Dead || !p.Landed || p.PlantSize >= t.MaxSize) continue;
+                    if (Map.LoopDistance(c.X, c.Y, p.X, p.Y) >= t.RadiusPx) continue;
+                    if (HasPens && !SameSide(c, p)) continue; // la cerca está entre los dos
+                    if (rng.NextDouble() < chance) Kill(p, DeathCause.Trampled, c);
+                }
+            }
+        }
     }
 
     void UpdatePlantTile(Creature c)

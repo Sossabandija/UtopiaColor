@@ -102,6 +102,111 @@ public class MechanismTests
     }
 
     [Fact]
+    public void Original_PlantsAreNotOldTrampledNorDisplaced()
+    {
+        var sim = new Simulation(Original(), seed: 2);
+        for (int i = 0; i < 3000; i++) sim.Step();
+        foreach (var cause in new[] { DeathCause.OldAge, DeathCause.Trampled, DeathCause.Displaced })
+            Assert.Equal(0, sim.Stats.Deaths[0, (int)cause]);
+    }
+
+    [Fact]
+    public void OldAge_PlantsDieOnlyAfterFromDays()
+    {
+        var cfg = OriginalWith("""
+            { "species": [ { "name": "planta", "plant": { "oldAge": { "fromDays": 0.3, "riskPerDay": 20 } } },
+                           { "name": "herbivoro", "initialCount": 0 }, { "name": "carnivoro", "initialCount": 0 } ] }
+            """);
+        var sim = new Simulation(cfg, seed: 2);
+        int old = 0;
+        sim.EventRaised += e =>
+        {
+            if (e is not { Type: SimEventType.Died, Cause: DeathCause.OldAge }) return;
+            old++;
+            Assert.True(sim.AgeDays(e.Subject) >= 0.3, $"murió de vieja con {sim.AgeDays(e.Subject)} días");
+        };
+        for (int i = 0; i < 1.5 * cfg.World.TicksPerDay; i++) sim.Step();
+
+        Assert.True(old > 30, $"solo {old} murieron de viejas");
+        Assert.Equal(old, sim.Stats.Deaths[0, (int)DeathCause.OldAge]);
+        // Con 20 por día, pasado medio día más casi ninguna sigue viva (e^-10 cada una).
+        Assert.All(sim.Creatures.Where(c => c.IsPlant), c => Assert.True(sim.AgeDays(c) < 0.8));
+    }
+
+    [Fact]
+    public void Juego_PlantsGrowOldFrom12Days_AndJuegoSinVejezIsTheGameOfBefore()
+    {
+        var game = SimConfig.Load(ConfigPath("juego.json"));
+        var plant = game.Species.Single(s => s.Name == "planta").Plant!;
+        Assert.Equal((12.0, 0.1), (plant.OldAge!.FromDays, plant.OldAge.RiskPerDay));
+        plant.OldAge = null; // sin ella, juego.json es juego_sin_vejez.json
+        Assert.Equal(SimConfig.Load(ConfigPath("juego_sin_vejez.json")).ToJson(), game.ToJson());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReplaceSprouts_ASeedTakesTheSpotOfASprout_OnlyAPalerOneWithStrongerGene(bool byColor)
+    {
+        string stronger = byColor ? """, "strongerGene": "color" """ : "";
+        var cfg = OriginalWith($$"""
+            { "species": [ { "name": "planta", "mutation": { "color": { "maxStep": 0.3, "exponent": 1 } },
+                             "plant": { "replaceSprouts": { "untilSize": 0.75{{stronger}} } } },
+                           { "name": "herbivoro", "initialCount": 0 }, { "name": "carnivoro", "initialCount": 0 } ] }
+            """);
+        var sim = new Simulation(cfg, seed: 2);
+        int color = sim.Genes.Single(g => g.Name == "color").Index, displaced = 0;
+        sim.EventRaised += e =>
+        {
+            if (e is not { Type: SimEventType.Died, Cause: DeathCause.Displaced }) return;
+            displaced++;
+            Creature sprout = e.Subject, seed = e.Other!;
+            Assert.True(sprout.Landed && sprout.PlantSize < 0.75, $"desplazó a una de tamaño {sprout.PlantSize}");
+            Assert.True(seed.Landed && !seed.Dead);
+            Assert.Equal((seed.TileX, seed.TileY), (sprout.TileX, sprout.TileY));
+            if (byColor) Assert.True(DiskSpace.Saturation(seed.Genes[color]) > DiskSpace.Saturation(sprout.Genes[color]));
+        };
+        for (int i = 0; i < 3000; i++) sim.Step();
+
+        Assert.True(displaced > 20, $"solo {displaced} brotes desplazados");
+        Assert.Equal(displaced, sim.Stats.Deaths[0, (int)DeathCause.Displaced]);
+        Assert.True(sim.Stats.Deaths[0, (int)DeathCause.Crowded] > 0); // si no hay brote que desplazar, muere como siempre
+    }
+
+    [Fact]
+    public void Trample_AnimalsWalkingKillTheSmallPlantsUnderThem()
+    {
+        var cfg = OriginalWith("""
+            { "species": [ { "name": "planta", "plant": { "trample": { "maxSize": 0.5, "chancePerPass": 1, "radiusPx": 20 } } } ] }
+            """);
+        var sim = new Simulation(cfg, seed: 2);
+        int trampled = 0;
+        sim.EventRaised += e =>
+        {
+            if (e is not { Type: SimEventType.Died, Cause: DeathCause.Trampled }) return;
+            trampled++;
+            Assert.True(e.Subject.Landed && e.Subject.PlantSize < 0.5, $"pisó una de tamaño {e.Subject.PlantSize}");
+            Assert.False(e.Other!.IsPlant);
+            Assert.True(sim.Map.LoopDistance(e.Other.X, e.Other.Y, e.Subject.X, e.Subject.Y) < 20);
+        };
+        for (int i = 0; i < 3000; i++) sim.Step();
+
+        Assert.True(trampled > 10, $"solo {trampled} plantas pisadas");
+        Assert.Equal(trampled, sim.Stats.Deaths[0, (int)DeathCause.Trampled]);
+    }
+
+    [Theory]
+    [InlineData("""{ "oldAge": { "riskPerDay": 0 } }""")]
+    [InlineData("""{ "oldAge": { "fromDays": -1 } }""")]
+    [InlineData("""{ "replaceSprouts": { "untilSize": 0 } }""")]
+    [InlineData("""{ "replaceSprouts": { "strongerGene": "tamaño" } }""")]
+    [InlineData("""{ "replaceSprouts": { "seasons": [ "primavera" ] } }""")] // original.json no tiene estaciones
+    [InlineData("""{ "trample": { "chancePerPass": 1.5 } }""")]
+    [InlineData("""{ "trample": { "radiusPx": 0 } }""")]
+    public void PlantRenewal_InvalidConfigIsRejected(string plant) =>
+        Assert.Throws<ConfigException>(() => OriginalWith($$"""{ "species": [ { "name": "planta", "plant": {{plant}} } ] }"""));
+
+    [Fact]
     public void Digesting_PredatorWaitsBeforeEatingAgain()
     {
         var sim = new Simulation(OriginalWith("""{ "species": [ { "name": "carnivoro", "digestDays": 0.5 } ] }"""), seed: 1);

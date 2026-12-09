@@ -195,6 +195,9 @@ public partial class InspectorView : Control
         DeathCause.Seedling => "como brote, antes de establecerse",
         DeathCause.Drowned => "ahogada (la semilla cayó al agua)",
         DeathCause.Withered => "marchita (la estación dejó lugar para menos plantas en su casilla)",
+        DeathCause.OldAge => "de vieja",
+        DeathCause.Trampled => "pisada por un animal",
+        DeathCause.Displaced => "como brote, una semilla le quitó el lugar",
         _ => "?",
     };
 

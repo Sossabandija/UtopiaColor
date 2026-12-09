@@ -120,6 +120,8 @@ public partial class GameHud : CanvasLayer
         promptLabel.AddThemeConstantOverride("outline_size", 6);
         promptLabel.AddThemeColorOverride("font_outline_color", new Color(0, 0, 0, 0.85f));
         promptLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        promptLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart; // un aviso largo pasa a dos líneas, hacia arriba
+        promptLabel.GrowVertical = Control.GrowDirection.Begin;
         promptLabel.AnchorLeft = 0;
         promptLabel.AnchorRight = 1;
         promptLabel.AnchorTop = promptLabel.AnchorBottom = 1;
@@ -279,8 +281,8 @@ public partial class GameHud : CanvasLayer
         jornadaBox.Toggled += Session.SetJornada;
         column.AddChild(jornadaBox);
         column.AddChild(Hint($"El día va de las 5:30 a las 23:00, una hora por minuto (17,5 minutos). Duermes en el granero (Z); " +
-                             $"a las 23:00 te desmayas. Durmiendo pasan {GameSession.SleepDays} días más, de fondo. Apagada, el " +
-                             "tiempo corre a 1×, como siempre."));
+                             "a las 23:00 te desmayas y pierdes lo que llevas (menos las herramientas y las monedas). Durmiendo " +
+                             $"pasan {GameSession.SleepDays} días más, de fondo. Apagada, el tiempo corre a 1×, como siempre."));
 
         column.AddChild(new HSeparator());
         column.AddChild(MakeLabel("Desarrollador", 15, Palette.TextDim));

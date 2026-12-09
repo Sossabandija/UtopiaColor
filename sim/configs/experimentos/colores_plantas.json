@@ -1,0 +1,62 @@
+// Más variación de color en las plantas, lejos del blanco (2026-12-08). Base: juego_sin_vejez.json (el juego de
+// entonces).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/colores_plantas.json --variants base,mut15,mut2,inicial06,inicial
+//
+// En el juego las plantas son casi blancas: la saturación (distancia al centro de la rueda de color) media es ~0,21 y
+// solo ~5% pasa de 0,5, aunque hay de todos los tonos. Los conejos, en cambio, llegan a ~0,45.
+//
+// Por qué: el color de una planta solo cambia al nacer (una mutación chica: salto de hasta 0,29 con exponente 2,6, en
+// promedio ~0,08), todas parten del blanco (initialJitter 0,1) y viven mucho (no se mueren de viejas): en otoño e
+// invierno la mitad tiene más de 15-48 días (en primavera, 6-8, por las que nacen). Al día 100 van apenas en la
+// generación ~4-5 (la mediana: 2 el primer año, 4 el segundo; 6 semillas), y en ese tiempo no alcanzan a alejarse del
+// blanco. Los conejos se renuevan a diario. No es que algo las
+// devuelva al blanco: el color de los conejos que las comen casi no cambia el resultado (colores_plantas_ciclo.json).
+//
+// Las velocidades de las estaciones, del crecimiento de las plantas y cuánto importa el color al comer están en
+// experimentos/colores_plantas_ciclo.json.
+//
+// Variantes (mut05, mut15 y mut2; inicial06 e inicial son la misma opción con distinto valor):
+//   mut05, mut15, mut2  el salto máximo de la mutación de color de las plantas, por 0,5, 1,5 o 2 (species.mutation.color).
+//   saltos       el mismo salto máximo, pero con exponente 1 en vez de 2,6: más saltos grandes (en promedio 0,14).
+//   inicial06    las plantas iniciales parten con colores repartidos hasta 0,6 del blanco (initialJitterByGene, exponente
+//                0,5: parejo en el disco de radio 0,6).
+//   inicial      repartidas en toda la rueda (hasta 1).
+//
+// Resultados: el color, con un arnés aparte (semillas 1-12, días 50-100, promedio de cada semilla, mediana entre
+// semillas; sat = saturación de las plantas); la coexistencia, con --compare (semillas 1-32, 100 días; base =
+// juego_sin_vejez.json, la variante llegan6+salen de experimentos/zorros_gasto_llegada.json, que se corrió ahí):
+//
+//   variante          sat media  sat p90  sat > 0,5  sat conejos   coexisten (32)   primera extinción
+//   base                0,21      0,41       5%        0,45          27/32        zorros 5 (días 11, 68-89)
+//   mut05               0,11      0,21       0%        0,44         (11/12)
+//   mut15               0,34      0,68      23%        0,49          29/32        zorros 3 (días 10, 71-72)
+//   mut2                0,45      0,86      42%        0,55          29/32        zorros 3 (días 10-14, 71)
+//   saltos              0,32      0,58      16%        0,47          (9/12)
+//   inicial06           0,52      0,77      54%        0,56          30/32        zorros 2 (días 10 y 92)
+//   inicial             0,73      0,96      85%        0,70          24/32        zorros 8 (días 8-40)
+//   mut15+inicial06     0,57      0,88      60%        0,62          30/32        zorros 2 (días 23 y 43)
+//
+// Ninguna diferencia de coexistencia es significativa (McNemar p ≥ 0,38). Salvo mut05 (8,2), en todas hay de todos los
+// tonos (~11,3-11,7 de 12, entre las de sat > 0,25).
+// - La saturación crece en proporción al salto de la mutación (0,11, 0,21, 0,34 y 0,45 con 0,5, 1, 1,5 y 2 veces), y con
+//   los colores iniciales repartidos queda casi igual todo el año (inicial06: 0,48 el primer verano, 0,52 el segundo).
+// - Con plantas de colores más fuertes, los conejos que se las comen también se alejan del blanco (0,56-0,70 contra
+//   0,45), y los zorros, que parten blancos, los alcanzan menos: inicial06, 10-21% menos zorros y 7-23% más conejos;
+//   mut15+inicial06, 12-26% menos zorros; inicial, 19-59% menos zorros y más extinciones en los días 8-40.
+// No adoptado.
+{
+  "base": "../juego_sin_vejez.json",
+  "days": 100,
+  "runs": 32,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "mut05": { "species": [ { "name": "planta", "mutation": { "color": { "maxStep": 0.144275, "exponent": 2.6 } } } ] },
+    "mut15": { "species": [ { "name": "planta", "mutation": { "color": { "maxStep": 0.432825, "exponent": 2.6 } } } ] },
+    "mut2": { "species": [ { "name": "planta", "mutation": { "color": { "maxStep": 0.5771, "exponent": 2.6 } } } ] },
+    "saltos": { "species": [ { "name": "planta", "mutation": { "color": { "maxStep": 0.28855, "exponent": 1 } } } ] },
+    "inicial06": { "species": [ { "name": "planta", "initialJitterByGene": { "color": { "maxStep": 0.6, "exponent": 0.5 } } } ] },
+    "inicial": { "species": [ { "name": "planta", "initialJitterByGene": { "color": { "maxStep": 1, "exponent": 0.5 } } } ] }
+  }
+}

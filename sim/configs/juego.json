@@ -88,6 +88,18 @@
 // 4-9 (sin la llegada, 6 de 64 corridas), pero sí 3 en los días 11-12; desde el otoño, casi igual. En
 // experimentos/zorros_gasto_llegada.json coexiste 53/64 contra 50/64 sin ella (p = 0,65); apareciendo al azar en vez de en
 // sus cuevas, 59/64 (p = 0,18 contra saliendo de las cuevas).
+//
+// Vejez de las plantas (desde 2026-12-09, plant.oldAge; sin ella, juego_sin_vejez.json): desde los 12 días, una planta
+// muere de vieja con probabilidad 10% por día (de las que llegan a los 12 días, la mitad pasa los ~19). Sin ella las adultas casi no morían (miden
+// 0,75-1, fuera del alcance de los conejos) y las semillas no tenían dónde caer: las plantas se renovaban poco y seguían
+// casi blancas. Con ella, el día 96 la saturación media es 0,32 contra 0,21, hay 16% de colores fuertes (> 0,5) contra 5%,
+// y siguen 18% de blancas (< 0,15) contra 38%. En el primer invierno hay ~25% menos plantas, ~26% menos conejos y ~17%
+// menos zorros. En experimentos/renovacion_plantas.json coexiste 30/32 contra 27/32 sin ella (p = 0,38).
+// Con la cosecha: dan su primera semilla a las ~6 horas de nacer y la cosecha madura a los ~4,3 días, así que el riesgo
+// empieza ~7,5 días después de que madura ("se pasa"). Una planta madura dura ~11,5 días antes de morir (antes ~19, hasta
+// que el otoño o el invierno la marchitaban): una de frutillas da ~4 cosechas en vez de ~7. En el mapa hay ~18% menos
+// maduras (~36% menos en invierno), y el doble de trigo y frutillas entre ellas (4% contra 2%; 12 semillas). Las semillas
+// que planta el jugador nacen con edad 0; una planta sacada y vuelta a plantar conserva su edad.
 {
   "extends": "ecosistema10.json",
   "world": { "furrows": { "natural": { "blobsPerFertileTile": 0.05, "minTiles": 1, "maxTiles": 3 } } },
@@ -98,7 +110,10 @@
   "species": [
     {
       "name": "planta",
-      "plant": { "harvest": { "afterAdultDays": 1, "ripenDays": 3, "minRipeness": 0.2, "earlySeedChance": 0.1, "extraSeedChance": 0.2 } }
+      "plant": {
+        "harvest": { "afterAdultDays": 1, "ripenDays": 3, "minRipeness": 0.2, "earlySeedChance": 0.1, "extraSeedChance": 0.2 },
+        "oldAge": { "fromDays": 12, "riskPerDay": 0.1 }
+      }
     },
     {
       "name": "herbivoro",

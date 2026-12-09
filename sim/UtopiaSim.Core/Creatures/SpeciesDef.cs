@@ -28,6 +28,7 @@ public sealed class SpeciesDef
             if (config.Burrows is { MaxColorDistance: not null } b && b.ColorGene == g.Name) BurrowColorGeneIndex = g.Index;
             if (config.Epigenetics is { } ep && ep.Gene == g.Name) EpigeneticGeneIndex = g.Index;
             if (config.WanderGene == g.Name) WanderGeneIndex = g.Index;
+            if (Plant.ReplaceSprouts?.StrongerGene == g.Name) ReplaceSproutsGeneIndex = g.Index;
         }
         Mutation = mutation;
         InitialGenes = initial;
@@ -69,4 +70,7 @@ public sealed class SpeciesDef
 
     /// <summary>Índice del gen de rumbo al deambular (wanderGene), o -1 si deambula al azar.</summary>
     public int WanderGeneIndex { get; } = -1;
+
+    /// <summary>Solo plantas con plant.replaceSprouts: índice de su strongerGene, o -1 si desplaza a cualquier brote.</summary>
+    public int ReplaceSproutsGeneIndex { get; } = -1;
 }

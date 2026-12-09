@@ -13,7 +13,8 @@ namespace UtopiaViewer;
 /// (planta, comedero o bebedero) · V: plantar · G: granero · C: poner o sacar cerca (mantener y caminar: sigue) ·
 /// F: comedero · B: bebedero · R: elegir una pareja en un corral · P: pausa (se puede caminar y elegir) · rueda: zoom ·
 /// M: mapa · Esc: menú (con las opciones de desarrollador).
-/// Opciones de línea de comandos: ver <see cref="GameOptions"/>.
+/// Normalmente se llega desde el menú de inicio (<see cref="StartMenu"/>). Opciones de línea de comandos (abriendo la escena
+/// directo): ver <see cref="GameOptions"/>.
 /// </summary>
 public partial class Game : Node
 {
@@ -32,7 +33,7 @@ public partial class Game : Node
 
     public override void _Ready()
     {
-        var options = GameOptions.Parse(OS.GetCmdlineUserArgs());
+        var options = GameStart.TakeOptions(); // las del menú de inicio o, si se abrió directo, las de la línea de comandos
         session = new GameSession(options);
 
         world = new WorldView { GameMode = true };

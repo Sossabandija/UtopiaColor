@@ -58,7 +58,8 @@ namespace UtopiaViewer;
 /// lento que a 1×, y el jugador camina y salta más lento en la misma proporción: <see cref="TimeScale"/>). A las 22:30 se le avisa
 /// y a las 23:00 se desmaya y pierde lo que llevaba (<see cref="LoseWhatYouCarry"/>). Junto al granero puede dormir cuando quiera (Z, y Z otra vez para confirmar). Durmiendo (o
 /// desmayado), la simulación corre de fondo lo más rápido que puede hasta las 5:30 del cuarto día: cada ronda son 4 días,
-/// 1 vivido y 3 dormidos. Despierta frente a la puerta del granero.
+/// 1 vivido y 3 dormidos. Despierta frente a la puerta del granero. El ritmo y los días dormidos se cambian en el modo
+/// avanzado del menú de inicio (<see cref="StartMenu"/>).
 /// </summary>
 public sealed class GameSession
 {
@@ -99,10 +100,13 @@ public sealed class GameSession
 
     /// <summary>Jornada: a qué hora despierta, desde qué hora se le avisa que vaya a dormir y a qué hora se desmaya.</summary>
     public const double WakeHour = 5.5, LateHour = 22.5, FaintHour = 23;
-    /// <summary>Jornada: minutos reales por hora del día (de 5:30 a 23:00, 17,5 minutos).</summary>
-    public const double JornadaMinutesPerHour = 1;
-    /// <summary>Jornada: días enteros que pasan durmiendo, además de la noche (por ronda, 1 vivido y 3 dormidos).</summary>
-    public const int SleepDays = 3;
+    /// <summary>
+    /// Jornada, por defecto: minutos reales por hora del día (de 5:30 a 23:00, 17,5 minutos) y días enteros que pasan
+    /// durmiendo, además de la noche (por ronda, 1 vivido y 3 dormidos). Se cambian en el modo avanzado del menú de inicio
+    /// (o con --minutes-per-hour y --sleep-days).
+    /// </summary>
+    public const double DefaultMinutesPerHour = 1;
+    public const int DefaultSleepDays = 3;
     /// <summary>
     /// Durmiendo: cuánto simula por cuadro (la pantalla de dormir sigue a ~20 cuadros por segundo). La noche tarda lo que
     /// cuesta simular esos ~3,3-4 días: con juego.json en los días 3-7, ~10 s (~1.800 ticks por segundo, igual que en la
@@ -136,8 +140,11 @@ public sealed class GameSession
     public GameSession(GameOptions options)
     {
         string path = File.Exists(options.ConfigName) ? options.ConfigName : Path.Combine(Main.FindConfigDir(), options.ConfigName);
-        CrashTrail.Note($"juego: {options.ConfigName}, semilla {options.Seed}, avanza {options.AdvanceDays} días");
-        Sim = new Simulation(SimConfig.Load(path), options.Seed);
+        CrashTrail.Note($"juego: {options.ConfigName}{(options.EditedConfig != null ? " (con ajustes cambiados)" : "")}, " +
+                        $"semilla {options.Seed}, avanza {options.AdvanceDays} días");
+        Sim = new Simulation(options.EditedConfig ?? SimConfig.Load(path), options.Seed);
+        MinutesPerHour = options.MinutesPerHour;
+        SleepDays = options.SleepDays;
         ColorGene = Palette.ColorGene(Sim);
         RabbitSpecies = (Sim.FindSpecies(RabbitSpeciesName) ?? Sim.Species.First(sp => !sp.IsPlant)).Index;
         History.Reset(Sim);
@@ -321,7 +328,7 @@ public sealed class GameSession
         ("F", "Poner el comedero que llevas o, junto a uno, echarle alimento"),
         ("B", "Poner el bebedero que llevas"),
         ("R", "En un corral: R junto a un conejo lo elige y R junto a otro los empareja"),
-        ("Z", "Con la jornada (en el menú): junto al granero, dormir (Z otra vez para confirmar). Pasan 3 días más y despiertas a las 5:30"),
+        ("Z", "Con la jornada (en el menú): junto al granero, dormir (Z otra vez para confirmar). Pasan la noche y 3 días más (o los que elijas en el menú de inicio) y despiertas a las 5:30"),
         ("P", "Pausa (se puede seguir caminando)"),
         ("M", "Mapa"),
         ("Esc", "Menú, o cerrar lo que esté abierto"),
@@ -355,8 +362,8 @@ public sealed class GameSession
         return result;
     }
 
-    /// <summary>Ticks por segundo real: 1× (30), o en la jornada los de una hora del día por minuto (~3,1).</summary>
-    double TicksPerRealSecond => Jornada ? Sim.Config.World.TicksPerDay / 24.0 / (60 * JornadaMinutesPerHour) : TicksPerSecond;
+    /// <summary>Ticks por segundo real: 1× (30), o en la jornada los de una hora del día por minuto (~3,1; ver <see cref="MinutesPerHour"/>).</summary>
+    double TicksPerRealSecond => Jornada ? Sim.Config.World.TicksPerDay / 24.0 / (60 * MinutesPerHour) : TicksPerSecond;
 
     /// <summary>
     /// Qué tan rápido pasa el tiempo comparado con 1×: 1, o en la jornada ~0,1. Lo del jugador va a este ritmo, como los
@@ -398,6 +405,32 @@ public sealed class GameSession
 
     /// <summary>¿Está prendida la jornada? (Ver la descripción de la clase.)</summary>
     public bool Jornada { get; private set; }
+    /// <summary>Jornada: minutos reales por hora del día (por defecto 1: el día, 17,5 minutos).</summary>
+    public double MinutesPerHour { get; }
+    /// <summary>Jornada: días enteros que pasan durmiendo, además de la noche (por defecto 3).</summary>
+    public int SleepDays { get; }
+    /// <summary>El ritmo de esta jornada, para los avisos: "una hora por minuto (17,5 minutos)".</summary>
+    public string PaceText => JornadaPace(MinutesPerHour);
+
+    /// <summary>El ritmo de una jornada: "una hora por minuto (17,5 minutos)", "una hora cada 2 minutos (35 minutos)"...</summary>
+    public static string JornadaPace(double minutesPerHour)
+    {
+        string hour = minutesPerHour == 1 ? "una hora por minuto"
+            : minutesPerHour < 1 ? $"una hora cada {Decimal(minutesPerHour * 60)} segundos"
+            : $"una hora cada {Decimal(minutesPerHour)} minutos";
+        return $"{hour} ({Decimal((FaintHour - WakeHour) * minutesPerHour)} minutos)";
+    }
+
+    /// <summary>Lo que pasa al dormir: "pasan la noche y 3 días más", "pasan la noche y 1 día más" o "solo pasa la noche".</summary>
+    public static string SleepDaysText(int days) => days switch
+    {
+        0 => "solo pasa la noche",
+        1 => "pasan la noche y 1 día más",
+        _ => $"pasan la noche y {days} días más",
+    };
+
+    /// <summary>Un número con coma decimal y hasta dos decimales (17,5).</summary>
+    public static string Decimal(double x) => x.ToString("0.##", CultureInfo.InvariantCulture).Replace('.', ',');
     /// <summary>¿Está durmiendo (o desmayado), mientras la simulación corre de fondo hasta las 5:30?</summary>
     public bool Sleeping => sleepUntilTick >= 0;
     /// <summary>¿Se desmayó (en vez de irse a dormir)?</summary>
@@ -435,7 +468,7 @@ public sealed class GameSession
             GoToSleep(NextWakeTick(extraDays: 0), fainted: false, "Amanece: empieza tu jornada.");
             return;
         }
-        Say($"Jornada: de 5:30 a 23:00, una hora por minuto. Duerme en el granero (Z): pasan {SleepDays} días más.", StartMessageSeconds);
+        Say($"Jornada: de 5:30 a 23:00, {PaceText}. Duerme en el granero (Z): {SleepDaysText(SleepDays)}.", StartMessageSeconds);
     }
 
     /// <summary>El tick de las próximas 5:30, más <paramref name="extraDays"/> días.</summary>
@@ -531,10 +564,15 @@ public sealed class GameSession
         if (sleepConfirmLeft <= 0)
         {
             sleepConfirmLeft = SleepConfirmSeconds;
-            Say($"Z otra vez: dormir hasta el día {wakeDay} a las {HourText(WakeHour)} (pasan {SleepDays} días más).", SleepConfirmSeconds);
+            Say($"Z otra vez: dormir hasta el día {wakeDay} a las {HourText(WakeHour)} ({SleepDaysText(SleepDays)}).", SleepConfirmSeconds);
             return;
         }
-        GoToSleep(wake, fainted: false, $"Buenos días: pasaron {SleepDays} días mientras dormías.");
+        GoToSleep(wake, fainted: false, SleepDays switch
+        {
+            0 => "Buenos días.",
+            1 => "Buenos días: pasó 1 día mientras dormías.",
+            _ => $"Buenos días: pasaron {SleepDays} días mientras dormías.",
+        });
     }
 
     /// <summary>Se duerme (o se desmaya): desde ahora la simulación corre de fondo hasta <paramref name="untilTick"/>.</summary>
@@ -1652,6 +1690,8 @@ public sealed class GameSession
 ///   captura a los ~2,5 s, escribe cómo está el juego y cierra)   --map (abre el mapa grande)   --menu (abre el menú)
 ///   --dev-map (opción de desarrollador: ver todo el mapa)   --dev-charts (opción de desarrollador: gráficos)
 ///   --jornada (prende la jornada: vivir un día y dormir tres; sin --advance-days, parte el día 3 a las 5:30)
+///   --minutes-per-hour &lt;m&gt; (jornada: minutos reales por hora del día, 1)   --sleep-days &lt;n&gt; (jornada: días que pasan
+///   durmiendo, además de la noche, 3)
 ///   --chart &lt;n&gt; (con --dev-charts: el gráfico número n, desde 0)   --gene &lt;nombre&gt; (con --dev-charts: el gen que se
 ///   muestra, o "madrigueras")   --move &lt;dx&gt;,&lt;dy&gt; (después de lo demás, mueve al
 ///   jugador dx, dy casillas: para probar el mapa lejos del corral)
@@ -1683,6 +1723,12 @@ public sealed class GameOptions
     public (int X, int Y)? Move { get; private set; }
     /// <summary>Partir con la jornada prendida (vivir un día y dormir tres).</summary>
     public bool Jornada { get; private set; }
+    /// <summary>Jornada: minutos reales por hora del día (de 0,25 a 10).</summary>
+    public double MinutesPerHour { get; private set; } = GameSession.DefaultMinutesPerHour;
+    /// <summary>Jornada: días enteros que pasan durmiendo, además de la noche (de 0 a 30).</summary>
+    public int SleepDays { get; private set; } = GameSession.DefaultSleepDays;
+    /// <summary>La configuración cambiada en los ajustes del menú de inicio, sin guardar (si no, null: la de <see cref="ConfigName"/>).</summary>
+    public SimConfig? EditedConfig { get; set; }
 
     /// <summary>
     /// Lee las opciones comunes de <paramref name="args"/>. Las demás (las de cada vista) se las pasa a
@@ -1716,6 +1762,8 @@ public sealed class GameOptions
                 case "--menu": o.OpenMenu = true; break;
                 case "--dev-map": o.DevMap = true; break;
                 case "--jornada": o.Jornada = true; break;
+                case "--minutes-per-hour": o.MinutesPerHour = Math.Clamp(double.Parse(value, CultureInfo.InvariantCulture), 0.25, 10); i++; break;
+                case "--sleep-days": o.SleepDays = Math.Clamp(int.Parse(value, CultureInfo.InvariantCulture), 0, 30); i++; break;
                 case "--dev-charts": o.DevCharts = true; break;
                 case "--chart": o.Chart = int.Parse(value, CultureInfo.InvariantCulture); i++; break;
                 case "--gene": o.Gene = value; i++; break;

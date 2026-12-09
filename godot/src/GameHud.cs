@@ -19,7 +19,8 @@ namespace UtopiaViewer;
 /// mapa grande, en vivo, y los animales en el minimapa) y "Gráficos": a la derecha los gráficos del visor, con lo que anotó
 /// la sesión desde el día 1 (N pasa al siguiente), y a la izquierda los genes, como en el visor: cómo se reparte cada gen en
 /// cada especie, con los alelos ocultos en tenue, y marcado el conejo al alcance o el elegido (H pasa al gen siguiente).
-/// El menú no pausa (para eso, P).
+/// El menú no pausa (para eso, P). Su último botón vuelve al menú de inicio (<see cref="StartMenu"/>; pide confirmar, porque
+/// la partida se pierde).
 /// En el menú está también la jornada (<see cref="GameSession.Jornada"/>): mientras duerme, una pantalla oscura tapa todo y
 /// muestra los días que pasan.
 ///
@@ -181,9 +182,10 @@ public partial class GameHud : CanvasLayer
         farmLabel.Text = Session.FarmText;
         farmLabel.Visible = farmLabel.Text.Length > 0;
         promptLabel.Text = Session.Prompt;
+        promptLabel.Visible = !menu.Visible; // con la ventana baja, el aviso y la barra caen sobre el menú
         shopPanel.Visible = Session.ShopOpen;
         if (shopPanel.Visible) RefreshShop();
-        hotbar.Visible = !bigMap.Visible && !controlsPanel.Visible; // no tapa la leyenda del mapa ni los controles
+        hotbar.Visible = !bigMap.Visible && !controlsPanel.Visible && !menu.Visible; // no tapa la leyenda del mapa, los controles ni el menú
         if (inventoryPanel.Visible) RefreshInventory();
         FitBigMap();
         chartsTimer += delta;
@@ -266,23 +268,28 @@ public partial class GameHud : CanvasLayer
         column.AddChild(MakeLabel("Menú", 20, Colors.White));
         var inventoryButton = MakeButton("Inventario (I)");
         inventoryButton.Pressed += () => ShowInventory(true);
-        column.AddChild(inventoryButton);
+        inventoryButton.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        var mapButton = MakeButton("Mapa (M)");
+        mapButton.Pressed += () => ShowMap(true);
+        mapButton.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        var firstRow = new HBoxContainer(); // en una fila, para que el menú quepa en una ventana baja
+        firstRow.AddChild(inventoryButton);
+        firstRow.AddChild(mapButton);
+        column.AddChild(firstRow);
         var controlsButton = MakeButton("Controles: las teclas y para qué sirven");
         controlsButton.Pressed += () => ShowControls(true);
         column.AddChild(controlsButton);
-        var mapButton = MakeButton("Mapa (M)");
-        mapButton.Pressed += () => ShowMap(true);
-        column.AddChild(mapButton);
 
         column.AddChild(new HSeparator());
         column.AddChild(MakeLabel("Juego", 15, Palette.TextDim));
-        jornadaBox = new CheckButton { Text = "Jornada: vivir un día y dormir tres", FocusMode = Control.FocusModeEnum.None,
+        string sleep = Session.SleepDays switch { 0 => "la noche", 1 => "uno", 2 => "dos", 3 => "tres", int n => $"{n}" };
+        jornadaBox = new CheckButton { Text = $"Jornada: vivir un día y dormir {sleep}", FocusMode = Control.FocusModeEnum.None,
                                        ButtonPressed = Session.Jornada };
         jornadaBox.Toggled += Session.SetJornada;
         column.AddChild(jornadaBox);
-        column.AddChild(Hint($"El día va de las 5:30 a las 23:00, una hora por minuto (17,5 minutos). Duermes en el granero (Z); " +
-                             "a las 23:00 te desmayas y pierdes lo que llevas (menos las herramientas y las monedas). Durmiendo " +
-                             $"pasan {GameSession.SleepDays} días más, de fondo. Apagada, el tiempo corre a 1×, como siempre."));
+        column.AddChild(Hint($"El día va de las 5:30 a las 23:00, {Session.PaceText}. Duermes en el granero (Z); " +
+                             "a las 23:00 te desmayas y pierdes lo que llevas (menos las herramientas y las monedas). Al dormir " +
+                             $"{GameSession.SleepDaysText(Session.SleepDays)}, de fondo. Apagada, el tiempo corre a 1×, como siempre."));
 
         column.AddChild(new HSeparator());
         column.AddChild(MakeLabel("Desarrollador", 15, Palette.TextDim));
@@ -300,7 +307,26 @@ public partial class GameHud : CanvasLayer
         var back = MakeButton("Volver al juego (Esc)");
         back.Pressed += () => ShowMenu(false);
         column.AddChild(back);
+        startButton = MakeButton(StartText);
+        startButton.Pressed += GoToStart;
+        column.AddChild(startButton);
         column.AddChild(Hint("El menú no detiene el juego: para eso, P."));
+    }
+
+    const string StartText = "Menú de inicio (modalidad y configuración)";
+    Button startButton = null!;
+    bool confirmStart;
+
+    /// <summary>Vuelve al menú de inicio (<see cref="StartMenu"/>); como la partida se pierde, pide confirmarlo.</summary>
+    void GoToStart()
+    {
+        if (!confirmStart)
+        {
+            confirmStart = true;
+            startButton.Text = "¿Seguro? Se pierde esta partida (clic otra vez)";
+            return;
+        }
+        GetTree().ChangeSceneToFile(StartMenu.ScenePath);
     }
 
     // ------------------------------------------------------------------ el granero
@@ -548,6 +574,8 @@ public partial class GameHud : CanvasLayer
     {
         menu.Visible = on;
         if (on) bigMap.Visible = false;
+        confirmStart = false; // la confirmación de ir al inicio vale solo mientras sigue abierto
+        startButton.Text = StartText;
     }
 
     void SetDevMap(bool on)

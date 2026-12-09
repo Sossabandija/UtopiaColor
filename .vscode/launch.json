@@ -1,4 +1,4 @@
-// F5 en VS Code: compila y abre Godot con el depurador de C# conectado: el juego en 3D o el visor (se elige en la lista de
+// F5 en VS Code: compila y abre Godot con el depurador de C# conectado: el menú de inicio del juego, el juego en 3D o el visor (se elige en la lista de
 // "Ejecutar y depurar"; VS Code recuerda la última).
 // Los breakpoints funcionan en godot/src y en sim/UtopiaSim.Core (la simulación).
 // Todo compila optimizado (Directory.Build.props, en la raíz): para depurar paso a paso, cada configuración le pide al
@@ -10,7 +10,21 @@
   "version": "0.2.0",
   "configurations": [
     {
-      // El juego en 3D (Juego3D.tscn), con juego.json.
+      // El menú de inicio del juego (Inicio.tscn): modalidad, vista 2D o 3D y modo avanzado.
+      "name": "Juego: menú de inicio",
+      "type": "coreclr",
+      "request": "launch",
+      "preLaunchTask": "Compilar visor",
+      "program": "${env:USERPROFILE}/Documents/Godot_v4.6.3-stable_mono_win64/Godot_v4.6.3-stable_mono_win64/Godot_v4.6.3-stable_mono_win64.exe",
+      "args": ["--path", "${workspaceFolder}/godot", "res://Inicio.tscn"],
+      "cwd": "${workspaceFolder}/godot",
+      "console": "internalConsole",
+      "stopAtEntry": false,
+      "justMyCode": false,
+      "suppressJITOptimizations": true
+    },
+    {
+      // El juego en 3D (Juego3D.tscn) directo, sin el menú de inicio, con juego.json.
       "name": "Juego 3D",
       "type": "coreclr",
       "request": "launch",

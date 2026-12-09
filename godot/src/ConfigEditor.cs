@@ -35,6 +35,9 @@ public partial class ConfigEditor : PanelContainer
 
     /// <summary>Carpeta sim/configs.</summary>
     public string ConfigDir { get; set; } = "";
+    /// <summary>El botón que pide <see cref="ApplyRequested"/> y su ayuda (se fijan antes de agregar el panel).</summary>
+    public string ApplyText { get; set; } = "Aplicar y reiniciar";
+    public string ApplyTooltip { get; set; } = "Parte una simulación nueva con estos valores (no los guarda)";
     string SavedDir => Path.Combine(ConfigDir, SavedFolder);
 
     string? presetPath;
@@ -188,7 +191,7 @@ public partial class ConfigEditor : PanelContainer
 
         var actions = new HBoxContainer();
         column.AddChild(actions);
-        applyButton = new Button { Text = "Aplicar y reiniciar", FocusMode = FocusModeEnum.None, SizeFlagsHorizontal = SizeFlags.ExpandFill, TooltipText = "Parte una simulación nueva con estos valores (no los guarda)" };
+        applyButton = new Button { Text = ApplyText, FocusMode = FocusModeEnum.None, SizeFlagsHorizontal = SizeFlags.ExpandFill, TooltipText = ApplyTooltip };
         applyButton.Pressed += Apply;
         actions.AddChild(applyButton);
         discardButton = new Button { Text = "Descartar cambios", FocusMode = FocusModeEnum.None, SizeFlagsHorizontal = SizeFlags.ExpandFill, TooltipText = "Vuelve a los valores de la configuración elegida" };

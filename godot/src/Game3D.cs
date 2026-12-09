@@ -17,7 +17,8 @@ namespace UtopiaViewer;
 /// P: pausa · arrastrar con el mouse: girar la cámara · rueda: acercar o alejar · M: mapa · Esc: menú (con las opciones de
 /// desarrollador).
 ///
-/// Opciones de línea de comandos: las de <see cref="GameOptions"/>, más --yaw &lt;grados&gt; (hacia dónde mira la cámara:
+/// Normalmente se llega desde el menú de inicio (<see cref="StartMenu"/>). Opciones de línea de comandos (abriendo la escena
+/// directo): las de <see cref="GameOptions"/>, más --yaw &lt;grados&gt; (hacia dónde mira la cámara:
 /// 0 = este, 90 = sur), --pitch &lt;grados&gt; (cuánto mira hacia abajo) y --distance &lt;d&gt; (de la cámara al jugador).
 /// </summary>
 public partial class Game3D : Node3D
@@ -55,7 +56,7 @@ public partial class Game3D : Node3D
 
     public override void _Ready()
     {
-        var options = GameOptions.Parse(OS.GetCmdlineUserArgs(), CameraOption);
+        var options = GameStart.TakeOptions(CameraOption); // las del menú de inicio o, si se abrió directo, las de la línea de comandos
         session = new GameSession(options);
         session.Face(yaw);
         shownFacing = yaw;

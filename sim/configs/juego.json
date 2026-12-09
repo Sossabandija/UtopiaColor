@@ -1,7 +1,8 @@
 // Para el juego (godot/Juego.tscn y Juego3D.tscn, 2026-11-28): ecosistema10.json (desde 2026-11-30: el mundo grande, con
 // carnívoros que hibernan en cuevas en invierno si tienen poca hambre, bosques, arbustos, lugares para dormir y animales
 // que en verano se van de donde hay muchos de los suyos; antes ecosistema9.json y ecosistema5.json) con conejos
-// (herbívoros) que le temen al jugador y que llevan dos colores.
+// (herbívoros) que le temen al jugador y que llevan dos colores. Desde 2026-12-09, en un mapa de 108 × 108 casillas (ver
+// Mapa, al final; las cifras de las otras secciones son del de 72 × 72).
 //
 // Miedo (fearsPlayer): notan al jugador como a un carnívoro, a movement.visionTiles y en su turno de re-buscar (cada
 // tickBucketCount ticks), y reaccionan igual: se meten en su madriguera (donde no se los puede atrapar), cavan una, se
@@ -100,16 +101,33 @@
 // que el otoño o el invierno la marchitaban): una de frutillas da ~4 cosechas en vez de ~7. En el mapa hay ~18% menos
 // maduras (~36% menos en invierno), y el doble de trigo y frutillas entre ellas (4% contra 2%; 12 semillas). Las semillas
 // que planta el jugador nacen con edad 0; una planta sacada y vuelta a plantar conserva su edad.
+//
+// Mapa (desde 2026-12-09; sin él, juego_mapa_72.json): 108 × 108 casillas en vez de 72 × 72, 1,5 veces por lado y 2,25
+// veces el área, con la misma densidad al empezar: 2,25 veces la población inicial (693 plantas, 234 conejos y 54 zorros,
+// que siguen saliendo 6 por cueva), las madrigueras (270, hasta 2700 cavadas), las cuevas (9, con hasta 45 zorros
+// hibernando) y los conejos que hibernan (45). El ruido del terreno, del suelo y de los bosques es el mismo: hay más
+// cerros, lagos y manchas, del mismo tamaño. El agua y los cerros quedan en la misma proporción (world.waterLevelTiles
+// 2,56 en vez de 2,44 y seasons.hillMinHeight 0,685 en vez de 0,7): la altura se normaliza entre el punto más bajo y el
+// más alto del mapa, y en uno más grande los extremos son más extremos, así que salía menos agua (10,0% contra 12,2%) y
+// menos cerros (12,3% de la tierra contra 13,9%). En experimentos/mapa_juego.json coexiste 31/32 contra 30/32, con las
+// mismas plantas, conejos y zorros por casilla y los mismos genes; el mínimo de cada invierno es algo más alto (por
+// casilla, plantas +19% y conejos +26-34%): en un mapa más grande las caídas de cada zona se compensan. Al llegar, los
+// zorros encuentran ~1250 conejos y suben a ~260 en dos días. Cuesta ~2,3 veces más: en el juego, la primera noche de la
+// jornada tarda ~5,5 s en vez de ~2,6.
 {
   "extends": "ecosistema10.json",
-  "world": { "furrows": { "natural": { "blobsPerFertileTile": 0.05, "minTiles": 1, "maxTiles": 3 } } },
-  "seasons": { "list": [ { "name": "invierno", "leadDays": 6 } ] },
+  "world": {
+    "size": 108, "waterLevelTiles": 2.56,
+    "furrows": { "natural": { "blobsPerFertileTile": 0.05, "minTiles": 1, "maxTiles": 3 } }
+  },
+  "seasons": { "hillMinHeight": 0.685, "list": [ { "name": "invierno", "leadDays": 6 } ] },
   "genes": [
     { "name": "manchas", "shape": "polygon", "sides": 2, "boundary": "clamp", "vertexNames": ["liso", "manchado"] }
   ],
   "species": [
     {
       "name": "planta",
+      "initialCount": 693,
       "plant": {
         "harvest": { "afterAdultDays": 1, "ripenDays": 3, "minRipeness": 0.2, "earlySeedChance": 0.1, "extraSeedChance": 0.2 },
         "oldAge": { "fromDays": 12, "riskPerDay": 0.1 }
@@ -117,9 +135,11 @@
     },
     {
       "name": "herbivoro",
+      "initialCount": 234,
+      "burrows": { "count": 270, "dig": { "maxCount": 2700 } },
       "fearsPlayer": true,
       "foodChoice": "bestValue",
-      "hibernation": { "places": [ "burrow", "bush" ], "denCapacity": 1, "maxHibernating": 20, "wakeSeason": "invierno", "wakeDay": 10 },
+      "hibernation": { "places": [ "burrow", "bush" ], "denCapacity": 1, "maxHibernating": 45, "wakeSeason": "invierno", "wakeDay": 10 },
       "diploid": {
         "expressionGene": "manchas",
         "initialHidden": { "color": { "maxStep": 0.8, "exponent": 0.5 } },
@@ -138,10 +158,11 @@
     },
     {
       "name": "carnivoro",
+      "initialCount": 54,
       "arrivalDay": 6,
       "arriveFromCaves": true,
       "sleep": { "places": [ "cave", "forest" ], "hours": [8, 17], "windDownHours": 1.5, "depth": 0.45, "forceAt": 0.4, "otherDrainFactor": 0 },
-      "hibernation": { "hibernateCapacity": 5, "cold": { "factor": 2, "rampDays": 6 } }
+      "hibernation": { "caves": 9, "hibernateCapacity": 5, "cold": { "factor": 2, "rampDays": 6 } }
     }
   ],
   "shop": {

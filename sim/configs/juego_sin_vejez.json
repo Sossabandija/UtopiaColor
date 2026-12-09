@@ -1,9 +1,9 @@
-// juego.json sin la vejez de las plantas (2026-12-09): las adultas no se mueren de viejas, como antes. Es juego.json de
-// antes (la base de experimentos/renovacion_plantas.json, renovacion_plantas_pisoteo.json, colores_plantas.json,
-// colores_plantas_ciclo.json y gasto_pausa_juego.json, y lo que extiende juego_sin_llegada.json), para que sigan siendo
-// lo que se midió. En el juego: --config juego_sin_vejez.json.
+// juego_mapa_72.json sin la vejez de las plantas (2026-12-09): las adultas no se mueren de viejas, como antes. Es
+// juego.json de antes (la base de experimentos/renovacion_plantas.json, renovacion_plantas_pisoteo.json,
+// colores_plantas.json, colores_plantas_ciclo.json y gasto_pausa_juego.json, y lo que extiende juego_sin_llegada.json),
+// para que sigan siendo lo que se midió. En el juego: --config juego_sin_vejez.json.
 {
-  "extends": "juego.json",
+  "extends": "juego_mapa_72.json",
   "species": [
     { "name": "planta", "plant": { "oldAge": null } }
   ]

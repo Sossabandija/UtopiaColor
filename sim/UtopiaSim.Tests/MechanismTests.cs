@@ -136,11 +136,43 @@ public class MechanismTests
     [Fact]
     public void Juego_PlantsGrowOldFrom12Days_AndJuegoSinVejezIsTheGameOfBefore()
     {
-        var game = SimConfig.Load(ConfigPath("juego.json"));
+        var oldAge = SimConfig.Load(ConfigPath("juego.json")).Species.Single(s => s.Name == "planta").Plant!.OldAge!;
+        Assert.Equal((12.0, 0.1), (oldAge.FromDays, oldAge.RiskPerDay));
+        // juego_sin_vejez.json es juego.json de antes (en el mapa de 72 × 72, que se agrandó después: juego_mapa_72.json)
+        // sin la vejez.
+        var game = SimConfig.Load(ConfigPath("juego_mapa_72.json"));
         var plant = game.Species.Single(s => s.Name == "planta").Plant!;
         Assert.Equal((12.0, 0.1), (plant.OldAge!.FromDays, plant.OldAge.RiskPerDay));
-        plant.OldAge = null; // sin ella, juego.json es juego_sin_vejez.json
+        plant.OldAge = null;
         Assert.Equal(SimConfig.Load(ConfigPath("juego_sin_vejez.json")).ToJson(), game.ToJson());
+    }
+
+    [Fact]
+    public void Juego_Is108Tiles_AndJuegoMapa72IsTheGameOfBefore()
+    {
+        var game = SimConfig.Load(ConfigPath("juego.json"));
+        Assert.Equal(108, game.World.Size);
+        // juego_mapa_72.json es juego.json con el mapa de antes: el de ecosistema10.json (que juego.json no cambiaba), con
+        // sus 20 conejos hibernando.
+        var eco = SimConfig.Load(ConfigPath("ecosistema10.json"));
+        game.World.Size = eco.World.Size;
+        game.World.WaterLevelTiles = eco.World.WaterLevelTiles;
+        game.Seasons!.HillMinHeight = eco.Seasons!.HillMinHeight;
+        foreach (var sp in game.Species)
+        {
+            var before = eco.Species.Single(s => s.Name == sp.Name);
+            sp.InitialCount = before.InitialCount;
+            if (sp.Burrows is { } b)
+            {
+                b.Count = before.Burrows!.Count;
+                b.Dig!.MaxCount = before.Burrows.Dig!.MaxCount;
+            }
+            if (sp.Hibernation is { } h && before.Hibernation is { } hb) h.Caves = hb.Caves;
+        }
+        var rabbits = game.Species.Single(s => s.Name == "herbivoro").Hibernation!;
+        Assert.Equal(45, rabbits.MaxHibernating);
+        rabbits.MaxHibernating = 20;
+        Assert.Equal(SimConfig.Load(ConfigPath("juego_mapa_72.json")).ToJson(), game.ToJson());
     }
 
     [Theory]

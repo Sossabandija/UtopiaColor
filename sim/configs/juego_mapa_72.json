@@ -1,0 +1,18 @@
+// juego.json en el mapa de antes (2026-12-09): 72 × 72 casillas en vez de 108 × 108, con su población inicial, sus
+// madrigueras, sus 4 cuevas y su agua y cerros. Es juego.json de antes (la base de experimentos/mapa_juego.json, y lo que
+// extiende juego_sin_vejez.json), para que siga siendo lo que se midió. En el juego: --config juego_mapa_72.json.
+{
+  "extends": "juego.json",
+  "world": { "size": 72, "waterLevelTiles": 2.44 },
+  "seasons": { "hillMinHeight": 0.7 },
+  "species": [
+    { "name": "planta", "initialCount": 308 },
+    {
+      "name": "herbivoro",
+      "initialCount": 104,
+      "burrows": { "count": 120, "dig": { "maxCount": 1200 } },
+      "hibernation": { "maxHibernating": 20 }
+    },
+    { "name": "carnivoro", "initialCount": 24, "hibernation": { "caves": 4 } }
+  ]
+}

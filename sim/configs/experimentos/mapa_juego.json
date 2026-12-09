@@ -1,0 +1,61 @@
+// El mapa del juego 1,5 veces más grande por lado (2026-12-09): 108 × 108 casillas en vez de 72 × 72 (2,25 veces el
+// área). Base: juego_mapa_72.json (el juego de antes).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/mapa_juego.json --variants base,grande,grande+terreno
+//
+// Variantes:
+//   grande    108 × 108 con la misma densidad al empezar: 2,25 veces la población inicial (693 plantas, 234 conejos, 54
+//             zorros), las madrigueras (270 al empezar, hasta 2700 cavadas), las cuevas (9 en vez de 4; caben 5 zorros
+//             hibernando en cada una, 45 en total) y los conejos que hibernan (45). El ruido del terreno y del suelo sigue
+//             igual: más cerros, lagos y manchas de suelo, del mismo tamaño.
+//   terreno   el agua y los cerros en la misma proporción que en 72 × 72 (world.waterLevelTiles 2,56 en vez de 2,44 y
+//             seasons.hillMinHeight 0,685 en vez de 0,7). La altura se normaliza entre el punto más bajo y el más alto
+//             del mapa, y uno más grande tiene extremos más extremos: el resto queda más al medio y hay menos agua y
+//             menos cerros. En 128 semillas: agua 12,2% en 72 × 72, 10,0% en 108 × 108 y 12,1% con terreno; cerros (de
+//             la tierra) 13,9%, 12,3% y 14,1%; casillas para beber 10,7%, 8,7% y 10,6%. El bosque (20%) y el suelo
+//             (10% fértil, 65% estéril) son proporciones fijas y no cambian.
+//
+// Resultados (semillas 1-32, 100 días; las poblaciones de 108 × 108 divididas por 2,25, para compararlas con las de
+// 72 × 72; mediana entre las semillas que coexisten):
+//
+//                     coexisten   plantas                     conejos                    zorros
+//                                 día 20  inv. 1  inv. 2      día 40  inv. 1  inv. 2     día 40  día 96  inv. 2
+//   base                30/32      1530    380     370          804    120     175         81     124      20
+//   grande              31/32      1565    407     404          818    129     200         81     121      20
+//   grande+terreno      31/32      1574    452     452          815    151     234         85     127      20
+//
+// (inv. 1 e inv. 2: el mínimo de cada invierno, días 24-36 y 72-84.) Con la misma densidad, el mapa grande da lo mismo
+// por casilla: los mismos genes (dieta ~0,85 y etapa ~0,41-0,45 de los conejos al día 96; etapa de los zorros ~0,58),
+// las mismas madrigueras por casilla y la misma dispersión de colores de las plantas. Solo el mínimo de cada invierno
+// es algo más alto, sobre todo con terreno (más cerros que en grande, donde sobreviven las plantas del invierno): en un
+// mapa más grande las caídas de cada zona se compensan. Al llegar los zorros (día 6) hay ~1250 conejos (base ~530) y en
+// dos días hay ~260 zorros (base ~120).
+//
+// Costo (las noches de la jornada, semillas 1-3, 3 noches, 2 rondas intercaladas): ~6.200 seres en vez de ~2.650; en un
+// hilo, ×2,6 (55 s contra 21 s); con UseHelperThreads, como en el juego, ×2,3 (40 s contra 17 s). En el juego, la primera
+// noche tarda 5,4-5,7 s en vez de 2,6.
+//
+// Adoptado grande+terreno (2026-12-09): juego.json (la base es juego_mapa_72.json, el juego de antes).
+{
+  "base": "../juego_mapa_72.json",
+  "days": 100,
+  "runs": 32,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "grande": {
+      "world": { "size": 108 },
+      "species": [
+        { "name": "planta", "initialCount": 693 },
+        {
+          "name": "herbivoro",
+          "initialCount": 234,
+          "burrows": { "count": 270, "dig": { "maxCount": 2700 } },
+          "hibernation": { "maxHibernating": 45 }
+        },
+        { "name": "carnivoro", "initialCount": 54, "hibernation": { "caves": 9 } }
+      ]
+    },
+    "terreno": { "world": { "waterLevelTiles": 2.56 }, "seasons": { "hillMinHeight": 0.685 } }
+  }
+}

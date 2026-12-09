@@ -2747,7 +2747,12 @@ public sealed partial class Simulation
     /// cercano. Null si nada vale la pena. Mismas reglas de vista que
     /// <see cref="FindNearest(Creature, int[], bool, double, bool)"/> con bySight.
     /// </summary>
-    Creature? FindBestMeal(Creature self, double range) => FindBestMeal(mainSearch, self, range, WalkCostPerPx(self), out _);
+    Creature? FindBestMeal(Creature self, double range)
+    {
+        var meal = FindBestMeal(mainSearch, self, range, WalkCostPerPx(self), out _);
+        if (CheckMeals) CheckMeal(self, range, meal);
+        return meal;
+    }
 
     /// <summary>
     /// <see cref="FindBestMeal(Creature, double)"/> con su propio <paramref name="search"/> (para buscar en paralelo) y desde
@@ -2767,15 +2772,20 @@ public sealed partial class Simulation
         search.SightCut = forestTile != null ? forestVisionPx[self.Species] : double.PositiveInfinity;
         double reach = Config.Movement.CollisionDistancePx;
         double bestDistance = double.PositiveInfinity;
-        double maxCalories = MaxMealCalories(self);
         double whole = WholeFactor(self), fruit = FruitFactor(self);
+        // Entera solo se come una presa de su etapa preferida, ± la ventana más ancha que le puede tocar (ver CanEat).
+        double halfWidth = self.Def.Config.PredationHalfWidth ?? Config.Predation.HalfWidth;
+        if (self.Def.Config.OldPrey is { } old) halfWidth = Math.Max(halfWidth, old.HalfWidth);
+        double center = PreferredStage(self), low = center - halfWidth, high = center + halfWidth;
+        double maxCalories = MaxMealCalories(self, high);
         Creature? result = null;
         int rings = grid.RingsFor(range);
         if (rings < 0)
         {
             search.Cells.Clear();
             for (int i = 0; i < grid.CellCount; i++) search.Cells.Add(i);
-            ScanMeals(search, self, speciesList, range, reach, whole, fruit, ref bestValue, ref bestDistance, ref result);
+            ScanMeals(search, self, speciesList, range, reach, whole, fruit, low, high, ref bestValue, ref bestDistance,
+                ref result);
             return result;
         }
         for (int r = 0; r <= rings; r++)
@@ -2783,15 +2793,18 @@ public sealed partial class Simulation
             // Más allá, ni la mejor comida posible rinde más que lo que ya encontró.
             if (r > 0 && maxCalories / Math.Max((r - 1) * grid.CellSize, reach) < bestValue) break;
             grid.CollectRing(self.X, self.Y, r, search.Cells);
-            ScanMeals(search, self, speciesList, range, reach, whole, fruit, ref bestValue, ref bestDistance, ref result);
+            ScanMeals(search, self, speciesList, range, reach, whole, fruit, low, high, ref bestValue, ref bestDistance,
+                ref result);
         }
         return result;
     }
 
     /// <param name="whole">WholeFactor de <paramref name="self"/>.</param>
     /// <param name="fruit">FruitFactor de <paramref name="self"/>.</param>
+    /// <param name="low">La etapa más chica que podría comerse entera (fuera de [low, high], solo un fruto).</param>
+    /// <param name="high">La más grande.</param>
     void ScanMeals(SearchScratch search, Creature self, int[] speciesList, double range, double reach, double whole, double fruit,
-        ref double bestValue, ref double bestDistance, ref Creature? result)
+        double low, double high, ref double bestValue, ref double bestDistance, ref Creature? result)
     {
         double sightCut = search.SightCut;
         foreach (int s in speciesList)
@@ -2807,9 +2820,12 @@ public sealed partial class Simulation
                     if (HasPens && !SameSide(self, other)) continue; // al otro lado de la cerca: no lo ve
                     double d = Map.LoopDistance(self.X, self.Y, other.X, other.Y);
                     if (d >= range) continue;
-                    // Lo más que le podría dar (las mismas cuentas de BestMeal, sin ver si se lo puede comer, que es lo caro):
-                    // si ni eso rinde más que lo que ya encontró, lo salta. El resultado es el mismo que revisarlo.
-                    double most = whole > 0 ? rate * (other.IsPlant ? other.PlantSize : other.Needs[Need.Food]) * whole : 0;
+                    // Lo más que le podría dar (las cuentas de BestMeal sin el color ni el refugio, que es lo
+                    // caro): si ni eso rinde más que lo que ya encontró, lo salta. El resultado es el mismo que
+                    // revisarlo. En juego.json, ~80% de las plantas que pasaban este corte sin mirar la etapa eran de
+                    // otra y sin frutos: no le daban nada.
+                    double stage = other.IsPlant ? other.PlantSize : other.Needs[Need.Food];
+                    double most = whole > 0 && stage >= low && stage <= high ? rate * stage * whole : 0;
                     if (other.Fruits > 0 && fruitCalories > most) most = fruitCalories;
                     if (most / Math.Max(d, reach) < bestValue) continue;
                     if (d > sightCut && ForestAt(other.X, other.Y)) continue; // en el bosque: de lejos no se lo ve
@@ -2823,6 +2839,44 @@ public sealed partial class Simulation
                 }
             }
         }
+    }
+
+    /// <summary>Para los tests: cada FindBestMeal de este hilo se compara con revisar a todos los seres.</summary>
+    internal bool CheckMeals { get; set; }
+
+    /// <summary>Cuántas búsquedas revisó <see cref="CheckMeals"/> y en cuántas había algo (para los tests).</summary>
+    internal (long Checked, long Found) MealChecks => (mealChecks, mealsFound);
+    long mealChecks, mealsFound;
+
+    /// <summary>
+    /// <see cref="CheckMeals"/>: lo que encontró <see cref="FindBestMeal(Creature, double)"/> tiene que ser lo que más
+    /// rinde de todo lo que ve (o, si hay un empate exacto, rendir lo mismo a la misma distancia).
+    /// </summary>
+    void CheckMeal(Creature self, double range, Creature? found)
+    {
+        double reach = Config.Movement.CollisionDistancePx;
+        double sightCut = forestTile != null ? forestVisionPx[self.Species] : double.PositiveInfinity;
+        double bestValue = WalkCostPerPx(self), bestDistance = double.PositiveInfinity;
+        double foundValue = double.NaN, foundDistance = double.NaN;
+        Creature? best = null;
+        foreach (var other in creatures)
+        {
+            if (other == self || other.Dead || Array.IndexOf(foodSpecies[self.Species], other.Species) < 0) continue;
+            if (HasPens && !SameSide(self, other)) continue;
+            double d = Map.LoopDistance(self.X, self.Y, other.X, other.Y);
+            if (d >= range || (d > sightCut && ForestAt(other.X, other.Y)) || HiddenFrom(other, d)) continue;
+            if (BestMeal(self, other, out double calories) == MealKind.None) continue;
+            double value = calories / Math.Max(d, reach);
+            if (other == found) (foundValue, foundDistance) = (value, d);
+            if (value < bestValue || (value == bestValue && d >= bestDistance)) continue;
+            (bestValue, bestDistance, best) = (value, d, other);
+        }
+        mealChecks++;
+        if (best != null) mealsFound++;
+        if (found == best || (found != null && foundValue == bestValue && foundDistance == bestDistance)) return;
+        string Name(Creature? c) => c?.Id.ToString() ?? "nada";
+        throw new InvalidOperationException(
+            $"FindBestMeal: {Name(found)} en vez de {Name(best)} (tick {Tick}, animal {self.Id})");
     }
 
     // ------------------------------------------------------------------ hilos ayudantes: búsquedas en paralelo
@@ -3058,14 +3112,18 @@ public sealed partial class Simulation
         return speed > 0 ? drain / speed : double.PositiveInfinity;
     }
 
-    /// <summary>Lo más que le puede dar una comida a <paramref name="eater"/> (para cortar la búsqueda de FindBestMeal).</summary>
-    double MaxMealCalories(Creature eater)
+    /// <summary>
+    /// Lo más que le puede dar una comida a <paramref name="eater"/> (para cortar la búsqueda de FindBestMeal): un
+    /// fruto, o una presa entera de etapa <paramref name="high"/> como mucho (la más grande que se puede comer entera).
+    /// </summary>
+    double MaxMealCalories(Creature eater, double high)
     {
         double max = 0, whole = WholeFactor(eater), fruit = FruitFactor(eater);
+        double stage = Math.Clamp(high, 0, 1); // tamaño de la planta o comida de la presa: a lo más 1
         foreach (int s in foodSpecies[eater.Species])
         {
             var sp = Species[s];
-            max = Math.Max(max, sp.Config.CaloriesRate * whole); // tamaño de la planta o comida de la presa: a lo más 1
+            max = Math.Max(max, sp.Config.CaloriesRate * whole * stage);
             if (sp.Plant.Dispersal?.Fruit is { } f) max = Math.Max(max, f.Calories * fruit);
         }
         return max;

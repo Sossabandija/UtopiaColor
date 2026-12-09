@@ -171,6 +171,75 @@ public class DispersalTests
         if (!goes) Assert.Null(best.Target);
     }
 
+    /// <summary>
+    /// foodChoice bestValue salta lo que no puede rendir más que lo que ya encontró (los anillos lejanos y, sin frutos, las
+    /// presas fuera de la ventana de etapa), y tiene que encontrar lo mismo que revisando a todos (CheckMeals).
+    /// </summary>
+    [Theory]
+    [InlineData("conejos", 3UL)]       // juego.json: plantas enteras de su etapa o frutos de cualquiera
+    [InlineData("presas viejas", 4UL)] // oldPrey: las plantas viejas se pueden comer en una ventana más ancha
+    [InlineData("zorros", 5UL)]        // zorros con bestValue: la etapa de un conejo es cuánta comida tiene
+    public void FindBestMeal_SameAsCheckingEveryone(string variant, ulong seed)
+    {
+        var cfg = SimConfig.Load(ConfigPath(variant == "zorros" ? "juego_sin_llegada.json" : "juego.json"));
+        var herb = cfg.Species.Single(s => s.Name == "herbivoro");
+        if (variant == "presas viejas") herb.OldPrey = new OldPreyConfig { HalfWidth = 0.3, MinAgeDays = 1 };
+        if (variant == "zorros")
+        {
+            herb.FoodChoice = FoodChoice.Nearest; // para que solo se revisen las búsquedas de los zorros
+            cfg.Species.Single(s => s.Name == "carnivoro").FoodChoice = FoodChoice.BestValue;
+        }
+        var sim = new Simulation(cfg, seed) { CheckMeals = true };
+        for (int i = 0; i < 2 * cfg.World.TicksPerDay; i++) sim.Step();
+        var (checks, found) = sim.MealChecks;
+        Assert.True(found > 1000 && checks - found > 100, $"{found} de {checks} búsquedas encontraron algo");
+    }
+
+    /// <summary>
+    /// El corte por anillos de foodChoice bestValue: un herbívoro en el borde de su celda de la grilla; a media celda, una
+    /// comida que rinde 95% de lo más que podría rendir una a una celda; y justo pasando esa celda (en el segundo anillo),
+    /// una que rinde un poco más. Tiene que ir a la del segundo anillo: con una cota 10% más baja de lo que puede dar una
+    /// comida (lo entera que se la puede comer, o un fruto), no la revisaría.
+    /// </summary>
+    [Theory]
+    [InlineData(0.0)] // folívoro: la planta más grande de su etapa, entera
+    [InlineData(1.0)] // frugívoro: frutos
+    public void FindBestMeal_ChecksTheRingWhereTheBestMealCouldBe(double diet)
+    {
+        var config = WithFruit(diet);
+        config.Species[0].InitialCount = 2;
+        config.Species[1].InitialCount = 1;
+        config.Species[1].FoodChoice = FoodChoice.BestValue;
+        var sim = new Simulation(config, seed: 2);
+        var plants = sim.Creatures.Where(c => c.IsPlant).ToList();
+        var herb = sim.Creatures.Single(c => !c.IsPlant);
+        int color = sim.MatchGene!.Index;
+        foreach (var p in plants) p.Genes[color] = herb.Genes[color];
+        double cell = sim.Map.Width / (sim.Config.World.Size / 2); // la celda de la grilla de búsqueda
+        double halfWidth = config.Species[1].PredationHalfWidth ?? sim.Config.Predation.HalfWidth;
+        double stage = sim.PreferredStage(herb), high = stage + halfWidth;
+        Assert.True(high < 1); // la más grande que se puede comer entera
+        // Folívoro: la de lejos casi en el borde de su ventana de etapa. Frugívoro: un fruto da lo mismo en todas.
+        double far = cell + 2, size = diet == 0 ? stage + 0.999 * halfWidth : high + 0.01 * (1 - high);
+        double near = diet == 0 ? stage / (0.95 * high) * cell : cell / 0.95;
+        double nearSize = diet == 0 ? stage : size;
+        Assert.True(diet == 0 ? size / far > nearSize / near : near < 1.5 * cell);
+        var (x, y) = (10 * cell - 1, 10.5 * cell); // en el borde derecho de su celda
+        Creature? target = null;
+        for (int i = 0; i < 3 * sim.Config.Movement.TickBucketCount && target == null; i++)
+        {
+            (herb.X, herb.Y, herb.Vx, herb.Vy) = (x, y, 0, 0);
+            Array.Fill(herb.Needs, 1.0);
+            herb.Needs[Need.Food] = 0.3;
+            (plants[0].X, plants[0].Y, plants[0].PlantSize) = (x - near, y, nearSize);
+            (plants[1].X, plants[1].Y, plants[1].PlantSize) = (x + far, y, size);
+            foreach (var p in plants) p.Fruits = diet == 0 ? 0 : 3;
+            sim.Step();
+            target = herb.TargetCreature;
+        }
+        Assert.Same(plants[1], target);
+    }
+
     [Fact]
     public void Frugivore_EatsFruitWithoutKilling_AndCarriesTheSeeds()
     {

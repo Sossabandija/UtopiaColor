@@ -110,7 +110,7 @@ public sealed class Creature
     /// <summary>(Especie, celda) de la grilla en el último Rebuild, con abrojos en juego; -1 si nació después.</summary>
     internal int GridBucket = -1;
     /// <summary>
-    /// Con Simulation.ParallelSearches: el tick en que se le encargaron sus búsquedas a un ayudante y en que este terminó
+    /// Con Simulation.UseHelperThreads: el tick en que se le encargaron sus búsquedas a un ayudante y en que este terminó
     /// (-1: nunca), el depredador más cercano y, si solo come plantas, la mejor comida, lo que rinde y desde cuánto se buscó.
     /// </summary>
     internal long SearchScheduled = -1, SearchTick = -1;

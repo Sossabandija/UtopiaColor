@@ -4,17 +4,18 @@ using System.Runtime.ExceptionServices;
 namespace UtopiaSim;
 
 /// <summary>
-/// Hilos ayudantes de <see cref="Simulation.ParallelSearches"/>. Sus trabajos son cortos (decenas de µs) y llegan miles de
-/// veces por segundo, así que entre uno y otro esperan girando ~1 ms antes de dormir: con Parallel.For, despertar hilos del
-/// ThreadPool en cada tick costaba más de lo que ahorraba. Hay uno para todo el proceso (con 4 procesadores o más), y lo
-/// usa una simulación a la vez: si otra lo está usando, esa busca como siempre.
+/// Hilos ayudantes de <see cref="Simulation.UseHelperThreads"/> (búsquedas y física adelantadas). Sus trabajos son cortos
+/// (decenas de µs) y llegan miles de veces por segundo, así que entre uno y otro esperan girando ~1 ms antes de dormir: con
+/// Parallel.For, despertar hilos del ThreadPool en cada tick costaba más de lo que ahorraba. Hay un grupo para todo el
+/// proceso (con 4 procesadores o más), y lo usa una simulación a la vez: si otra lo está usando, esa hace todo como
+/// siempre.
 /// </summary>
-internal sealed class SearchHelpers
+internal sealed class HelperThreads
 {
-    static readonly Lazy<SearchHelpers?> shared = new(() => HelperCount() is int n and > 0 ? new SearchHelpers(n) : null);
+    static readonly Lazy<HelperThreads?> shared = new(() => HelperCount() is int n and > 0 ? new HelperThreads(n) : null);
 
     /// <summary>Los ayudantes del proceso, o null si hay menos de 4 procesadores.</summary>
-    public static SearchHelpers? Shared => shared.Value;
+    public static HelperThreads? Shared => shared.Value;
 
     /// <summary>
     /// Cuántos: uno por cada 4 procesadores, hasta 4 (con 12, 3). Con más no ganaba (de 3 a 4, nada; con 6, más lento):
@@ -33,13 +34,13 @@ internal sealed class SearchHelpers
     int round, remaining, sleeping, busy;
     volatile ExceptionDispatchInfo? error;
 
-    SearchHelpers(int count)
+    HelperThreads(int count)
     {
         Count = count;
         for (int k = 0; k < count; k++)
         {
             int helper = k;
-            new Thread(() => Loop(helper)) { IsBackground = true, Name = $"UtopiaSim: búsquedas {helper + 1}" }.Start();
+            new Thread(() => Loop(helper)) { IsBackground = true, Name = $"UtopiaSim: ayudante {helper + 1}" }.Start();
         }
     }
 

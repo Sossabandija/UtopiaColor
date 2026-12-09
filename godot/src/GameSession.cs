@@ -137,8 +137,9 @@ public sealed class GameSession
         string path = File.Exists(options.ConfigName) ? options.ConfigName : Path.Combine(Main.FindConfigDir(), options.ConfigName);
         CrashTrail.Note($"juego: {options.ConfigName}{(options.EditedConfig != null ? " (con ajustes cambiados)" : "")}, " +
                         $"semilla {options.Seed}, avanza {options.AdvanceDays} días");
-        // Las búsquedas en paralelo dan lo mismo y aceleran el arranque y las noches (ver Simulation.ParallelSearches).
-        Sim = new Simulation(options.EditedConfig ?? SimConfig.Load(path), options.Seed) { ParallelSearches = true };
+        // Las búsquedas y la física adelantadas en otros hilos dan lo mismo y aceleran el arranque y las noches (ver
+        // Simulation.UseHelperThreads).
+        Sim = new Simulation(options.EditedConfig ?? SimConfig.Load(path), options.Seed) { UseHelperThreads = true };
         MinutesPerHour = options.MinutesPerHour;
         SleepDays = options.SleepDays;
         ColorGene = Palette.ColorGene(Sim);

@@ -133,6 +133,28 @@ internal sealed class SpatialGrid
         }
     }
 
+    /// <summary>
+    /// Lo mismo, en el mismo orden, en <paramref name="output"/>: devuelve cuántas celdas anotó, o -1 si no caben. No usa
+    /// nada compartido, así que sirve en otro hilo.
+    /// </summary>
+    public int CollectOverlapping(double x, double y, double radius, Span<int> output)
+    {
+        int count = 0;
+        int x0 = (int)Math.Floor((x - radius) / cellSize), x1 = (int)Math.Floor((x + radius) / cellSize);
+        int y0 = (int)Math.Floor((y - radius) / cellSize), y1 = (int)Math.Floor((y + radius) / cellSize);
+        for (int i = x0; i <= x1; i++)
+        {
+            for (int j = y0; j <= y1; j++)
+            {
+                int index = MathUtil.Mod(i, n) * n + MathUtil.Mod(j, n);
+                if (output[..count].Contains(index)) continue;
+                if (count == output.Length) return -1;
+                output[count++] = index;
+            }
+        }
+        return count;
+    }
+
     int CellCoord(double v)
     {
         int i = (int)(v / cellSize);

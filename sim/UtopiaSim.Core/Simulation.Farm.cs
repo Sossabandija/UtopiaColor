@@ -139,23 +139,26 @@ public sealed partial class Simulation
         return northFence![ax, by == WrapTile(ay + 1) ? by : ay];
     }
 
-    /// <summary>Cercas y construcciones: un animal no las cruza (se desliza a lo largo de ellas si puede).</summary>
-    void KeepWalls(Creature c, double oldX, double oldY)
+    /// <summary>
+    /// Cercas y construcciones: un animal que va de (oldX, oldY) a (x, y) no las cruza (se desliza a lo largo de ellas si
+    /// puede). Corrige (x, y) y la velocidad; no toca al animal (ver ComputeMotion).
+    /// </summary>
+    void KeepWalls(double oldX, double oldY, ref double x, ref double y, ref double vx, ref double vy)
     {
         var (ox, oy) = Map.TileOf(oldX, oldY);
-        var (nx, ny) = Map.TileOf(c.X, c.Y);
+        var (nx, ny) = Map.TileOf(x, y);
         if (ox == nx && oy == ny) return;
         // Primero en x (en la fila de antes) y después en y (en la columna donde quedó).
         if (nx != ox && Blocks(ox, oy, nx, oy))
         {
-            c.X = oldX;
-            c.Vx = 0;
+            x = oldX;
+            vx = 0;
             nx = ox;
         }
         if (ny != oy && Blocks(nx, oy, nx, ny))
         {
-            c.Y = oldY;
-            c.Vy = 0;
+            y = oldY;
+            vy = 0;
         }
     }
 

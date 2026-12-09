@@ -1,3 +1,6 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+
 namespace UtopiaSim;
 
 /// <summary>
@@ -54,7 +57,7 @@ public sealed partial class Simulation
     readonly (int X, int Y)[,]? closestForest;
     readonly double[] forestVisionPx; // por especie (infinito sin bosques)
     readonly SearchScratch mainSearch = new(); // la de las búsquedas de siempre (en paralelo, cada hilo tiene la suya)
-    readonly bool[] plantMealSearch; // por especie: ¿busca su comida con FindBestMeal y solo come plantas? (ParallelSearches)
+    readonly bool[] plantMealSearch; // por especie: ¿busca su comida con FindBestMeal y solo come plantas? (UseHelperThreads)
     readonly List<Bush> bushes = [];
     readonly int[] sleepPlaces, noDrainPlaces; // por especie: species.sleep.places y noDrainIn, como bits 1 << SleepPlace
     readonly double[]? scheduledRest; // por especie con species.sleep.hours: el sueño a esta hora (NaN sin horario); null si ninguna
@@ -313,7 +316,7 @@ public sealed partial class Simulation
         grid.Rebuild(creatures);
         gridFresh = true;
         if (HasPens) CountPens();
-        if (ParallelSearches) StartSearches();
+        bool searched = UseHelperThreads && StartSearches();
 
         int count = creatures.Count;
         try
@@ -330,10 +333,23 @@ public sealed partial class Simulation
         }
 
         // Las crías que nacen en este bucle se agregan al final y también se mueven este tick (como el original).
-        for (int i = 0; i < creatures.Count; i++)
+        bool ahead = searched && StartPhysics(); // la física, solo si los ayudantes ya están despiertos (ver UseHelperThreads)
+        try
         {
-            var c = creatures[i];
-            if (!c.Dead) DoPhysics(c);
+            for (int i = 0; i < creatures.Count; i++)
+            {
+                var c = creatures[i];
+                if (ahead && i < physicsCount)
+                {
+                    if ((i & (PhysicsChunk - 1)) == 0) AwaitChunk(i / PhysicsChunk);
+                    if (!c.Dead) DoPhysics(c, ref motions[i]);
+                }
+                else if (!c.Dead) DoPhysics(c, ref serialMotion);
+            }
+        }
+        finally
+        {
+            if (physicsRunning) FinishPhysics();
         }
 
         RemoveDead();
@@ -1337,16 +1353,16 @@ public sealed partial class Simulation
     }
 
     /// <summary>
-    /// Si el animal toca una planta con abrojos, se le pega uno (a lo más uno por tick). Las celdas sin plantas con abrojos
+    /// Si el animal toca una planta con abrojos, se le pega uno (a lo más uno por tick). <paramref name="cells"/>: las celdas
+    /// de la grilla que toca (CollectOverlapping con collisionDistancePx). Las celdas sin plantas con abrojos
     /// (grid.BurrCounts) se saltan sin mirar sus plantas.
     /// </summary>
-    void TryPickBurr(Creature c)
+    void TryPickBurr(Creature c, ReadOnlySpan<int> cells)
     {
         double reach = Config.Movement.CollisionDistancePx;
-        grid.CollectOverlapping(c.X, c.Y, reach, touchCells);
         foreach (int s in burrSpecies)
         {
-            foreach (int cell in touchCells)
+            foreach (int cell in cells)
             {
                 if (grid.BurrCounts![s * grid.CellCount + cell] == 0) continue;
                 foreach (var p in grid.Cell(s, cell))
@@ -2233,7 +2249,7 @@ public sealed partial class Simulation
 
     void DoActions(Creature c)
     {
-        if (c.SearchScheduled == Tick) AwaitSearch(c); // ParallelSearches: lo que le están buscando los ayudantes
+        if (c.SearchScheduled == Tick) AwaitSearch(c); // UseHelperThreads: lo que le están buscando los ayudantes
         UpdateNeeds(c);
         if (c.Dead) return;
         if (hibernationOpen != null && hibernationOpen[c.Species] && GoToCave(c)) return;
@@ -2400,7 +2416,7 @@ public sealed partial class Simulation
         {
             double sight = VisionOf(c);
             c.Predator = c.SearchTick == Tick && c.PrePredator is not { Dead: true }
-                ? c.PrePredator // lo buscó un ayudante (ParallelSearches): el mismo resultado
+                ? c.PrePredator // lo buscó un ayudante (UseHelperThreads): el mismo resultado
                 : FindNearest(c, predatorSpecies[c.Species], requireEdible: false, sight, bySight: true);
             c.ThreatIsPlayer = false;
             if (playerPresent && c.Def.Config.FearsPlayer && !c.Domesticated)
@@ -2802,7 +2818,32 @@ public sealed partial class Simulation
         }
     }
 
-    // ------------------------------------------------------------------ búsquedas en paralelo
+    // ------------------------------------------------------------------ hilos ayudantes: búsquedas en paralelo
+
+    /// <summary>
+    /// Opcional (lo prende el juego): parte del trabajo de cada tick se adelanta en otros hilos (<see cref="HelperThreads"/>),
+    /// con exactamente el mismo resultado que en uno solo.
+    /// <list type="bullet">
+    /// <item>Búsquedas: al empezar el tick, para los animales en su turno de re-buscar, los ayudantes buscan el depredador
+    /// más cercano (UpdateNeeds) y, si solo comen plantas, la mejor comida (Search), mientras este hilo sigue con las
+    /// decisiones de los demás; al llegar a uno de esos, espera lo suyo si todavía no está. Da lo mismo porque en la fase de
+    /// decisiones nadie se mueve y las plantas no cambian. Lo que sí puede cambiar se revisa al usarlo: el depredador, si
+    /// murió en este tick (se busca de nuevo), y cuánto vale la pena una comida, que depende del hambre del que busca (ver
+    /// <see cref="PrecomputedMeal"/>).</item>
+    /// <item>Física: después, los ayudantes adelantan lo que cada animal y cada semilla en el aire calcula solo para sí:
+    /// cómo se mueve (<see cref="ComputeMotion"/>), qué celdas toca (para los abrojos) y si algo de su estómago o de sus
+    /// abrojos sale en este tick. Este hilo hace todo lo demás en el orden de siempre (las plantas crecen, se come, se cría
+    /// y las semillas aterrizan, con los mismos números al azar) y usa lo adelantado al llegar a cada uno. Da lo mismo
+    /// porque en esa fase nadie le cambia a otro la posición, la velocidad, el estómago ni los abrojos; lo que un ser cambia
+    /// en su turno antes de usarlo se revisa (si se tragó semillas, ver DoPhysics).</item>
+    /// </list>
+    /// Con pocos animales (menos de 8 búsquedas por tick) no se reparte nada, porque cuesta más de lo que ahorra. La física
+    /// se reparte solo en los ticks en que se repartieron las búsquedas: despertar a los ayudantes solo para ella costaba
+    /// más de lo que ahorraba, porque mientras esperan girando le quitan al hilo de la simulación parte de su núcleo y de su
+    /// caché. Con juego.json, la primera noche de la jornada (días 3 a 7) se simula ~25% más rápido que en un solo hilo (la
+    /// mitad por las búsquedas y la mitad por la física). Apagado por defecto: la consola ya corre una semilla por núcleo.
+    /// </summary>
+    public bool UseHelperThreads { get; set; }
 
     /// <summary>
     /// Lo que usa una búsqueda (FindNearest, FindBestMeal) mientras corre: las celdas por revisar y hasta dónde ve en el
@@ -2813,22 +2854,6 @@ public sealed partial class Simulation
         public readonly List<int> Cells = [];
         public double SightCut = double.PositiveInfinity; // a los que están en el bosque, no los ve más allá de esto
     }
-
-    /// <summary>
-    /// Opcional (lo prende el juego): las búsquedas más caras de la fase de decisiones se adelantan en otros hilos, con el
-    /// mismo resultado que de a una. Al empezar el tick, para los animales en su turno de re-buscar, unos hilos ayudantes
-    /// (<see cref="SearchHelpers"/>) buscan el depredador más cercano (UpdateNeeds) y, si solo comen plantas, la mejor
-    /// comida (Search), mientras este hilo sigue con las decisiones de los demás; al llegar a uno de esos, espera lo suyo
-    /// si todavía no está. Con juego.json, la primera noche de la jornada (días 3-7) se simula ~18% más rápido.
-    /// <para>
-    /// Da lo mismo porque en la fase de decisiones nadie se mueve y las plantas no cambian, así que lo que leen los ayudantes
-    /// no cambia mientras buscan. Lo que sí puede cambiar se revisa al usarlo: el depredador, si murió en este tick (se busca
-    /// de nuevo), y cuánto vale la pena una comida, que depende del hambre del que busca (ver <see cref="PrecomputedMeal"/>).
-    /// Con pocos animales repartir cuesta más de lo que ahorra, y se busca como siempre. Apagado por defecto: la consola ya
-    /// corre una semilla por núcleo.
-    /// </para>
-    /// </summary>
-    public bool ParallelSearches { get; set; }
 
     /// <summary>En cuántos ticks buscaron los ayudantes (para los tests).</summary>
     internal long ParallelSearchTicks { get; private set; }
@@ -2841,19 +2866,22 @@ public sealed partial class Simulation
     bool searchesRunning;  // los ayudantes están buscando para este tick
     Action<int>? searchWorker;
 
-    /// <summary>Al empezar el tick (ParallelSearches): les pasa a los ayudantes las búsquedas de los que están en su turno.</summary>
-    void StartSearches()
+    /// <summary>
+    /// Al empezar el tick (UseHelperThreads): les pasa a los ayudantes las búsquedas de los que están en su turno. False si
+    /// no conviene o no se puede.
+    /// </summary>
+    bool StartSearches()
     {
-        if (SearchHelpers.Shared is not { } helpers) return; // con menos de 4 procesadores, no hay
+        if (HelperThreads.Shared is not { } helpers) return false; // con menos de 4 procesadores, no hay
         int animals = 0;
         for (int s = 0; s < Species.Count; s++)
             if (!Species[s].IsPlant && (predatorSpecies[s].Length > 0 || plantMealSearch[s])) animals += alive[s];
-        if (animals < MinParallelSearches * Config.Movement.TickBucketCount) return;
+        if (animals < MinParallelSearches * Config.Movement.TickBucketCount) return false;
         searchBatch.Clear();
         foreach (var c in creatures)
             if (!c.Dead && !c.IsPlant && IsBucketTick(c) && (predatorSpecies[c.Species].Length > 0 || plantMealSearch[c.Species]))
                 searchBatch.Add(c);
-        if (searchBatch.Count < MinParallelSearches || !helpers.TryAcquire()) return; // otra simulación los está usando
+        if (searchBatch.Count < MinParallelSearches || !helpers.TryAcquire()) return false; // otra simulación los está usando
         if (searchScratches.Length < helpers.Count)
             searchScratches = Enumerable.Range(0, helpers.Count).Select(_ => new SearchScratch()).ToArray();
         foreach (var c in searchBatch) c.SearchScheduled = Tick;
@@ -2861,6 +2889,7 @@ public sealed partial class Simulation
         searchesRunning = true;
         ParallelSearchTicks++;
         helpers.Start(searchWorker ??= SearchWorker);
+        return true;
     }
 
     /// <summary>Un ayudante: toma el siguiente de searchBatch (en el orden en que este hilo los va a necesitar) hasta que no quedan.</summary>
@@ -2893,7 +2922,7 @@ public sealed partial class Simulation
         var spin = new SpinWait();
         while (Volatile.Read(ref c.SearchTick) != Tick)
         {
-            if (SearchHelpers.Shared!.Failed) FinishSearches(); // lanza el error del ayudante
+            if (HelperThreads.Shared!.Failed) FinishSearches(); // lanza el error del ayudante
             spin.SpinOnce(sleep1Threshold: -1);
         }
     }
@@ -2902,7 +2931,7 @@ public sealed partial class Simulation
     void FinishSearches()
     {
         searchesRunning = false;
-        SearchHelpers.Shared!.Finish();
+        HelperThreads.Shared!.Finish();
     }
 
     /// <summary>
@@ -3095,94 +3124,272 @@ public sealed partial class Simulation
         }
     }
 
+    // ------------------------------------------------------------------ hilos ayudantes: física en paralelo
+
+    /// <summary>En cuántos ticks adelantaron la física los ayudantes (para los tests).</summary>
+    internal long ParallelPhysicsTicks { get; private set; }
+
+    /// <summary>Cómo queda un ser después de moverse en este tick y, con UseHelperThreads, lo demás que adelanta un ayudante.</summary>
+    struct Motion
+    {
+        public long Tick;            // en qué tick lo adelantó un ayudante (si no es este, DoPhysics lo calcula)
+        public double X, Y, Z, Vx, Vy, Vz;
+        public int TileX, TileY;     // semilla: la casilla donde queda
+        public bool Lands;           // toca el suelo (una semilla aterriza o rebota)
+        public bool GutDue, BurrDue; // animal: algo del estómago o de un abrojo sale en este tick
+        public int GutCount;         // animal: paquetes en el estómago cuando se adelantó
+        public int CellCount;        // animal: cuántas celdas toca (TryPickBurr); -1 si no cupieron en Cells
+        public TouchedCells Cells;
+    }
+
+    [InlineArray(4)]
+    struct TouchedCells
+    {
+        int first;
+    }
+
+    /// <summary>Seres por trozo: los ayudantes toman trozos en orden, y este hilo espera cada uno al llegar a él.</summary>
+    const int PhysicsChunk = 64;
+    Creature[] physicsBatch = []; // los seres al empezar la física: la lista crece en el tick, y los ayudantes leen esto
+    Motion[] motions = [];
+    int[] chunkState = [];        // por trozo: 0 libre, 1 tomado, 2 listo
+    int physicsCount, physicsChunks, physicsNext;
+    bool physicsRunning;          // los ayudantes están adelantando la física de este tick
+    Action<int>? physicsWorker;
+    Motion serialMotion;          // la de los que no adelantó nadie (su Tick nunca es el de ahora)
+
+    /// <summary>
+    /// Al empezar la fase de física, si los ayudantes buscaron en este tick: les pasa los seres que hay. Este hilo va
+    /// detrás, de a un trozo (ver AwaitChunk); si los ayudantes van atrasados, adelanta él mismo el que le toca. False si
+    /// otra simulación los está usando.
+    /// </summary>
+    bool StartPhysics()
+    {
+        var helpers = HelperThreads.Shared!;
+        if (!helpers.TryAcquire()) return false;
+        int count = creatures.Count;
+        if (physicsBatch.Length < count)
+        {
+            physicsBatch = new Creature[count * 2];
+            motions = new Motion[count * 2];
+            chunkState = new int[(count * 2 + PhysicsChunk - 1) / PhysicsChunk];
+        }
+        creatures.CopyTo(physicsBatch);
+        physicsCount = count;
+        physicsChunks = (count + PhysicsChunk - 1) / PhysicsChunk;
+        Array.Clear(chunkState, 0, physicsChunks);
+        physicsNext = -1;
+        physicsRunning = true;
+        ParallelPhysicsTicks++;
+        helpers.Start(physicsWorker ??= PhysicsWorker);
+        return true;
+    }
+
+    /// <summary>Un ayudante: toma el siguiente trozo libre (en el orden en que este hilo los va a necesitar) hasta que no quedan.</summary>
+    void PhysicsWorker(int helper)
+    {
+        int chunks = physicsChunks;
+        for (int k = Interlocked.Increment(ref physicsNext); k < chunks; k = Interlocked.Increment(ref physicsNext))
+        {
+            if (Interlocked.CompareExchange(ref chunkState[k], 1, 0) != 0) continue; // lo tomó este hilo
+            PrecomputeChunk(k);
+            Volatile.Write(ref chunkState[k], 2); // listo: lo de arriba ya se ve desde el hilo de la simulación
+        }
+    }
+
+    /// <summary>
+    /// Este hilo llega al trozo <paramref name="k"/>: si ningún ayudante lo tomó todavía, lo adelanta él mismo; si no,
+    /// espera a que esté listo.
+    /// </summary>
+    void AwaitChunk(int k)
+    {
+        if (Interlocked.CompareExchange(ref chunkState[k], 1, 0) == 0)
+        {
+            PrecomputeChunk(k);
+            return;
+        }
+        var spin = new SpinWait();
+        while (Volatile.Read(ref chunkState[k]) != 2)
+        {
+            if (HelperThreads.Shared!.Failed) FinishPhysics(); // lanza el error del ayudante
+            spin.SpinOnce(sleep1Threshold: -1);
+        }
+    }
+
+    /// <summary>
+    /// Adelanta lo de cada animal y semilla en el aire del trozo <paramref name="k"/>. Solo lee, y solo del mismo ser, del
+    /// suelo y de las cercas: corre en un ayudante mientras este hilo hace la física de los anteriores.
+    /// </summary>
+    void PrecomputeChunk(int k)
+    {
+        int end = Math.Min(physicsCount, (k + 1) * PhysicsChunk);
+        for (int i = k * PhysicsChunk; i < end; i++)
+        {
+            var c = physicsBatch[i];
+            // Las plantas plantadas y las semillas en el suelo crecen con números al azar: las hace este hilo, en orden. A
+            // los muertos no los mira nadie.
+            if (c.Dead || c.IsPlant && (c.Landed || OnGround(c))) continue;
+            ref var mv = ref motions[i];
+            ComputeMotion(c, ref mv);
+            if (!c.IsPlant)
+            {
+                mv.GutCount = c.Gut?.Count ?? 0;
+                mv.GutDue = SomeDue(c.Gut);
+                mv.BurrDue = SomeDue(c.CarriedBurrs);
+                mv.CellCount = burrSpecies.Length == 0
+                    ? 0
+                    : grid.CollectOverlapping(mv.X, mv.Y, Config.Movement.CollisionDistancePx, mv.Cells);
+            }
+            mv.Tick = Tick;
+        }
+    }
+
+    /// <summary>¿Le toca salir en este tick a alguno de estos paquetes de semillas (estómago o abrojos)?</summary>
+    bool SomeDue(List<SeedPacket>? packets)
+    {
+        if (packets == null) return false;
+        foreach (var p in packets)
+            if (p.NextTick <= Tick) return true;
+        return false;
+    }
+
+    /// <summary>Al terminar la fase de física: los ayudantes terminan (ya no les queda nada) y se liberan.</summary>
+    void FinishPhysics()
+    {
+        physicsRunning = false;
+        try
+        {
+            HelperThreads.Shared!.Finish();
+        }
+        finally
+        {
+            Array.Clear(physicsBatch, 0, physicsCount); // no retener a los que se mueren en el tick
+        }
+    }
+
     // ------------------------------------------------------------------ física y acciones
 
     bool OnGround(Creature c) => c.Z <= Map.GroundLevel(c.X, c.Y);
 
-    void DoPhysics(Creature c)
+    /// <summary>
+    /// La física de un ser en este tick: crece si es planta, se mueve, y si es animal come, bebe, cría, suelta semillas y
+    /// recoge abrojos. <paramref name="mv"/> es cómo se mueve: si es de este tick lo adelantó un ayudante (ver
+    /// <see cref="UseHelperThreads"/>); si no, se calcula aquí, en él. Una planta plantada no lo mira.
+    /// </summary>
+    void DoPhysics(Creature c, ref Motion mv)
     {
-        var m = Config.Movement;
+        if (c.IsPlant && c.Landed)
+        {
+            PlantedPhysics(c);
+            return;
+        }
+        bool ahead = mv.Tick == Tick; // lo adelantó un ayudante: un animal, o una semilla que iba en el aire
+        if (!ahead)
+        {
+            if (c.IsPlant) GrowPlant(c, 1); // una semilla crece si está en el suelo
+            ComputeMotion(c, ref mv);
+        }
+        c.X = mv.X;
+        c.Y = mv.Y;
+        c.Z = mv.Z;
+        c.Vx = mv.Vx;
+        c.Vy = mv.Vy;
+        c.Vz = mv.Vz;
         if (c.IsPlant)
         {
-            int every = Config.World.PlantUpdateEvery;
-            if (c.Landed && every > 1)
-            {
-                // Modo rápido: una vez cada `every` ticks, en su turno, con `every` ticks de crecimiento.
-                if ((Tick + c.Id) % every != 0) return;
-                GrowPlant(c, every);
-                SeedlingRisk(c, every);
-                OldAgeRisk(c, every);
-                return;
-            }
-            GrowPlant(c, 1);
-            // Una planta ya plantada no se mueve: su física no cambiaría nada.
-            if (c.Landed)
-            {
-                SeedlingRisk(c, 1);
-                OldAgeRisk(c, 1);
-                return;
-            }
+            UpdatePlantTile(c, mv.TileX, mv.TileY);
+            if (mv.Lands && !c.Landed) LandSeed(c);
+            return;
         }
 
-        bool startedOnGround = OnGround(c);
-        double oldX = c.X, oldY = c.Y;
-        c.X = Map.Wrap(c.X + c.Vx);
-        c.Y = Map.Wrap(c.Y + c.Vy);
-        if (HasWalls && !c.IsPlant) KeepWalls(c, oldX, oldY);
-        c.Z += c.Vz;
-        if (c.IsPlant)
-        {
-            UpdatePlantTile(c); // las semillas en vuelo no tienen roce
-        }
-        else
-        {
-            c.Vx *= m.Friction;
-            c.Vy *= m.Friction;
-        }
-
-        double ground = Map.GroundLevel(c.X, c.Y);
-        if (c.Vz <= 0 && startedOnGround) c.Z = ground; // pegado al suelo al bajar una pendiente
-        if (c.Z <= ground)
-        {
-            c.Z = ground;
-            c.Vz = 0;
-            if (c.IsPlant && !c.Landed)
-            {
-                if (rng.NextDouble() < c.Def.Plant.SeedBounceChance)
-                {
-                    Burst(c, Math.Atan2(c.Vy, c.Vx)); // rebota y sigue en la misma dirección
-                }
-                else
-                {
-                    c.Vx = 0;
-                    c.Vy = 0;
-                    c.Landed = true;
-                    if (c.Def.Plant.DrownInWater && UnderWater(c.X, c.Y))
-                    {
-                        Kill(c, DeathCause.Drowned);
-                        return;
-                    }
-                    if (plantsPerTile[c.TileX, c.TileY] > PlantCapacity(c.TileX, c.TileY) && !ReplaceSprout(c))
-                    {
-                        Kill(c, DeathCause.Crowded);
-                        return;
-                    }
-                }
-            }
-        }
-        else
-        {
-            c.Vz -= m.Gravity;
-        }
-
-        if (c.IsPlant) return;
         if (trampledPlants.Length > 0) Trample(c);
         TryEat(c);
         TryDrink(c);
         TryMate(c);
-        if (c.Gut != null) ReleaseGut(c);
-        if (activeBurrs > 0) TryPickBurr(c);
-        if (c.CarriedBurrs is { Count: > 0 }) DropBurrSeeds(c);
+        // Lo que adelantó un ayudante sirve aunque haya comido recién: si se tragó semillas, el estómago tiene más paquetes.
+        if (c.Gut != null && (!ahead || mv.GutDue || c.Gut.Count != mv.GutCount)) ReleaseGut(c);
+        if (activeBurrs > 0)
+        {
+            if (ahead && mv.CellCount >= 0) TryPickBurr(c, ((ReadOnlySpan<int>)mv.Cells)[..mv.CellCount]);
+            else
+            {
+                grid.CollectOverlapping(c.X, c.Y, Config.Movement.CollisionDistancePx, touchCells);
+                TryPickBurr(c, CollectionsMarshal.AsSpan(touchCells));
+            }
+        }
+        // Un abrojo que recogió recién suelta su primera semilla en un tick que viene (DropTicks es al menos 1).
+        if (ahead ? mv.BurrDue : c.CarriedBurrs is { Count: > 0 }) DropBurrSeeds(c);
+    }
+
+    /// <summary>Una planta ya plantada crece y puede morir. No se mueve: su física no cambiaría nada.</summary>
+    void PlantedPhysics(Creature c)
+    {
+        int every = Config.World.PlantUpdateEvery;
+        if (every > 1)
+        {
+            // Modo rápido: una vez cada `every` ticks, en su turno, con `every` ticks de crecimiento.
+            if ((Tick + c.Id) % every != 0) return;
+            GrowPlant(c, every);
+            SeedlingRisk(c, every);
+            OldAgeRisk(c, every);
+            return;
+        }
+        GrowPlant(c, 1);
+        SeedlingRisk(c, 1);
+        OldAgeRisk(c, 1);
+    }
+
+    /// <summary>
+    /// Cómo queda <paramref name="c"/> (un animal o una semilla en vuelo) después de moverse en este tick, sin tocarlo: solo
+    /// depende de su posición y velocidad, del suelo y de las cercas, así que un ayudante lo puede calcular antes de su turno.
+    /// </summary>
+    void ComputeMotion(Creature c, ref Motion mv)
+    {
+        var m = Config.Movement;
+        bool startedOnGround = OnGround(c);
+        double x = Map.Wrap(c.X + c.Vx), y = Map.Wrap(c.Y + c.Vy), vx = c.Vx, vy = c.Vy;
+        if (HasWalls && !c.IsPlant) KeepWalls(c.X, c.Y, ref x, ref y, ref vx, ref vy);
+        double z = c.Z + c.Vz, vz = c.Vz;
+        if (c.IsPlant)
+        {
+            (mv.TileX, mv.TileY) = Map.TileOf(x, y); // las semillas en vuelo no tienen roce
+        }
+        else
+        {
+            vx *= m.Friction;
+            vy *= m.Friction;
+        }
+
+        double ground = Map.GroundLevel(x, y);
+        if (vz <= 0 && startedOnGround) z = ground; // pegado al suelo al bajar una pendiente
+        mv.Lands = z <= ground;
+        if (mv.Lands)
+        {
+            z = ground;
+            vz = 0;
+        }
+        else
+        {
+            vz -= m.Gravity;
+        }
+        (mv.X, mv.Y, mv.Z, mv.Vx, mv.Vy, mv.Vz) = (x, y, z, vx, vy, vz);
+    }
+
+    /// <summary>Una semilla toca el suelo: rebota, o se planta (y puede ahogarse o no caber).</summary>
+    void LandSeed(Creature c)
+    {
+        if (rng.NextDouble() < c.Def.Plant.SeedBounceChance)
+        {
+            Burst(c, Math.Atan2(c.Vy, c.Vx)); // rebota y sigue en la misma dirección
+            return;
+        }
+        c.Vx = 0;
+        c.Vy = 0;
+        c.Landed = true;
+        if (c.Def.Plant.DrownInWater && UnderWater(c.X, c.Y))
+            Kill(c, DeathCause.Drowned);
+        else if (plantsPerTile[c.TileX, c.TileY] > PlantCapacity(c.TileX, c.TileY) && !ReplaceSprout(c))
+            Kill(c, DeathCause.Crowded);
     }
 
     /// <summary>Crece lo de <paramref name="ticks"/> ticks (más de 1 solo con world.plantUpdateEvery).</summary>
@@ -3308,9 +3515,9 @@ public sealed partial class Simulation
         }
     }
 
-    void UpdatePlantTile(Creature c)
+    /// <summary>Una semilla en vuelo pasó a la casilla (tx, ty): ahí se cuenta.</summary>
+    void UpdatePlantTile(Creature c, int tx, int ty)
     {
-        var (tx, ty) = Map.TileOf(c.X, c.Y);
         if (tx == c.TileX && ty == c.TileY) return;
         plantsPerTile[c.TileX, c.TileY]--;
         plantsPerTile[tx, ty]++;

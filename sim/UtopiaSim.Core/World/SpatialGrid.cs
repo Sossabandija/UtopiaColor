@@ -1,279 +1,338 @@
+using System.Runtime.InteropServices;
+
 namespace UtopiaSim;
 
 /// <summary>
-/// Reparte a los seres en celdas por especie, para que buscar "el más cercano" no tenga que
-/// revisar a todos. Se reconstruye al inicio de cada tick; como en la fase de decisiones nadie
-/// se mueve, las búsquedas dan exactamente el mismo resultado que revisar a todos.
+/// Reparte a los seres en celdas por especie, para que buscar "el más cercano" no tenga que revisar a todos. Se pone al día
+/// al inicio de cada tick (<see cref="Update"/>); como en la fase de decisiones nadie se mueve, las búsquedas dan exactamente
+/// el mismo resultado que revisar a todos.
+/// <para>
+/// Cada (especie, celda) es un tramo de un solo arreglo, con sus seres en el mismo orden relativo que en la lista de seres
+/// y con espacio de sobra al final. Las plantas plantadas no se mueven más, así que al ponerla al día no se las mira: solo
+/// cambian de tramo los que pasaron a otra celda, nacieron o murieron (con juego.json, unos 20 de ~3.100 por tick). Para
+/// eso guarda, por cada ser de la lista y en su orden, su (especie, celda) y si está fijo. Si la lista cambia de otra forma
+/// que con nacimientos al final y muertes (<see cref="RemoveDead"/>), la simulación avisa (<see cref="Invalidate"/>) y la
+/// próxima vez se arma entera (<see cref="Rebuild"/>). Con juego.json, en la primera noche de la jornada, ponerla al día
+/// cuesta ~7 µs por tick; armarla entera costaba ~28 en un hilo y ~18 repartida con los ayudantes.
+/// </para>
 /// </summary>
 internal sealed class SpatialGrid
 {
+    /// <summary>Espacio de sobra al final de cada tramo con alguien, al armarla entera.</summary>
+    const int Slack = 2;
+
     readonly int n;
     readonly double cellSize;
-    // Todos los seres ordenados por (especie, celda) en un solo arreglo, en el mismo orden relativo que la lista de seres:
-    // la celda k (= especie · celdas + celda) va de start[k] a start[k + 1]. Armarlo así (contar, acumular y repartir) es
-    // más barato que vaciar y llenar una lista por celda en cada tick.
-    readonly int[] start;
-    readonly int[] next;
-    Creature[] sorted = [];
-    int used; // cuántos de sorted se usaron en el último Rebuild
+    // Por (especie, celda) = especie · CellCount + celda: dónde empieza su tramo, cuántos tiene y cuántos le caben.
+    readonly int[] cellStart, cellLength, cellCapacity;
+    Creature[] pool = [];
+    int poolUsed; // hasta dónde hay tramos en pool; lo que sigue está libre
+    // Por cada ser de la lista, en su orden: su (especie, celda), o −1 si estaba muerto, y si es una planta plantada (no se
+    // mueve más). Valen para los primeros `built`: los que se agregaron a la lista después todavía no están en la grilla.
     int[] bucketOf = [];
-    int built; // cuántos seres tenía la lista en el último Rebuild
+    bool[] fixedOf = [];
+    int built;
+    bool valid; // ¿siguen bucketOf y fixedOf en el orden de la lista? Si no, la próxima vez se arma entera.
+    int[]? burrCounts;
+    int[]? fixedBurrs; // con abrojos: por (especie, celda), cuántas plantas fijas tienen abrojos
 
     public SpatialGrid(double worldWidth, int cellsPerSide, int speciesCount)
     {
         n = cellsPerSide;
         cellSize = worldWidth / n;
-        start = new int[speciesCount * n * n + 1];
-        next = new int[speciesCount * n * n];
-    }
-
-    /// <summary>Una vacía, del mismo tamaño (para <see cref="CheckSameAsSerial"/>).</summary>
-    SpatialGrid(SpatialGrid like)
-    {
-        n = like.n;
-        cellSize = like.cellSize;
-        start = new int[like.start.Length];
-        next = new int[like.next.Length];
-        if (like.BurrCounts != null) BurrCounts = new int[like.BucketCount];
+        int buckets = speciesCount * n * n;
+        cellStart = new int[buckets];
+        cellLength = new int[buckets];
+        cellCapacity = new int[buckets];
     }
 
     /// <summary>
-    /// Si no es null, Rebuild cuenta aquí cuántos seres con abrojos (Burrs > 0) hay en cada (especie, celda) y anota en cada
-    /// uno su GridBucket. Durante el tick es una cota: al pegarse un abrojo no se descuenta, al salir uno se suma.
+    /// Si no es null, al ponerse al día la grilla cuenta aquí cuántos seres con abrojos (Burrs > 0) hay en cada (especie,
+    /// celda) y anota en cada uno su GridBucket. Durante el tick es una cota: al pegarse un abrojo no se descuenta, al salir
+    /// uno se suma.
     /// </summary>
-    public int[]? BurrCounts;
+    public int[]? BurrCounts
+    {
+        get => burrCounts;
+        set
+        {
+            burrCounts = value;
+            fixedBurrs = value == null ? null : new int[value.Length];
+            valid = false;
+        }
+    }
 
     /// <summary>Cuántas (especie, celda) hay: el largo de <see cref="BurrCounts"/>.</summary>
-    public int BucketCount => next.Length;
+    public int BucketCount => cellStart.Length;
 
-    public void Rebuild(List<Creature> creatures)
-    {
-        int count = creatures.Count, cellCount = n * n;
-        if (bucketOf.Length < count) bucketOf = new int[count * 2];
-        Array.Clear(start);
-        var burrCounts = BurrCounts;
-        if (burrCounts != null) Array.Clear(burrCounts);
-        for (int i = 0; i < count; i++)
-        {
-            var c = creatures[i];
-            if (c.Dead)
-            {
-                bucketOf[i] = -1;
-                continue;
-            }
-            int b = c.Species * cellCount + CellCoord(c.X) * n + CellCoord(c.Y);
-            bucketOf[i] = b;
-            start[b + 1]++;
-            if (burrCounts != null)
-            {
-                c.GridBucket = b;
-                if (c.Burrs > 0) burrCounts[b]++;
-            }
-        }
-        int total = Accumulate(start);
-        if (sorted.Length < total) sorted = new Creature[total * 2];
-        Array.Copy(start, next, next.Length);
-        for (int i = 0; i < count; i++)
-            if (bucketOf[i] >= 0) sorted[next[bucketOf[i]]++] = creatures[i];
-        if (used > total) Array.Clear(sorted, total, used - total); // no retener a los que ya no están
-        used = total;
-        built = count;
-    }
-
-    // Para el Rebuild con ayudantes: trozos de la lista que se van tomando, la lista que se reparte, qué trozos de la
-    // primera pasada están listos, el puesto de cada ser dentro de su (especie, celda) y, por hilo (0 = el de la
-    // simulación), la (especie, celda) de cada ser con abrojos.
-    const int LocateChunk = 256, PlaceChunk = 512;
-    List<Creature> shared = [];
-    int sharedCount, nextChunk, counted;
-    int[] chunkDone = [];
-    int[] rankOf = [];
-    List<int>[] burrBuckets = [];
-    Action<int>? locateWorker, placeWorker;
+    /// <summary>Cuántas veces se armó entera y cuántas se puso al día sin armarla (para los tests).</summary>
+    public long Rebuilds { get; private set; }
+    public long Updates { get; private set; }
 
     /// <summary>
-    /// Lo mismo que <see cref="Rebuild(List{Creature})"/>, repartido con <paramref name="helpers"/>. Primero, este hilo
-    /// y los ayudantes van tomando trozos de la lista y le anotan a cada ser su (especie, celda); mientras, este hilo
-    /// cuenta, en el orden de la lista y a medida que los trozos están, cuántos hay en cada celda y qué puesto tiene
-    /// cada uno en la suya. Después, entre todos, ponen a cada uno en su lugar: donde empieza su celda más su puesto.
-    /// Así queda todo en el mismo orden que en un solo hilo. Con juego.json, en la primera noche de la jornada baja de
-    /// ~30 a ~15 µs por tick. Devuelve false si a los ayudantes los estaba usando otra simulación: entonces lo hizo
-    /// todo este hilo.
+    /// La lista de seres cambió de otra forma que con nacimientos al final y muertes (alguien salió o volvió al mundo, o se
+    /// murió entre ticks): la próxima vez se arma entera.
     /// </summary>
-    public bool Rebuild(List<Creature> creatures, HelperThreads helpers)
+    public void Invalidate() => valid = false;
+
+    /// <summary>Pone la grilla al día con las posiciones de ahora (entera, si hace falta: ver <see cref="Invalidate"/>).</summary>
+    public void Update(List<Creature> creatures)
     {
-        if (!helpers.TryAcquire())
+        if (!valid)
         {
             Rebuild(creatures);
-            return false;
+            return;
         }
-        int count = creatures.Count, chunks = (count + LocateChunk - 1) / LocateChunk;
-        if (bucketOf.Length < count) bucketOf = new int[count * 2];
-        if (rankOf.Length < bucketOf.Length) rankOf = new int[bucketOf.Length];
-        if (chunkDone.Length < chunks) chunkDone = new int[chunks * 2];
-        Array.Clear(chunkDone, 0, chunks);
-        if (burrBuckets.Length != helpers.Count + 1)
-            burrBuckets = Enumerable.Range(0, helpers.Count + 1).Select(_ => new List<int>()).ToArray();
-        foreach (var list in burrBuckets) list.Clear(); // antes de despertarlos: uno que despierta tarde no borra nada
-        Array.Clear(start);
-        shared = creatures;
-        sharedCount = count;
-        nextChunk = -1;
-        counted = 0;
-        helpers.Start(locateWorker ??= helper => LocateChunks(burrBuckets[helper + 1], main: false));
-        try
-        {
-            LocateChunks(burrBuckets[0], main: true);
-        }
-        finally
-        {
-            helpers.Finish(); // los trozos que faltan ya están (si un ayudante falló, lanza su error)
-        }
-        while (counted < chunks) CountChunk(counted++);
-
-        int total = Accumulate(start);
-        if (BurrCounts is { } burrCounts)
-        {
-            Array.Clear(burrCounts);
-            foreach (var list in burrBuckets)
-                foreach (int b in list) burrCounts[b]++;
-        }
-        if (sorted.Length < total) sorted = new Creature[total * 2];
-
-        nextChunk = -1;
-        bool together = helpers.TryAcquire(); // casi siempre: solo otra simulación se los pudo llevar entremedio
-        if (together) helpers.Start(placeWorker ??= _ => PlaceChunks());
-        try
-        {
-            PlaceChunks();
-        }
-        finally
-        {
-            if (together) helpers.Finish();
-        }
-        if (used > total) Array.Clear(sorted, total, used - total); // no retener a los que ya no están
-        used = total;
-        built = count;
-        return true;
-    }
-
-    /// <summary>
-    /// De cuántos hay en cada celda (los de la celda b, en counts[b + 1]) a dónde empieza cada una; devuelve el total.
-    /// Con juego.json tarda ~1 µs por tick; dentro del Rebuild con ayudantes, que tiene try/finally, tardaba ~6.
-    /// </summary>
-    static int Accumulate(int[] counts)
-    {
-        int total = 0;
-        for (int b = 1; b < counts.Length; b++)
-        {
-            total += counts[b];
-            counts[b] = total;
-        }
-        return total;
-    }
-
-    /// <summary>
-    /// Toma trozos de la lista hasta que no quedan y le anota a cada ser su (especie, celda). Si es el hilo de la
-    /// simulación (<paramref name="main"/>), entre trozo y trozo cuenta los que ya están, en orden.
-    /// </summary>
-    void LocateChunks(List<int> burrs, bool main)
-    {
-        int chunks = (sharedCount + LocateChunk - 1) / LocateChunk;
-        for (int k = Interlocked.Increment(ref nextChunk); k < chunks; k = Interlocked.Increment(ref nextChunk))
-        {
-            Locate(k, burrs);
-            Volatile.Write(ref chunkDone[k], 1);
-            if (main)
-                while (counted < chunks && Volatile.Read(ref chunkDone[counted]) == 1) CountChunk(counted++);
-        }
-    }
-
-    void Locate(int chunk, List<int> burrs)
-    {
-        var list = shared;
+        Updates++;
+        int count = creatures.Count, cellCount = n * n, old = built;
+        Reserve(count, keep: true);
+        var list = CollectionsMarshal.AsSpan(creatures);
+        var burrs = burrCounts;
+        if (burrs != null) Array.Copy(fixedBurrs!, burrs, burrs.Length);
         int[] buckets = bucketOf;
-        int cellCount = n * n, end = Math.Min(sharedCount, (chunk + 1) * LocateChunk);
-        bool withBurrs = BurrCounts != null;
-        for (int i = chunk * LocateChunk; i < end; i++)
+        bool[] fixd = fixedOf;
+        for (int i = 0; i < count; i++)
+        {
+            if (i < old && fixd[i]) continue; // una planta plantada sigue donde estaba: ni se la mira
+            var c = list[i];
+            int was = i < old ? buckets[i] : -1, b = -1;
+            bool f = false;
+            if (!c.Dead)
+            {
+                b = c.Species * cellCount + CellCoord(c.X) * n + CellCoord(c.Y);
+                f = c.IsPlant && c.Landed;
+                if (f) c.GridFixed = true;
+                if (burrs != null) NoteBurrs(c, b, f, burrs);
+            }
+            fixd[i] = f;
+            if (b != was)
+            {
+                if (was >= 0) Take(was, c);
+                if (b >= 0) Put(b, c);
+            }
+            buckets[i] = b;
+        }
+        built = count;
+    }
+
+    /// <summary>Arma la grilla entera con la lista de ahora.</summary>
+    public void Rebuild(List<Creature> creatures)
+    {
+        Rebuilds++;
+        int count = creatures.Count, cellCount = n * n, buckets = cellStart.Length;
+        Reserve(count, keep: false);
+        var list = CollectionsMarshal.AsSpan(creatures);
+        var burrs = burrCounts;
+        if (burrs != null)
+        {
+            Array.Clear(burrs);
+            Array.Clear(fixedBurrs!);
+        }
+        Array.Clear(cellLength);
+        for (int i = 0; i < count; i++)
+        {
+            var c = list[i];
+            int b = -1;
+            bool f = false;
+            if (!c.Dead)
+            {
+                b = c.Species * cellCount + CellCoord(c.X) * n + CellCoord(c.Y);
+                f = c.IsPlant && c.Landed;
+                if (burrs != null) NoteBurrs(c, b, f, burrs);
+                cellLength[b]++;
+            }
+            bucketOf[i] = b;
+            fixedOf[i] = f;
+            c.GridFixed = f;
+        }
+        // Los tramos seguidos, en orden de (especie, celda) y cada uno con espacio de sobra; después cada ser en el suyo, en
+        // el orden de la lista.
+        int size = 0;
+        for (int b = 0; b < buckets; b++) size += CapacityFor(cellLength[b]);
+        if (pool.Length < size + size / 2) pool = new Creature[size + size / 2];
+        else Array.Clear(pool, 0, poolUsed);
+        int at = 0;
+        for (int b = 0; b < buckets; b++)
+        {
+            cellStart[b] = at;
+            cellCapacity[b] = CapacityFor(cellLength[b]);
+            at += cellCapacity[b];
+            cellLength[b] = 0; // se vuelven a contar al ponerlos
+        }
+        poolUsed = at;
+        for (int i = 0; i < count; i++)
+        {
+            int b = bucketOf[i];
+            if (b >= 0) pool[cellStart[b] + cellLength[b]++] = list[i];
+        }
+        built = count;
+        valid = true;
+    }
+
+    /// <summary>
+    /// Saca de la lista a los muertos, y de sus celdas a los que estaban en la grilla. Los demás quedan en el mismo orden, y
+    /// la grilla sigue sabiendo dónde está cada uno. Hasta el primer muerto no escribe nada.
+    /// </summary>
+    public void RemoveDead(List<Creature> creatures)
+    {
+        var list = CollectionsMarshal.AsSpan(creatures);
+        int first = 0;
+        while (first < list.Length && !list[first].Dead) first++;
+        if (first == list.Length) return;
+        int w = first, kept = Math.Min(first, built);
+        for (int i = first; i < list.Length; i++)
         {
             var c = list[i];
             if (c.Dead)
             {
-                buckets[i] = -1;
+                if (valid && i < built && bucketOf[i] >= 0) Take(bucketOf[i], c);
                 continue;
             }
-            int b = c.Species * cellCount + CellCoord(c.X) * n + CellCoord(c.Y);
-            buckets[i] = b;
-            if (withBurrs)
+            if (i < built)
             {
-                if (c.GridBucket != b) c.GridBucket = b; // si no cambió, no la escribe (así no lo saca de otro caché)
-                if (c.Burrs > 0) burrs.Add(b);
+                bucketOf[w] = bucketOf[i];
+                fixedOf[w] = fixedOf[i];
+                kept++;
             }
+            list[w++] = c;
         }
+        list[w..].Clear(); // no retener a los muertos
+        CollectionsMarshal.SetCount(creatures, w);
+        built = kept;
     }
 
-    /// <summary>
-    /// Solo en el hilo de la simulación, y en orden: el puesto de un ser es cuántos de su celda hay antes en la lista.
-    /// </summary>
-    void CountChunk(int chunk)
+    /// <summary>Murió <paramref name="c"/>: si era una planta fija con abrojos, sus abrojos dejan de contarse.</summary>
+    public void Died(Creature c)
     {
-        int[] buckets = bucketOf, ranks = rankOf, counts = start;
-        int end = Math.Min(sharedCount, (chunk + 1) * LocateChunk);
-        for (int i = chunk * LocateChunk; i < end; i++)
+        if (c.GridFixed && c.Burrs > 0 && fixedBurrs != null) fixedBurrs[c.GridBucket]--;
+        c.GridFixed = false;
+    }
+
+    /// <summary>Cambiaron los abrojos de <paramref name="plant"/>, que antes tenía <paramref name="before"/>.</summary>
+    public void BurrsChanged(Creature plant, int before)
+    {
+        if (!plant.GridFixed || fixedBurrs == null) return;
+        if (before == 0 && plant.Burrs > 0) fixedBurrs[plant.GridBucket]++;
+        else if (before > 0 && plant.Burrs == 0) fixedBurrs[plant.GridBucket]--;
+    }
+
+    void NoteBurrs(Creature c, int b, bool fixd, int[] burrs)
+    {
+        if (c.GridBucket != b) c.GridBucket = b; // si no cambió, no la escribe (así no lo saca de otro caché)
+        if (c.Burrs <= 0) return;
+        burrs[b]++;
+        if (fixd) fixedBurrs![b]++;
+    }
+
+    void Reserve(int count, bool keep)
+    {
+        if (bucketOf.Length >= count) return;
+        if (keep)
         {
-            int b = buckets[i];
-            if (b >= 0) ranks[i] = counts[b + 1]++;
+            Array.Resize(ref bucketOf, count * 2);
+            Array.Resize(ref fixedOf, count * 2);
         }
-    }
-
-    void PlaceChunks()
-    {
-        var list = shared;
-        var places = sorted;
-        int[] buckets = bucketOf, ranks = rankOf, starts = start;
-        int count = sharedCount, chunks = (count + PlaceChunk - 1) / PlaceChunk;
-        for (int k = Interlocked.Increment(ref nextChunk); k < chunks; k = Interlocked.Increment(ref nextChunk))
+        else
         {
-            int end = Math.Min(count, (k + 1) * PlaceChunk);
-            for (int i = k * PlaceChunk; i < end; i++)
-            {
-                int b = buckets[i];
-                if (b >= 0) places[starts[b] + ranks[i]] = list[i];
-            }
+            bucketOf = new int[count * 2];
+            fixedOf = new bool[count * 2];
         }
     }
 
-    /// <summary>
-    /// Para los tests: lanza si no quedó todo igual que con <see cref="Rebuild(List{Creature})"/>, que se corre aparte
-    /// en otra grilla: las celdas (con los seres en el mismo orden), la celda de cada ser y los abrojos.
-    /// </summary>
-    internal void CheckSameAsSerial(List<Creature> creatures)
+    static int CapacityFor(int length) => length == 0 ? 0 : length + Slack;
+
+    /// <summary>Pone a <paramref name="c"/> en el tramo <paramref name="b"/>, en su lugar según el orden de la lista.</summary>
+    void Put(int b, Creature c)
     {
-        if (BurrCounts != null) // antes de que la otra grilla se las anote
-            for (int i = 0; i < built; i++)
-                if (bucketOf[i] >= 0 && creatures[i].GridBucket != bucketOf[i])
-                    throw new InvalidOperationException($"La grilla repartida no le anotó su celda al ser {i}.");
-        var serial = new SpatialGrid(this);
-        serial.Rebuild(creatures);
-        bool same = used == serial.used && start.AsSpan().SequenceEqual(serial.start)
-            && BucketOfEach.SequenceEqual(serial.BucketOfEach)
-            && (BurrCounts == null || BurrCounts.AsSpan().SequenceEqual(serial.BurrCounts!));
-        for (int i = 0; same && i < sorted.Length; i++)
-            same = ReferenceEquals(sorted[i], i < used ? serial.sorted[i] : null); // después de used, nadie
-        if (!same) throw new InvalidOperationException("La grilla repartida no quedó igual que en un solo hilo.");
+        int length = cellLength[b];
+        if (length == cellCapacity[b]) Grow(b);
+        var items = pool;
+        int first = cellStart[b], k = first + length;
+        long order = c.ListOrder;
+        for (; k > first && items[k - 1].ListOrder > order; k--) items[k] = items[k - 1];
+        items[k] = c;
+        cellLength[b] = length + 1;
+    }
+
+    /// <summary>Saca a <paramref name="c"/> del tramo <paramref name="b"/>; los que siguen se corren uno.</summary>
+    void Take(int b, Creature c)
+    {
+        int first = cellStart[b], last = first + cellLength[b] - 1;
+        int k = Array.IndexOf(pool, c, first, last - first + 1);
+        if (k < 0) throw new InvalidOperationException($"{c} no estaba en su celda de la grilla.");
+        Array.Copy(pool, k + 1, pool, k, last - k);
+        pool[last] = null!;
+        cellLength[b]--;
+    }
+
+    /// <summary>El tramo <paramref name="b"/> está lleno: pasa al final, con el doble de espacio (si no cabe, se rearman todos).</summary>
+    void Grow(int b)
+    {
+        int length = cellLength[b], capacity = Math.Max(4, 2 * length);
+        if (poolUsed + capacity > pool.Length)
+        {
+            Relay(b);
+            return;
+        }
+        Array.Copy(pool, cellStart[b], pool, poolUsed, length);
+        Array.Clear(pool, cellStart[b], length);
+        cellStart[b] = poolUsed;
+        cellCapacity[b] = capacity;
+        poolUsed += capacity;
+    }
+
+    /// <summary>Vuelve a poner los tramos seguidos en un arreglo nuevo, cada uno con espacio de sobra (y uno más en <paramref name="growing"/>).</summary>
+    void Relay(int growing)
+    {
+        int buckets = cellStart.Length, size = 0;
+        for (int b = 0; b < buckets; b++) size += CapacityFor(cellLength[b] + (b == growing ? 1 : 0));
+        var fresh = new Creature[size + size / 2];
+        int at = 0;
+        for (int b = 0; b < buckets; b++)
+        {
+            int length = cellLength[b];
+            if (length > 0) Array.Copy(pool, cellStart[b], fresh, at, length);
+            cellStart[b] = at;
+            cellCapacity[b] = CapacityFor(length + (b == growing ? 1 : 0));
+            at += cellCapacity[b];
+        }
+        pool = fresh;
+        poolUsed = at;
     }
 
     /// <summary>
-    /// De cada ser de la lista del último Rebuild, en su orden: su (especie, celda), como especie · CellCount + celda, o −1
-    /// si estaba muerto. Sirve para encontrar a algunos sin tocar a cada uno.
+    /// Para los tests: lanza si la grilla no quedó igual que armándola entera en otra (las celdas con los seres en el mismo
+    /// orden, la celda de cada ser, cuáles están fijos y los abrojos). Justo después de <see cref="Update"/>.
+    /// </summary>
+    internal void CheckSameAsRebuilt(List<Creature> creatures)
+    {
+        for (int i = 0; i < built; i++) // antes de que la otra grilla se lo anote
+        {
+            var c = creatures[i];
+            if (fixedOf[i] != c.GridFixed || (burrCounts != null && bucketOf[i] >= 0 && c.GridBucket != bucketOf[i]))
+                throw new InvalidOperationException($"La grilla no le anotó bien su celda al ser {i} ({c}).");
+        }
+        var whole = new SpatialGrid(cellSize * n, n, cellStart.Length / (n * n));
+        if (burrCounts != null) whole.BurrCounts = new int[burrCounts.Length];
+        whole.Rebuild(creatures);
+        bool same = built == whole.built && BucketOfEach.SequenceEqual(whole.BucketOfEach)
+            && fixedOf.AsSpan(0, built).SequenceEqual(whole.fixedOf.AsSpan(0, built))
+            && (burrCounts == null
+                || (burrCounts.AsSpan().SequenceEqual(whole.burrCounts) && fixedBurrs.AsSpan().SequenceEqual(whole.fixedBurrs)));
+        for (int b = 0; same && b < cellStart.Length; b++)
+            same = Cell(b).SequenceEqual(whole.Cell(b));
+        if (!same) throw new InvalidOperationException("La grilla puesta al día no quedó igual que armándola entera.");
+    }
+
+    /// <summary>
+    /// De cada ser de la lista de la última vez que se puso al día, en su orden: su (especie, celda), como especie ·
+    /// CellCount + celda, o −1 si estaba muerto. Sirve para encontrar a algunos sin tocar a cada uno.
     /// </summary>
     public ReadOnlySpan<int> BucketOfEach => new(bucketOf, 0, built);
 
-    public ReadOnlySpan<Creature> Cell(int species, int index)
-    {
-        int b = species * n * n + index;
-        return new ReadOnlySpan<Creature>(sorted, start[b], start[b + 1] - start[b]);
-    }
+    public ReadOnlySpan<Creature> Cell(int species, int index) => Cell(species * n * n + index);
+
+    ReadOnlySpan<Creature> Cell(int b) => new(pool, cellStart[b], cellLength[b]);
 
     public double CellSize => cellSize;
 

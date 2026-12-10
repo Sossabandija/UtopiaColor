@@ -257,7 +257,7 @@ public sealed partial class Simulation
         FarmVersion++;
         if (enclosureOf != null) Settle(InPen);
         CountPens();
-        gridFresh = false;
+        ListChanged();
     }
 
     /// <summary>

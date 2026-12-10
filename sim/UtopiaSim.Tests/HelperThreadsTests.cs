@@ -2,7 +2,7 @@ using static UtopiaSim.Tests.SimulationTests;
 
 namespace UtopiaSim.Tests;
 
-/// <summary>Simulation.UseHelperThreads: los ayudantes arman la grilla, buscan y mueven sin cambiar nada.</summary>
+/// <summary>Simulation.UseHelperThreads: los ayudantes buscan y mueven sin cambiar nada.</summary>
 public class HelperThreadsTests
 {
     /// <summary>Todo lo que importa de cada ser, en orden: si algo cambió, cambia.</summary>
@@ -25,7 +25,7 @@ public class HelperThreadsTests
             if (serial.Tick % 500 == 0) Assert.True(Digest(serial) == Digest(helped), $"distintos en el tick {serial.Tick}");
         }
         Assert.Equal(Digest(serial), Digest(helped));
-        Assert.Equal(0, serial.ParallelSearchTicks + serial.ParallelPhysicsTicks + serial.ParallelGridTicks);
+        Assert.Equal(0, serial.ParallelSearchTicks + serial.ParallelPhysicsTicks);
     }
 
     [Theory]
@@ -38,7 +38,6 @@ public class HelperThreadsTests
         var serial = new Simulation(cfg, seed);
         var helped = new Simulation(cfg, seed) { UseHelperThreads = true, CheckSearchBatch = true, CheckGrid = true };
         Lockstep(serial, helped, (long)(2.5 * cfg.World.TicksPerDay));
-        Assert.True(helped.ParallelGridTicks > 1000, $"los ayudantes armaron la grilla en {helped.ParallelGridTicks} ticks");
         Assert.True(helped.ParallelSearchTicks > 1000, $"los ayudantes buscaron en {helped.ParallelSearchTicks} ticks");
         Assert.True(helped.ParallelPhysicsTicks > 1000, $"los ayudantes adelantaron la física en {helped.ParallelPhysicsTicks} ticks");
         Assert.True(helped.SkippedMealSearches > 1000, $"solo en {helped.SkippedMealSearches} casos no se adelantó la comida");
@@ -109,8 +108,8 @@ public class HelperThreadsTests
     }
 
     /// <summary>
-    /// Los que ya están muertos cuando se arma la grilla (como las plantas que se marchitan al empezar el tick) no entran
-    /// en ella, tampoco en la repartida. Aquí se marchitan plantas entre ticks.
+    /// Los que ya están muertos cuando la grilla se pone al día (como las plantas que se marchitan al empezar el tick) no
+    /// están en ella, y los ayudantes no los ven. Aquí se marchitan plantas entre ticks.
     /// </summary>
     [Fact]
     public void DeadBeforeTheGrid_SameWorld_AsInOneThread()
@@ -122,7 +121,7 @@ public class HelperThreadsTests
         int withered = 0;
         Lockstep(serial, helped, (long)(1.5 * cfg.World.TicksPerDay), () =>
         {
-            if (helped.Tick % 3 != 0 || helped.ParallelGridTicks == 0) return;
+            if (helped.Tick % 3 != 0 || helped.ParallelSearchTicks == 0) return;
             foreach (var sim in new[] { serial, helped })
             {
                 var list = sim.Creatures;
@@ -133,7 +132,7 @@ public class HelperThreadsTests
                 if (sim == helped) withered++;
             }
         });
-        Assert.True(helped.ParallelGridTicks > 300, $"los ayudantes armaron la grilla en {helped.ParallelGridTicks} ticks");
+        Assert.True(helped.ParallelSearchTicks > 300, $"los ayudantes buscaron en {helped.ParallelSearchTicks} ticks");
         Assert.True(withered > 300, $"solo se marchitaron {withered} plantas");
     }
 

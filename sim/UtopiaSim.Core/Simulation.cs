@@ -90,6 +90,10 @@ public sealed partial class Simulation
     int nextId;
     double daylight;
     bool gridFresh; // ¿la grilla refleja las posiciones actuales?
+    bool gridInUse; // desde que la grilla se pone al día en el tick hasta que salen los muertos: ver Kill
+    long listOrder; // el ListOrder del último que entró a la lista de seres
+    // Por (especie, celda) de la grilla + 1 (el 0 es "muerto"): ¿no decide? Los muertos y las plantas no deciden.
+    readonly bool[] notDeciding;
 
     public Simulation(SimConfig config, ulong? seed = null)
     {
@@ -179,6 +183,10 @@ public sealed partial class Simulation
         if (species.Any(sp => sp.Config.Sleep?.Hours != null)) scheduledRest = new double[species.Length];
         burrSpecies = species.Where(sp => sp.Plant.Dispersal?.Burr != null && sp.IsPlant).Select(sp => sp.Index).ToArray();
         if (burrSpecies.Length > 0) grid.BurrCounts = new int[grid.BucketCount];
+        notDeciding = new bool[grid.BucketCount + 1];
+        notDeciding[0] = true;
+        foreach (var sp in species)
+            if (sp.IsPlant) Array.Fill(notDeciding, true, 1 + sp.Index * grid.CellCount, grid.CellCount);
         refuges = new ((int, int)[,]?, RefugeConfig?)[species.Length];
         foreach (var sp in species)
         {
@@ -267,7 +275,7 @@ public sealed partial class Simulation
         results.Clear();
         if (!gridFresh)
         {
-            grid.Rebuild(creatures);
+            grid.Update(creatures);
             gridFresh = true;
         }
         int rings = grid.RingsFor(radius);
@@ -313,25 +321,23 @@ public sealed partial class Simulation
         if (coldFactor != null) UpdateCold();
         foreach (var sp in Species)
             if (arrivalTick[sp.Index] == Tick) SpawnPopulation(sp); // llega una especie que empezaba más tarde
-        if (UseHelperThreads && searchedLastTick && HelperThreads.Shared is { } helpers
-            && grid.Rebuild(creatures, helpers)) // si en el tick anterior buscaron (ver UseHelperThreads)
-        {
-            ParallelGridTicks++;
-            if (CheckGrid) grid.CheckSameAsSerial(creatures);
-        }
-        else grid.Rebuild(creatures);
+        grid.Update(creatures);
+        if (CheckGrid) grid.CheckSameAsRebuilt(creatures);
         gridFresh = true;
+        gridInUse = true;
         if (HasPens) CountPens();
         bool searched = UseHelperThreads && StartSearches();
-        searchedLastTick = searched;
 
         int count = creatures.Count;
         try
         {
+            // Solo deciden los animales: la grilla dice, sin mirarlos, quiénes eran plantas o estaban muertos.
+            var buckets = grid.BucketOfEach;
             for (int i = 0; i < count; i++)
             {
+                if (notDeciding[buckets[i] + 1]) continue;
                 var c = creatures[i];
-                if (!c.Dead && !c.IsPlant) DoActions(c);
+                if (!c.Dead) DoActions(c);
             }
         }
         finally
@@ -349,9 +355,15 @@ public sealed partial class Simulation
                 if (ahead && i < physicsCount)
                 {
                     if ((i & (PhysicsChunk - 1)) == 0) AwaitChunk(i / PhysicsChunk);
-                    if (!c.Dead) DoPhysics(c, ref motions[i]);
+                    if (c.Dead) continue;
+                    if (c.IsPlant && c.Landed) PlantedPhysics(c);
+                    else DoPhysics(c, ref motions[i]);
                 }
-                else if (!c.Dead) DoPhysics(c, ref serialMotion);
+                else if (!c.Dead)
+                {
+                    if (c.IsPlant && c.Landed) PlantedPhysics(c);
+                    else DoPhysics(c, ref serialMotion);
+                }
             }
         }
         finally
@@ -359,7 +371,8 @@ public sealed partial class Simulation
             if (physicsRunning) FinishPhysics();
         }
 
-        RemoveDead();
+        grid.RemoveDead(creatures);
+        gridInUse = false;
         if (cavesPending) MoveIntoCaves();
         if (burrowsChange) UpdateBurrows();
         gridFresh = false; // todos se movieron
@@ -1013,13 +1026,30 @@ public sealed partial class Simulation
 
     void Add(Creature c)
     {
-        creatures.Add(c);
+        Append(c);
         alive[c.Species]++;
         if (c.IsPlant)
         {
             (c.TileX, c.TileY) = Map.TileOf(c.X, c.Y);
             TileCount(c)++;
         }
+    }
+
+    /// <summary>Agrega a <paramref name="c"/> al final de la lista de seres (así entra a la lista, siempre).</summary>
+    void Append(Creature c)
+    {
+        c.ListOrder = ++listOrder;
+        creatures.Add(c);
+    }
+
+    /// <summary>
+    /// La lista de seres cambió de otra forma que con nacimientos al final y muertes en un tick, o alguien cambió de lugar
+    /// entre ticks: la grilla se arma entera la próxima vez.
+    /// </summary>
+    void ListChanged()
+    {
+        gridFresh = false;
+        grid.Invalidate();
     }
 
     /// <summary>Dónde cuenta la planta <paramref name="c"/> en su casilla: en los lugares comunes o en el de cruza.</summary>
@@ -1353,6 +1383,7 @@ public sealed partial class Simulation
             activeBurrs++;
             // Si estaba en la grilla de este tick, TryPickBurr tiene que seguir revisando su celda.
             if (grid.BurrCounts != null && plant.GridBucket >= 0) grid.BurrCounts[plant.GridBucket]++;
+            grid.BurrsChanged(plant, plant.Burrs - 1);
             return;
         }
         Stats.Dispersal[plant.Species, (int)DispersalCounter.BurrsFallen]++;
@@ -1378,6 +1409,7 @@ public sealed partial class Simulation
                     var d = p.Def.Plant.Dispersal!;
                     p.Burrs--;
                     activeBurrs--;
+                    grid.BurrsChanged(p, p.Burrs + 1);
                     Stats.Dispersal[p.Species, (int)DispersalCounter.BurrsAttached]++;
                     int seeds = SeedCount(d.Burr!.MaxSeeds, ModeStrength(p, 2), d);
                     (c.CarriedBurrs ??= []).Add(new SeedPacket(p, seeds, Tick + DropTicks(d.Burr)));
@@ -1552,6 +1584,10 @@ public sealed partial class Simulation
     {
         if (c.Dead) return;
         c.Dead = true;
+        grid.Died(c);
+        // Fuera del tramo del tick en que se usa la grilla (entre ticks, o al empezar el tick, como las plantas que se
+        // marchitan al cambiar la estación): la grilla no mira a las plantas fijas al ponerse al día, así que se arma entera.
+        if (!gridInUse) grid.Invalidate();
         c.CauseOfDeath = cause;
         alive[c.Species]--;
         if (c.Partner != null) Unpair(c);
@@ -1566,17 +1602,6 @@ public sealed partial class Simulation
         }
         Stats.Deaths[c.Species, (int)cause]++;
         Raise(SimEventType.Died, c, killer, cause);
-    }
-
-    void RemoveDead()
-    {
-        int w = 0;
-        for (int i = 0; i < creatures.Count; i++)
-        {
-            var c = creatures[i];
-            if (!c.Dead) creatures[w++] = c;
-        }
-        creatures.RemoveRange(w, creatures.Count - w);
     }
 
     void Raise(SimEventType type, Creature subject, Creature? other = null, DeathCause cause = default) =>
@@ -1731,7 +1756,7 @@ public sealed partial class Simulation
             c.Cave!.sleepers.Add(c);
         }
         creatures.RemoveRange(w, creatures.Count - w);
-        gridFresh = false;
+        ListChanged();
     }
 
     /// <summary>Termina la hibernación de una especie: todos salen junto a su cueva, y los que iban en camino siguen como siempre.</summary>
@@ -1750,7 +1775,7 @@ public sealed partial class Simulation
                 c.Z = Map.GroundLevel(c.X, c.Y);
                 c.Angle = a;
                 c.TopNeed = -1; // decide de nuevo qué hacer
-                creatures.Add(c); // solo vuelve al mundo: en la población (alive) siguió contando mientras dormía
+                Append(c); // solo vuelve al mundo: en la población (alive) siguió contando mientras dormía
             }
             cave.sleepers.Clear();
             cave.Claims = 0;
@@ -1762,7 +1787,7 @@ public sealed partial class Simulation
             SetTarget(c, null);
         }
         dens.RemoveAll(d => d.Species == species);
-        gridFresh = false;
+        ListChanged();
     }
 
     /// <summary>
@@ -2077,7 +2102,7 @@ public sealed partial class Simulation
         c.Captured = true;
         creatures.Remove(c);
         alive[c.Species]--;
-        gridFresh = false;
+        ListChanged();
     }
 
     /// <summary>
@@ -2100,7 +2125,7 @@ public sealed partial class Simulation
         if (InPen(c.X, c.Y)) c.Domesticated = true; // soltado en el corral: ahora es del jugador
         else if (c.Partner != null) Unpair(c);     // las parejas son del corral
         Add(c);
-        gridFresh = false;
+        ListChanged();
     }
 
     // ------------------------------------------------------------------ cosecha y trasplante (juego)
@@ -2190,7 +2215,7 @@ public sealed partial class Simulation
         c.Landed = true;
         c.InCrossSlot = cross;
         Add(c);
-        gridFresh = false;
+        ListChanged();
         return c;
     }
 
@@ -2218,7 +2243,7 @@ public sealed partial class Simulation
         TileCount(plant)--;
         plant.InCrossSlot = false; // si vuelve a plantarse, es en un lugar común
         activeBurrs -= plant.Burrs;
-        gridFresh = false;
+        ListChanged();
     }
 
     /// <summary>Por qué no se puede plantar en (x, y), o null si se puede: en el agua no, ni donde ya no caben más plantas.</summary>
@@ -2247,7 +2272,7 @@ public sealed partial class Simulation
         plant.HeightFactorCache = double.NaN; // otra altura: se calcula de nuevo
         Add(plant);
         activeBurrs += plant.Burrs;
-        gridFresh = false;
+        ListChanged();
     }
 
     // ------------------------------------------------------------------ decisiones (animales)
@@ -2885,9 +2910,7 @@ public sealed partial class Simulation
     /// Opcional (lo prende el juego): parte del trabajo de cada tick se adelanta en otros hilos (<see cref="HelperThreads"/>),
     /// con exactamente el mismo resultado que en uno solo.
     /// <list type="bullet">
-    /// <item>Grilla: al empezar el tick, este hilo y los ayudantes la arman juntos, con los seres en el mismo orden que
-    /// en uno solo (ver <see cref="SpatialGrid.Rebuild(List{Creature}, HelperThreads)"/>).</item>
-    /// <item>Búsquedas: después, para los animales en su turno de re-buscar, los ayudantes buscan el depredador más
+    /// <item>Búsquedas: al empezar el tick, para los animales en su turno de re-buscar, los ayudantes buscan el depredador más
     /// cercano (UpdateNeeds) y, si solo comen plantas y parece que la van a buscar (<see cref="MaySearchFood"/>), la
     /// mejor comida (Search), mientras este hilo sigue con las decisiones de los demás; al llegar a uno de esos, espera
     /// lo suyo si todavía no está. Da lo mismo porque en la fase de decisiones nadie se mueve y las plantas no cambian.
@@ -2901,12 +2924,11 @@ public sealed partial class Simulation
     /// en su turno antes de usarlo se revisa (si se tragó semillas, ver DoPhysics).</item>
     /// </list>
     /// Con pocos animales (menos de 8 búsquedas por tick) no se reparte nada, porque cuesta más de lo que ahorra. La
-    /// física se reparte solo en los ticks en que se repartieron las búsquedas, y la grilla (que se arma antes) solo si
-    /// se repartieron en el tick anterior: despertar a los ayudantes solo para la física costaba más de lo que
-    /// ahorraba, porque mientras esperan girando le quitan al hilo de la simulación parte de su núcleo y de su caché.
-    /// Con juego.json, la primera noche de la jornada (días 3 a 7) toma ~1/3 menos de tiempo que en un solo hilo: casi
-    /// todo por las búsquedas y la física, y ~6% por la grilla. Apagado por defecto: la consola ya corre una semilla por
-    /// núcleo.
+    /// física se reparte solo en los ticks en que se repartieron las búsquedas: despertar a los ayudantes solo para la
+    /// física costaba más de lo que ahorraba, porque mientras esperan girando le quitan al hilo de la simulación parte de
+    /// su núcleo y de su caché. Con juego.json, la primera noche de la jornada (días 3 a 7) toma ~30% menos de tiempo que
+    /// en un solo hilo. (La grilla también se armaba repartida, hasta que ponerla al día en este hilo salió más barato:
+    /// ver <see cref="SpatialGrid"/>.) Apagado por defecto: la consola ya corre una semilla por núcleo.
     /// </summary>
     public bool UseHelperThreads { get; set; }
 
@@ -2923,16 +2945,15 @@ public sealed partial class Simulation
     /// <summary>En cuántos ticks buscaron los ayudantes (para los tests).</summary>
     internal long ParallelSearchTicks { get; private set; }
 
-    /// <summary>En cuántos ticks se armó la grilla con los ayudantes (para los tests).</summary>
-    internal long ParallelGridTicks { get; private set; }
+    /// <summary>Cuántas veces se armó la grilla entera y cuántas se puso al día sin armarla (para los tests).</summary>
+    internal long GridRebuilds => grid.Rebuilds;
+    internal long GridUpdates => grid.Updates;
 
-    /// <summary>Para los tests: cada vez que la grilla se arma con los ayudantes, revisa que quede igual.</summary>
+    /// <summary>Para los tests: cada vez que la grilla se pone al día, revisa que quede igual que armándola entera.</summary>
     internal bool CheckGrid { get; set; }
 
     /// <summary>Para los tests: la planta se marchita ya, entre ticks (como las que sobran al cambiar la estación).</summary>
     internal void Wither(Creature plant) => Kill(plant, DeathCause.Withered);
-
-    bool searchedLastTick; // en el tick anterior se repartieron las búsquedas: la grilla se arma con los ayudantes
 
     /// <summary>Cuántas comidas no adelantaron los ayudantes porque no parecía que fueran a buscarla (para los tests).</summary>
     internal long SkippedMealSearches => skippedMealSearches;
@@ -2987,7 +3008,7 @@ public sealed partial class Simulation
 
     /// <summary>
     /// Anota en searchBatch, en el orden de la lista, a los vivos de esas especies que están en su turno de re-buscar. Mira
-    /// la celda que les anotó grid.Rebuild (un arreglo de enteros) y solo toca a los animales: recorrer a todos los seres,
+    /// la celda que les anotó la grilla (un arreglo de enteros) y solo toca a los animales: recorrer a todos los seres,
     /// que casi siempre son plantas, costaba unos 7 µs por tick con juego.json, antes de que los ayudantes pudieran empezar.
     /// </summary>
     void CollectSearchBatch()
@@ -2999,7 +3020,7 @@ public sealed partial class Simulation
             for (int s = 0; s < Species.Count; s++)
                 if (SearchesAhead(s)) Array.Fill(searchBuckets, true, s * cells, cells);
         }
-        var buckets = grid.BucketOfEach; // del Rebuild de este tick: la lista no ha cambiado
+        var buckets = grid.BucketOfEach; // de este tick: la lista no ha cambiado
         System.Diagnostics.Debug.Assert(buckets.Length == creatures.Count);
         int turn = (int)(Tick % Config.Movement.TickBucketCount);
         for (int i = 0; i < buckets.Length; i++)
@@ -3427,17 +3448,13 @@ public sealed partial class Simulation
     bool OnGround(Creature c) => c.Z <= Map.GroundLevel(c.X, c.Y);
 
     /// <summary>
-    /// La física de un ser en este tick: crece si es planta, se mueve, y si es animal come, bebe, cría, suelta semillas y
-    /// recoge abrojos. <paramref name="mv"/> es cómo se mueve: si es de este tick lo adelantó un ayudante (ver
-    /// <see cref="UseHelperThreads"/>); si no, se calcula aquí, en él. Una planta plantada no lo mira.
+    /// La física de un animal o de una semilla en el aire en este tick: se mueve, y si es animal come, bebe, cría, suelta
+    /// semillas y recoge abrojos (una semilla en el suelo, además, crece). <paramref name="mv"/> es cómo se mueve: si es de
+    /// este tick lo adelantó un ayudante (ver <see cref="UseHelperThreads"/>); si no, se calcula aquí, en él. Las plantas
+    /// plantadas van a <see cref="PlantedPhysics"/>.
     /// </summary>
     void DoPhysics(Creature c, ref Motion mv)
     {
-        if (c.IsPlant && c.Landed)
-        {
-            PlantedPhysics(c);
-            return;
-        }
         bool ahead = mv.Tick == Tick; // lo adelantó un ayudante: un animal, o una semilla que iba en el aire
         if (!ahead)
         {
@@ -3476,7 +3493,12 @@ public sealed partial class Simulation
         if (ahead ? mv.BurrDue : c.CarriedBurrs is { Count: > 0 }) DropBurrSeeds(c);
     }
 
-    /// <summary>Una planta ya plantada crece y puede morir. No se mueve: su física no cambiaría nada.</summary>
+    /// <summary>
+    /// Una planta ya plantada crece y puede morir (como brote o de vieja). No se mueve: su física no cambiaría nada.
+    /// En cada tick (lo normal) hace lo mismo que GrowPlant, SeedlingRisk y OldAgeRisk con 1 tick, con las mismas cuentas y
+    /// los mismos números al azar, sin volver a revisar lo que ya se sabe de una planta plantada: es lo que más se repite en
+    /// un tick (con juego.json, ~2.300 plantas por tick).
+    /// </summary>
     void PlantedPhysics(Creature c)
     {
         int every = Config.World.PlantUpdateEvery;
@@ -3489,9 +3511,20 @@ public sealed partial class Simulation
             OldAgeRisk(c, every);
             return;
         }
-        GrowPlant(c, 1);
-        SeedlingRisk(c, 1);
-        OldAgeRisk(c, 1);
+        var p = c.Def.Plant;
+        double height = c.HeightFactorCache;
+        if (double.IsNaN(height)) height = HeightFactor(c);
+        double growth = p.BaseGrowth + height * p.CrowdingFactor * daylight;
+        c.PlantSize += growth * rng.Range(p.GrowthNoiseMin, p.GrowthNoiseMax) * p.GrowthRate;
+        if (c.PlantSize >= p.SeedAtSize) DropSeed(c, p);
+        if (p.Seedling is { } s && c.PlantSize < s.UntilSize)
+        {
+            double risk = SeedlingRiskPerDay(c, s);
+            if (risk > 0 && rng.NextDouble() < risk / Config.World.TicksPerDay) Kill(c, DeathCause.Seedling);
+        }
+        if (p.OldAge is { } old && !c.Dead && Tick - c.BirthTick >= old.FromDays * Config.World.TicksPerDay
+            && rng.NextDouble() < old.RiskPerDay / Config.World.TicksPerDay)
+            Kill(c, DeathCause.OldAge);
     }
 
     /// <summary>
@@ -3555,14 +3588,17 @@ public sealed partial class Simulation
         double growth = p.BaseGrowth + HeightFactor(c) * p.CrowdingFactor * daylight;
         double step = growth * rng.Range(p.GrowthNoiseMin, p.GrowthNoiseMax) * p.GrowthRate;
         c.PlantSize += ticks == 1 ? step : step * ticks;
-        if (c.PlantSize >= p.SeedAtSize)
-        {
-            c.PlantSize -= p.SizeLossOnSeed;
-            c.LastSeedTick = Tick;
-            if (c.FirstSeedTick == long.MinValue) c.FirstSeedTick = Tick; // desde ahora es adulta
-            c.Children++;
-            if (!TryCross(c)) Reproduce(c);
-        }
+        if (c.PlantSize >= p.SeedAtSize) DropSeed(c, p);
+    }
+
+    /// <summary>La planta llegó a plant.seedAtSize: suelta una semilla (o se cruza) y se achica.</summary>
+    void DropSeed(Creature c, PlantConfig p)
+    {
+        c.PlantSize -= p.SizeLossOnSeed;
+        c.LastSeedTick = Tick;
+        if (c.FirstSeedTick == long.MinValue) c.FirstSeedTick = Tick; // desde ahora es adulta
+        c.Children++;
+        if (!TryCross(c)) Reproduce(c);
     }
 
     /// <summary>Qué tan bien crece una planta a su altura: 1 = altura ideal, plant.minHeightFactor = lo peor.</summary>
@@ -3581,10 +3617,11 @@ public sealed partial class Simulation
     }
 
     /// <summary>Riesgo de morir como brote, por día. 0 si no es brote.</summary>
-    public double SeedlingRiskPerDay(Creature c)
+    public double SeedlingRiskPerDay(Creature c) => IsSeedling(c) ? SeedlingRiskPerDay(c, c.Def.Plant.Seedling!) : 0;
+
+    /// <summary>Riesgo de morir por día de un brote (ya se sabe que lo es).</summary>
+    double SeedlingRiskPerDay(Creature c, SeedlingConfig s)
     {
-        if (!IsSeedling(c)) return 0;
-        var s = c.Def.Plant.Seedling!;
         int others = plantsPerTile[c.TileX, c.TileY] + crossPerTile[c.TileX, c.TileY] - 1; // también la del lugar de cruza
         return s.RiskPerDay + s.ShadeRiskPerDay * others + s.TerrainRiskPerDay * (1 - HeightFactor(c));
     }

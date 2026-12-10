@@ -107,8 +107,12 @@ public sealed class Creature
     internal List<SeedPacket>? Gut;
     internal List<SeedPacket>? CarriedBurrs;
     internal int TickBucket;
-    /// <summary>(Especie, celda) de la grilla en el último Rebuild, con abrojos en juego; -1 si nació después.</summary>
+    /// <summary>(Especie, celda) de la grilla la última vez que se puso al día, con abrojos en juego; -1 si nació después.</summary>
     internal int GridBucket = -1;
+    /// <summary>Planta plantada que la grilla ya tiene fija en su celda: al ponerla al día no la mira (ver SpatialGrid).</summary>
+    internal bool GridFixed;
+    /// <summary>Crece con cada ser que entra a la lista de seres: en cada celda de la grilla quedan en este orden, el de la lista.</summary>
+    internal long ListOrder;
     /// <summary>
     /// Con Simulation.UseHelperThreads: el tick en que se le encargaron sus búsquedas a un ayudante y en que este terminó
     /// (-1: nunca), el depredador más cercano y, si solo come plantas, la mejor comida, lo que rinde y desde cuánto se buscó.

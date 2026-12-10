@@ -54,6 +54,34 @@ public class GridTests
         Assert.True(sim.GridUpdates > 0.95 * sim.Tick, $"se puso al día sin armarla en {sim.GridUpdates} de {sim.Tick} ticks");
     }
 
+    /// <summary>
+    /// Con world.plantUpdateEvery, la física se salta sin mirarlas a las plantas fijas a las que no les toca (con el turno
+    /// que les anota la grilla): da lo mismo que mirarlas a todas, también con un número de turnos que no divide al día.
+    /// Las plantas crecen, sueltan semillas y mueren de viejas (desde las 6 horas) en su turno.
+    /// </summary>
+    [Theory]
+    [InlineData(10, 1UL)]
+    [InlineData(7, 2UL)]
+    public void SkippingPlantsNotInTheirTurn_SameAsVisitingThem(int every, ulong seed)
+    {
+        var cfg = With("juego.json", $$"""
+            { "world": { "plantUpdateEvery": {{every}} },
+              "species": [ { "name": "planta", "plant": { "oldAge": { "fromDays": 0.25, "riskPerDay": 1 } } } ] }
+            """);
+        var skipping = new Simulation(cfg, seed) { CheckGrid = true };
+        var visiting = new Simulation(cfg, seed) { VisitAllPlants = true };
+        static string State(Simulation sim) =>
+            string.Join(";", sim.Creatures.Select(c => $"{c.Id}:{c.X:R}:{c.Y:R}:{c.PlantSize:R}"));
+        while (skipping.Tick < cfg.World.TicksPerDay)
+        {
+            skipping.Step();
+            visiting.Step();
+            if (skipping.Tick % 100 == 0) Assert.Equal(State(visiting), State(skipping));
+        }
+        Assert.True(Deaths(skipping, DeathCause.OldAge) > 20, "casi no murieron plantas de viejas");
+        Assert.True(skipping.Creatures.Where(c => c.IsPlant).Sum(c => c.Children) > 1000, "casi no soltaron semillas");
+    }
+
     /// <summary>Las hijas de una cruza entran a la lista ya plantadas, en el lugar de cruza de un surco.</summary>
     [Fact]
     public void CrossChildren_SameAsRebuildingIt()

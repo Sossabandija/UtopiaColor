@@ -15,8 +15,9 @@
 // conejos 0,865 contra 0,873, etapa 0,400 contra 0,410, etapa de los zorros 0,427 contra 0,428); los zorros nacen, mueren de
 // hambre y cazan igual (0,627 / 0,606 / 0,160 contra 0,626 / 0,605 / 0,164 por zorro o conejo y día).
 // Tiempo (las noches de la jornada, semillas 1-3, con la grilla que no mira a las plantas plantadas): cada10 toma 11% menos
-// con los hilos ayudantes y 5% menos en un hilo. Saltarse sin mirarlas a las que no les toca (prototipo fuera del repo,
-// mismo resultado que cada10) no ahorraba más: 0% con los ayudantes, 3% en un hilo. Adoptado en juego.json (2026-12-10).
+// con los hilos ayudantes y 5% menos en un hilo. Saltarse sin mirarlas a las que no les toca (mismo resultado que cada10)
+// parecía no ahorrar más (0% con los ayudantes, 3% en un hilo), pero el prototipo se midió con relojes por fase que lo
+// hacían más lento; bien medido, −5 a −8%, y se aplicó (2026-12-10). Adoptado en juego.json (2026-12-10).
 {
   "base": "../juego_plantas_cada_tick.json",
   "days": 100,

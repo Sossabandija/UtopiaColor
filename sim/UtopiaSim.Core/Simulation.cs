@@ -135,6 +135,7 @@ public sealed partial class Simulation
 
         Map = new WorldMap(config.World, rng);
         grid = new SpatialGrid(Map.Width, Math.Max(1, config.World.Size / 2), s);
+        if (config.World.PlantUpdateEvery <= 255) grid.PlantTurns = config.World.PlantUpdateEvery; // con más, se mira a todas
         plantsPerTile = new int[Map.Size, Map.Size];
         crossPerTile = new int[Map.Size, Map.Size];
         tileSlotsTaken = new int[Map.Size, Map.Size];
@@ -349,12 +350,19 @@ public sealed partial class Simulation
         bool ahead = searched && StartPhysics(); // la física, solo si los ayudantes ya están despiertos (ver UseHelperThreads)
         try
         {
+            // world.plantUpdateEvery: una planta fija a la que no le toca no haría nada (PlantedPhysics), así que la grilla
+            // dice, sin mirarla, que se la puede saltar. Con juego.json, en cada tick le toca a ~230 de ~2.300.
+            var turns = grid.PlantTurns > 1 && !VisitAllPlants ? grid.TurnOfEach : default;
+            byte due = (byte)(1 + (grid.PlantTurns - Tick % grid.PlantTurns) % grid.PlantTurns);
             for (int i = 0; i < creatures.Count; i++)
             {
+                // Antes de saltarse a nadie: al empezar un trozo, lo que adelantaron los ayudantes tiene que estar listo para
+                // los que siguen (si la espera se saltara, se leería a medio escribir; ningún test lo pillaría seguro).
+                if (ahead && i < physicsCount && (i & (PhysicsChunk - 1)) == 0) AwaitChunk(i / PhysicsChunk);
+                if (i < turns.Length && turns[i] != 0 && turns[i] != due) continue;
                 var c = creatures[i];
                 if (ahead && i < physicsCount)
                 {
-                    if ((i & (PhysicsChunk - 1)) == 0) AwaitChunk(i / PhysicsChunk);
                     if (c.Dead) continue;
                     if (c.IsPlant && c.Landed) PlantedPhysics(c);
                     else DoPhysics(c, ref motions[i]);
@@ -373,6 +381,8 @@ public sealed partial class Simulation
 
         grid.RemoveDead(creatures);
         gridInUse = false;
+        if (CheckGrid && creatures.FirstOrDefault(c => c.Dead) is { } missed)
+            throw new InvalidOperationException($"Quedó un muerto en la lista: {missed}.");
         if (cavesPending) MoveIntoCaves();
         if (burrowsChange) UpdateBurrows();
         gridFresh = false; // todos se movieron
@@ -2949,8 +2959,14 @@ public sealed partial class Simulation
     internal long GridRebuilds => grid.Rebuilds;
     internal long GridUpdates => grid.Updates;
 
-    /// <summary>Para los tests: cada vez que la grilla se pone al día, revisa que quede igual que armándola entera.</summary>
+    /// <summary>
+    /// Para los tests: cada vez que la grilla se pone al día, revisa que quede igual que armándola entera, y al sacar a los
+    /// muertos, que no quede ninguno.
+    /// </summary>
     internal bool CheckGrid { get; set; }
+
+    /// <summary>Para los tests: la física mira a todas las plantas fijas, también a las que no les toca (para comparar).</summary>
+    internal bool VisitAllPlants { get; set; }
 
     /// <summary>Para los tests: la planta se marchita ya, entre ticks (como las que sobran al cambiar la estación).</summary>
     internal void Wither(Creature plant) => Kill(plant, DeathCause.Withered);
@@ -3504,7 +3520,8 @@ public sealed partial class Simulation
         int every = Config.World.PlantUpdateEvery;
         if (every > 1)
         {
-            // Modo rápido: una vez cada `every` ticks, en su turno, con `every` ticks de crecimiento.
+            // Modo rápido: una vez cada `every` ticks, en su turno, con `every` ticks de crecimiento. En los demás ticks
+            // Step casi nunca la llama: la grilla le dice cuáles saltarse (SpatialGrid.PlantTurns).
             if ((Tick + c.Id) % every != 0) return;
             GrowPlant(c, every);
             SeedlingRisk(c, every);

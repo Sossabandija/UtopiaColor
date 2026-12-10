@@ -10,7 +10,8 @@ namespace UtopiaSim;
 /// Cada (especie, celda) es un tramo de un solo arreglo, con sus seres en el mismo orden relativo que en la lista de seres
 /// y con espacio de sobra al final. Las plantas plantadas no se mueven más, así que al ponerla al día no se las mira: solo
 /// cambian de tramo los que pasaron a otra celda, nacieron o murieron (con juego.json, unos 20 de ~3.100 por tick). Para
-/// eso guarda, por cada ser de la lista y en su orden, su (especie, celda) y si está fijo. Si la lista cambia de otra forma
+/// eso guarda, por cada ser de la lista y en su orden, su (especie, celda) y si está fijo (con su turno: ver
+/// <see cref="PlantTurns"/>). Si la lista cambia de otra forma
 /// que con nacimientos al final y muertes (<see cref="RemoveDead"/>), la simulación avisa (<see cref="Invalidate"/>) y la
 /// próxima vez se arma entera (<see cref="Rebuild"/>). Con juego.json, en la primera noche de la jornada, ponerla al día
 /// cuesta ~7 µs por tick; armarla entera costaba ~28 en un hilo y ~18 repartida con los ayudantes.
@@ -28,11 +29,16 @@ internal sealed class SpatialGrid
     Creature[] pool = [];
     int poolUsed; // hasta dónde hay tramos en pool; lo que sigue está libre
     // Por cada ser de la lista, en su orden: su (especie, celda), o −1 si estaba muerto, y si es una planta plantada (no se
-    // mueve más). Valen para los primeros `built`: los que se agregaron a la lista después todavía no están en la grilla.
+    // mueve más): 0 si no, y si sí, 1 + su turno (ver PlantTurns). Valen para los primeros `built`: los que se agregaron a
+    // la lista después todavía no están en la grilla.
     int[] bucketOf = [];
-    bool[] fixedOf = [];
+    byte[] turnOf = [];
     int built;
-    bool valid; // ¿siguen bucketOf y fixedOf en el orden de la lista? Si no, la próxima vez se arma entera.
+    bool valid; // ¿siguen bucketOf y turnOf en el orden de la lista? Si no, la próxima vez se arma entera.
+    int plantTurns = 1;
+    // Los que murieron desde la última vez que se sacaron los muertos, y el menor ListOrder entre ellos.
+    int deadPending;
+    long firstDeadOrder = long.MaxValue;
     int[]? burrCounts;
     int[]? fixedBurrs; // con abrojos: por (especie, celda), cuántas plantas fijas tienen abrojos
 
@@ -58,6 +64,21 @@ internal sealed class SpatialGrid
         {
             burrCounts = value;
             fixedBurrs = value == null ? null : new int[value.Length];
+            valid = false;
+        }
+    }
+
+    /// <summary>
+    /// world.plantUpdateEvery (de 1 a 255): el turno de cada planta fija es su Id módulo esto, y en el tick t le toca a las
+    /// de turno (−t) módulo esto. La física se salta a las demás sin mirarlas (<see cref="TurnOfEach"/>).
+    /// </summary>
+    public int PlantTurns
+    {
+        get => plantTurns;
+        set
+        {
+            if (value is < 1 or > 255) throw new ArgumentOutOfRangeException(nameof(value), value, "de 1 a 255");
+            plantTurns = value;
             valid = false;
         }
     }
@@ -90,21 +111,24 @@ internal sealed class SpatialGrid
         var burrs = burrCounts;
         if (burrs != null) Array.Copy(fixedBurrs!, burrs, burrs.Length);
         int[] buckets = bucketOf;
-        bool[] fixd = fixedOf;
+        byte[] turns = turnOf;
         for (int i = 0; i < count; i++)
         {
-            if (i < old && fixd[i]) continue; // una planta plantada sigue donde estaba: ni se la mira
+            if (i < old && turns[i] != 0) continue; // una planta plantada sigue donde estaba: ni se la mira
             var c = list[i];
             int was = i < old ? buckets[i] : -1, b = -1;
-            bool f = false;
+            byte turn = 0;
             if (!c.Dead)
             {
                 b = c.Species * cellCount + CellCoord(c.X) * n + CellCoord(c.Y);
-                f = c.IsPlant && c.Landed;
-                if (f) c.GridFixed = true;
-                if (burrs != null) NoteBurrs(c, b, f, burrs);
+                if (c.IsPlant && c.Landed)
+                {
+                    c.GridFixed = true;
+                    turn = TurnOf(c);
+                }
+                if (burrs != null) NoteBurrs(c, b, turn != 0, burrs);
             }
-            fixd[i] = f;
+            turns[i] = turn;
             if (b != was)
             {
                 if (was >= 0) Take(was, c);
@@ -133,17 +157,17 @@ internal sealed class SpatialGrid
         {
             var c = list[i];
             int b = -1;
-            bool f = false;
+            byte turn = 0;
             if (!c.Dead)
             {
                 b = c.Species * cellCount + CellCoord(c.X) * n + CellCoord(c.Y);
-                f = c.IsPlant && c.Landed;
-                if (burrs != null) NoteBurrs(c, b, f, burrs);
+                if (c.IsPlant && c.Landed) turn = TurnOf(c);
+                if (burrs != null) NoteBurrs(c, b, turn != 0, burrs);
                 cellLength[b]++;
             }
             bucketOf[i] = b;
-            fixedOf[i] = f;
-            c.GridFixed = f;
+            turnOf[i] = turn;
+            c.GridFixed = turn != 0;
         }
         // Los tramos seguidos, en orden de (especie, celda) y cada uno con espacio de sobra; después cada ser en el suyo, en
         // el orden de la lista.
@@ -171,14 +195,20 @@ internal sealed class SpatialGrid
 
     /// <summary>
     /// Saca de la lista a los muertos, y de sus celdas a los que estaban en la grilla. Los demás quedan en el mismo orden, y
-    /// la grilla sigue sabiendo dónde está cada uno. Hasta el primer muerto no escribe nada.
+    /// la grilla sigue sabiendo dónde está cada uno. Si nadie murió (<see cref="Died"/>), no hace nada; si no, empieza a
+    /// buscarlos desde el que murió primero en la lista, sin mirar a los de antes: la lista está siempre en el orden de
+    /// ListOrder (cada uno entra al final con uno mayor).
     /// </summary>
     public void RemoveDead(List<Creature> creatures)
     {
+        if (deadPending == 0) return;
+        long firstOrder = firstDeadOrder;
+        deadPending = 0;
+        firstDeadOrder = long.MaxValue;
         var list = CollectionsMarshal.AsSpan(creatures);
-        int first = 0;
+        int first = FirstWithOrder(list, firstOrder);
         while (first < list.Length && !list[first].Dead) first++;
-        if (first == list.Length) return;
+        if (first == list.Length) return; // murieron fuera de la lista (atrapados o sacados)
         int w = first, kept = Math.Min(first, built);
         for (int i = first; i < list.Length; i++)
         {
@@ -191,7 +221,7 @@ internal sealed class SpatialGrid
             if (i < built)
             {
                 bucketOf[w] = bucketOf[i];
-                fixedOf[w] = fixedOf[i];
+                turnOf[w] = turnOf[i];
                 kept++;
             }
             list[w++] = c;
@@ -201,9 +231,27 @@ internal sealed class SpatialGrid
         built = kept;
     }
 
-    /// <summary>Murió <paramref name="c"/>: si era una planta fija con abrojos, sus abrojos dejan de contarse.</summary>
+    /// <summary>El primero de la lista con ListOrder de a lo menos <paramref name="order"/> (o el largo, si no hay).</summary>
+    static int FirstWithOrder(ReadOnlySpan<Creature> list, long order)
+    {
+        int lo = 0, hi = list.Length;
+        while (lo < hi)
+        {
+            int mid = (lo + hi) >>> 1;
+            if (list[mid].ListOrder < order) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo;
+    }
+
+    /// <summary>
+    /// Murió <paramref name="c"/>: la próxima vez <see cref="RemoveDead"/> lo saca de la lista, y si era una planta fija con
+    /// abrojos, sus abrojos dejan de contarse.
+    /// </summary>
     public void Died(Creature c)
     {
+        deadPending++;
+        if (c.ListOrder < firstDeadOrder) firstDeadOrder = c.ListOrder;
         if (c.GridFixed && c.Burrs > 0 && fixedBurrs != null) fixedBurrs[c.GridBucket]--;
         c.GridFixed = false;
     }
@@ -215,6 +263,8 @@ internal sealed class SpatialGrid
         if (before == 0 && plant.Burrs > 0) fixedBurrs[plant.GridBucket]++;
         else if (before > 0 && plant.Burrs == 0) fixedBurrs[plant.GridBucket]--;
     }
+
+    byte TurnOf(Creature c) => (byte)(1 + c.Id % plantTurns);
 
     void NoteBurrs(Creature c, int b, bool fixd, int[] burrs)
     {
@@ -230,12 +280,12 @@ internal sealed class SpatialGrid
         if (keep)
         {
             Array.Resize(ref bucketOf, count * 2);
-            Array.Resize(ref fixedOf, count * 2);
+            Array.Resize(ref turnOf, count * 2);
         }
         else
         {
             bucketOf = new int[count * 2];
-            fixedOf = new bool[count * 2];
+            turnOf = new byte[count * 2];
         }
     }
 
@@ -302,21 +352,24 @@ internal sealed class SpatialGrid
 
     /// <summary>
     /// Para los tests: lanza si la grilla no quedó igual que armándola entera en otra (las celdas con los seres en el mismo
-    /// orden, la celda de cada ser, cuáles están fijos y los abrojos). Justo después de <see cref="Update"/>.
+    /// orden, la celda de cada ser, cuáles están fijos y con qué turno, y los abrojos), o si la lista no está en el orden de
+    /// ListOrder. Justo después de <see cref="Update"/>.
     /// </summary>
     internal void CheckSameAsRebuilt(List<Creature> creatures)
     {
         for (int i = 0; i < built; i++) // antes de que la otra grilla se lo anote
         {
             var c = creatures[i];
-            if (fixedOf[i] != c.GridFixed || (burrCounts != null && bucketOf[i] >= 0 && c.GridBucket != bucketOf[i]))
+            if ((turnOf[i] != 0) != c.GridFixed || (burrCounts != null && bucketOf[i] >= 0 && c.GridBucket != bucketOf[i]))
                 throw new InvalidOperationException($"La grilla no le anotó bien su celda al ser {i} ({c}).");
+            if (i > 0 && creatures[i - 1].ListOrder >= c.ListOrder)
+                throw new InvalidOperationException($"La lista no está en el orden de ListOrder en el ser {i} ({c}).");
         }
-        var whole = new SpatialGrid(cellSize * n, n, cellStart.Length / (n * n));
+        var whole = new SpatialGrid(cellSize * n, n, cellStart.Length / (n * n)) { PlantTurns = plantTurns };
         if (burrCounts != null) whole.BurrCounts = new int[burrCounts.Length];
         whole.Rebuild(creatures);
         bool same = built == whole.built && BucketOfEach.SequenceEqual(whole.BucketOfEach)
-            && fixedOf.AsSpan(0, built).SequenceEqual(whole.fixedOf.AsSpan(0, built))
+            && turnOf.AsSpan(0, built).SequenceEqual(whole.turnOf.AsSpan(0, built))
             && (burrCounts == null
                 || (burrCounts.AsSpan().SequenceEqual(whole.burrCounts) && fixedBurrs.AsSpan().SequenceEqual(whole.fixedBurrs)));
         for (int b = 0; same && b < cellStart.Length; b++)
@@ -329,6 +382,12 @@ internal sealed class SpatialGrid
     /// CellCount + celda, o −1 si estaba muerto. Sirve para encontrar a algunos sin tocar a cada uno.
     /// </summary>
     public ReadOnlySpan<int> BucketOfEach => new(bucketOf, 0, built);
+
+    /// <summary>
+    /// De cada ser de la lista de la última vez que se puso al día, en su orden: 0 si no era una planta fija, y si lo era,
+    /// 1 + su turno (<see cref="PlantTurns"/>).
+    /// </summary>
+    public ReadOnlySpan<byte> TurnOfEach => new(turnOf, 0, built);
 
     public ReadOnlySpan<Creature> Cell(int species, int index) => Cell(species * n * n + index);
 

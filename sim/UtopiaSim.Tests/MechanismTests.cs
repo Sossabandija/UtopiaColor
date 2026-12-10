@@ -179,7 +179,7 @@ public class MechanismTests
     [Fact]
     public void Juego_HasHalfTheDensity_WithFoxesThatSpendAndBreedLess_AndJuegoDensoIsTheGameOfBefore()
     {
-        var game = SimConfig.Load(ConfigPath("juego.json"));
+        var game = SimConfig.Load(ConfigPath("juego_plantas_cada_tick.json")); // juego.json, con las plantas de antes
         var soil = game.World.Fertility!;
         Assert.Equal((0.1, 0.775, 1, 1), (soil.Fertile, soil.Sterile, soil.FertilePlants, soil.CultivablePlants));
         var plants = game.Species.Single(s => s.Name == "planta");
@@ -204,6 +204,19 @@ public class MechanismTests
         foxes.NeedRates[0] = 16.5;
         foxes.BreedCooldownDays = 0;
         Assert.Equal(SimConfig.Load(ConfigPath("juego_denso.json")).ToJson(), game.ToJson());
+    }
+
+    [Fact]
+    public void Juego_UpdatesPlantsEvery10Ticks_AndJuegoPlantasCadaTickIsTheGameOfBefore()
+    {
+        var game = SimConfig.Load(ConfigPath("juego.json"));
+        Assert.Equal(10, game.World.PlantUpdateEvery);
+        // juego_plantas_cada_tick.json es juego.json de antes: las plantas establecidas crecen en cada tick.
+        game.World.PlantUpdateEvery = 1;
+        Assert.Equal(SimConfig.Load(ConfigPath("juego_plantas_cada_tick.json")).ToJson(), game.ToJson());
+        // Lo de antes sigue siendo lo que se midió.
+        foreach (var before in new[] { "juego_denso.json", "juego_mapa_72.json", "juego_sin_vejez.json", "juego_sin_horario.json" })
+            Assert.Equal(1, SimConfig.Load(ConfigPath(before)).World.PlantUpdateEvery);
     }
 
     [Theory]

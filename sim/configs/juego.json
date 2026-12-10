@@ -131,10 +131,17 @@
 // de los zorros evoluciona a 0,43 en vez de 0,58 (prefieren conejos más flacos). Al llegar, los zorros encuentran ~590
 // conejos y suben más despacio, a ~80 en 5 días (antes ~260 en dos). Cuesta la mitad: en el juego, cada noche de la
 // jornada tarda ~2,5 s, en vez de ~5,5 la primera y ~4-5 las siguientes (experimentos/densidad_juego.json).
+//
+// Plantas cada 10 ticks (desde 2026-12-10, world.plantUpdateEvery 10; sin eso, juego_plantas_cada_tick.json): cada planta
+// establecida crece (y puede morir como brote o de vieja) una vez cada 10 ticks, con lo de 10 ticks, en su propio turno;
+// las semillas en el aire se siguen moviendo en cada tick. Cambia las corridas, pero en promedio da lo mismo: en
+// experimentos/plantas_rapidas_juego.json coexiste 31/32 contra 32/32 (p = 1), con las mismas poblaciones (0,95-1,09
+// veces), los mismos genes y los zorros naciendo, muriendo de hambre y cazando igual. Cada noche de la jornada cuesta 11%
+// menos con los hilos ayudantes (5% en un hilo).
 {
   "extends": "ecosistema10.json",
   "world": {
-    "size": 108, "waterLevelTiles": 2.56,
+    "size": 108, "waterLevelTiles": 2.56, "plantUpdateEvery": 10,
     "fertility": { "sterile": 0.775, "fertilePlants": 1 },
     "furrows": { "natural": { "blobsPerFertileTile": 0.05, "minTiles": 1, "maxTiles": 3 } }
   },

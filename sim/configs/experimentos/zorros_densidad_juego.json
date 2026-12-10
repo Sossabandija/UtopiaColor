@@ -1,0 +1,88 @@
+// Ayudar a los zorros con la mitad de densidad en el mapa grande del juego (2026-12-10). Base: juego_denso.json (el
+// juego.json de entonces, 108 × 108).
+// En experimentos/densidad_juego.json, con −50% de plantas y animales (esteril78+fertil1+pob50) las noches cuestan 48%
+// menos, pero coexisten 25/32 contra 31/32: los zorros encuentran menos presas y se extinguen a lo largo de todo el año.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/zorros_densidad_juego.json --variants base,menos50,menos50+cueva5,menos50+hambre80,menos50+hambre80+pausa05,menos50+veloz110,menos50+presa125
+//
+// Variantes:
+//   menos50     esteril78+fertil1+pob50 de densidad_juego.json: 77,5% de la tierra estéril, 1 planta por casilla fértil,
+//               y la mitad de plantas, conejos, zorros, madrigueras y cupos de hibernación.
+//   cueva5      hibernan 5 zorros por cueva, como en juego.json, en vez de 3.
+//   hambre80    a los zorros la comida les baja el 80% de lo de hoy (needRates[0] 13,2 en vez de 16,5).
+//   pausa05     después de tener una cría, los dos padres no crían de nuevo en medio día (breedCooldownDays; en
+//               gasto_pausa_juego.json, gastar menos sin pausa hacía que comieran de más y se extinguieran).
+//   veloz110    los zorros corren 10% más rápido (speed 0,638 en vez de 0,58).
+//   presa125    un conejo le da al zorro 25% más comida (caloriesRate de los conejos 2,5 en vez de 2).
+//
+//   (y menos50+pausa05; y base,menos50,menos50+pausa05,menos50+hambre80+pausa05 también con -s 33, las semillas 33-64)
+//
+// Resultados con las semillas 1-32 (100 días; p: McNemar exacto, semilla con semilla; zorros en el primer invierno: el
+// mínimo de los días 24-36, mediana entre las que coexisten; nacen y mueren de hambre: por zorro y día desde el día 6,
+// todas las semillas):
+//
+//                              coexisten   p contra menos50   zorros en el 1er invierno   nacen / mueren de hambre
+//   base                         31/32                                  34                     2,44 / 2,43
+//   menos50                      25/32                                  13                     2,40 / 2,38
+//   menos50+cueva5               25/32          1                       14                     2,35 / 2,33
+//   menos50+hambre80             27/32          0,75                    14                     1,99 / 1,97
+//   menos50+veloz110             27/32          0,73                    10                     2,34 / 2,31
+//   menos50+presa125             26/32          1                       14                     2,48 / 2,46
+//   menos50+pausa05               5/32        < 0,001                    3                     0,39 / 0,56
+//   menos50+hambre80+pausa05     32/32          0,016                   24                     0,63 / 0,61
+//
+// Con las semillas 1-64 (poblaciones en veces la base, mediana entre las que coexisten: conejos los días 20, 58 y 96;
+// zorros en el primer invierno y los días 40 y 96, que en la base son 36, 195 y 285; seres: plantas y animales en
+// promedio desde el día 3):
+//
+//                              coexisten   McNemar                    conejos              zorros            seres
+//   base                         63/64                                    1                    1               5358
+//   menos50                      56/64     p = 0,016 contra la base   0,89 / 0,70 / 0,79   0,35 / 0,33 / 0,59   3171
+//   menos50+pausa05               9/64                                1,38 / 2,23 / 2,19   0,08 / 0,01 / 0,01
+//   menos50+hambre80+pausa05     64/64     p = 0,008 contra menos50   0,75 / 0,77 / 0,82   0,67 / 0,25 / 0,53   3173
+//                                          y 1 contra la base
+//
+// - Gastar menos y la pausa van juntos. Con gastar menos los zorros viven más (nacen y mueren 4 veces menos), y la pausa
+//   impide que esos zorros más longevos se multipliquen hasta acabarse los conejos. Así en el primer invierno quedan el
+//   doble (24 contra 12-13), y en −50% no se extingue ninguno en 64 semillas.
+// - La pausa sola es un desastre: crían mucho menos pero siguen gastando lo mismo, mueren más de los que nacen y para el
+//   día 20 quedan ~3 (9/64). Gastar menos solo, correr más rápido, más cupo en las cuevas o conejos que alimentan más: ni
+//   un cambio claro (25-27 de 32).
+// - El costo es el mismo que el de menos50: los seres en promedio son los mismos (3173 contra 3171), y las noches de la
+//   jornada (semillas 1-3, 3 noches, como en densidad_juego.json) toman 23,1 s contra 23,2 s, y 41,3 s la base en la
+//   misma ronda (−44%). En el juego, cada noche tarda ~2,5 s contra ~5-5,4 s la primera y ~3,6-4,7 s las siguientes.
+// - Algo menos de zorros que con menos50 (la primavera del día 40, 0,25 contra 0,33 de la base; el día 96, 0,53 contra
+//   0,59) y su gen de etapa evoluciona a 0,43 (0,58 en la base y 0,59 en menos50): prefieren conejos más flacos, con menos
+//   comida en el cuerpo. Los genes de los conejos casi no cambian.
+// - En gasto_pausa_juego.json, sobre el mapa de 72 con la densidad de siempre, gastar 3/4 con medio día de pausa empataba
+//   con la base (53/64 las dos): ayuda cuando las presas escasean.
+//
+// Adoptado menos50+hambre80+pausa05 en juego.json (2026-12-10): juego_denso.json es el juego.json de antes, la base de
+// este experimento y de densidad_juego.json.
+{
+  "base": "../juego_denso.json",
+  "days": 100,
+  "runs": 32,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "menos50": {
+      "world": { "fertility": { "sterile": 0.775, "fertilePlants": 1 } },
+      "species": [
+        { "name": "planta", "initialCount": 347 },
+        {
+          "name": "herbivoro",
+          "initialCount": 117,
+          "burrows": { "count": 135, "dig": { "maxCount": 1350 } },
+          "hibernation": { "maxHibernating": 23 }
+        },
+        { "name": "carnivoro", "initialCount": 27, "hibernation": { "hibernateCapacity": 3 } }
+      ]
+    },
+    "cueva5": { "species": [ { "name": "carnivoro", "hibernation": { "hibernateCapacity": 5 } } ] },
+    "hambre80": { "species": [ { "name": "carnivoro", "needRates": [ 13.2, 5.0, 4.32, 0, 0, -60 ] } ] },
+    "pausa05": { "species": [ { "name": "carnivoro", "breedCooldownDays": 0.5 } ] },
+    "veloz110": { "species": [ { "name": "carnivoro", "speed": 0.638 } ] },
+    "presa125": { "species": [ { "name": "herbivoro", "caloriesRate": 2.5 } ] }
+  }
+}

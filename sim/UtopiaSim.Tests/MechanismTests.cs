@@ -150,10 +150,11 @@ public class MechanismTests
     [Fact]
     public void Juego_Is108Tiles_AndJuegoMapa72IsTheGameOfBefore()
     {
-        var game = SimConfig.Load(ConfigPath("juego.json"));
+        Assert.Equal(108, SimConfig.Load(ConfigPath("juego.json")).World.Size);
+        // juego_mapa_72.json es juego.json de antes (con la densidad de antes, que se bajó después: juego_denso.json) con
+        // el mapa de antes: el de ecosistema10.json (que juego.json no cambiaba), con sus 20 conejos hibernando.
+        var game = SimConfig.Load(ConfigPath("juego_denso.json"));
         Assert.Equal(108, game.World.Size);
-        // juego_mapa_72.json es juego.json con el mapa de antes: el de ecosistema10.json (que juego.json no cambiaba), con
-        // sus 20 conejos hibernando.
         var eco = SimConfig.Load(ConfigPath("ecosistema10.json"));
         game.World.Size = eco.World.Size;
         game.World.WaterLevelTiles = eco.World.WaterLevelTiles;
@@ -173,6 +174,36 @@ public class MechanismTests
         Assert.Equal(45, rabbits.MaxHibernating);
         rabbits.MaxHibernating = 20;
         Assert.Equal(SimConfig.Load(ConfigPath("juego_mapa_72.json")).ToJson(), game.ToJson());
+    }
+
+    [Fact]
+    public void Juego_HasHalfTheDensity_WithFoxesThatSpendAndBreedLess_AndJuegoDensoIsTheGameOfBefore()
+    {
+        var game = SimConfig.Load(ConfigPath("juego.json"));
+        var soil = game.World.Fertility!;
+        Assert.Equal((0.1, 0.775, 1, 1), (soil.Fertile, soil.Sterile, soil.FertilePlants, soil.CultivablePlants));
+        var plants = game.Species.Single(s => s.Name == "planta");
+        var rabbits = game.Species.Single(s => s.Name == "herbivoro");
+        var foxes = game.Species.Single(s => s.Name == "carnivoro");
+        Assert.Equal((347, 117, 27), (plants.InitialCount, rabbits.InitialCount, foxes.InitialCount));
+        Assert.Equal((135, 1350, 23), (rabbits.Burrows!.Count, rabbits.Burrows.Dig!.MaxCount, rabbits.Hibernation!.MaxHibernating));
+        Assert.Equal((9, 3), (foxes.Hibernation!.Caves, foxes.Hibernation.HibernateCapacity));
+        Assert.Equal(13.2, foxes.NeedRates![0]);
+        Assert.Equal(0.5, foxes.BreedCooldownDays);
+        // juego_denso.json es juego.json de antes: el doble de plantas y animales, 65% de la tierra estéril, 2 plantas por
+        // casilla fértil y los zorros gastando y criando como antes.
+        soil.Sterile = 0.65;
+        soil.FertilePlants = 2;
+        plants.InitialCount = 693;
+        rabbits.InitialCount = 234;
+        rabbits.Burrows.Count = 270;
+        rabbits.Burrows.Dig.MaxCount = 2700;
+        rabbits.Hibernation.MaxHibernating = 45;
+        foxes.InitialCount = 54;
+        foxes.Hibernation.HibernateCapacity = 5;
+        foxes.NeedRates[0] = 16.5;
+        foxes.BreedCooldownDays = 0;
+        Assert.Equal(SimConfig.Load(ConfigPath("juego_denso.json")).ToJson(), game.ToJson());
     }
 
     [Theory]

@@ -122,4 +122,49 @@ public class ConfigLayerTests
         Assert.Equal("color_frutos.json", chain[1]);
         Assert.Null(ConfigLayer.ExtendsOf(ConfigPath(chain[^1]!))); // el último no extiende a nadie
     }
+
+    [Fact]
+    public void LongChains_Load_AndChainReachesTheEnd()
+    {
+        // juego_sin_horario.json está a 31 "extends" de etapa.json, y una configuración guardada sobre él, a 32.
+        Assert.Equal(32, ConfigLayer.Chain(ConfigPath("juego_sin_horario.json")).Count);
+        var edited = SimConfig.Load(ConfigPath("juego_sin_horario.json"));
+        edited.World.MaxPlantsPerTile = 3;
+        string dir = Path.Combine(AppContext.BaseDirectory, "configs", "guardadas_test", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string target = Path.Combine(dir, "mia.json");
+            var saved = ConfigLayer.Write(edited, target, ConfigPath("juego_sin_horario.json"), "una nota", When);
+            Assert.True(saved.IsLayer);
+            File.WriteAllText(target, saved.Text);
+            Assert.Equal(edited.ToJson(), SimConfig.Load(target).ToJson());
+            var chain = ConfigLayer.Chain(target);
+            Assert.Equal(33, chain.Count);
+            Assert.Null(ConfigLayer.ExtendsOf(chain[^1])); // llega hasta el final
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void AnExtendsCycle_IsAnError_AndChainStopsBeforeRepeating()
+    {
+        string dir = Path.Combine(AppContext.BaseDirectory, "configs", "guardadas_test", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "a.json"), """{ "extends": "b.json" }""");
+            File.WriteAllText(Path.Combine(dir, "b.json"), """{ "extends": "a.json" }""");
+            var e = Assert.Throws<ConfigException>(() => SimConfig.Load(Path.Combine(dir, "a.json")));
+            Assert.Contains("ciclo", e.Message);
+            Assert.Equal(["a.json", "b.json"], ConfigLayer.Chain(Path.Combine(dir, "a.json")).Select(Path.GetFileName));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

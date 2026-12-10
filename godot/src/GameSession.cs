@@ -600,8 +600,9 @@ public sealed class GameSession
 
     /// <summary>
     /// Durmiendo, una vez por cuadro: la noche se simula en otro hilo, lo más rápido que puede, mientras la pantalla de
-    /// dormir sigue a su ritmo. Con juego.json, la primera noche (días 3-7) tarda ~5,5 s y las siguientes ~4-5 (en el
-    /// mapa de 72 × 72, juego_mapa_72.json, ~2,6 y ~2-2,5). Mientras tanto nada más puede leer la simulación: el mundo
+    /// dormir sigue a su ritmo. Con juego.json, cada noche tarda ~2,5 s (con la densidad de antes, juego_denso.json, la
+    /// primera, días 3-7, ~5,5 s y las siguientes ~4-5; en el mapa de 72 × 72, juego_mapa_72.json, ~2,6 y ~2-2,5).
+    /// Mientras tanto nada más puede leer la simulación: el mundo
     /// y el HUD se esconden bajo la pantalla de dormir (Game y GameHud), que solo lee el tick (SleepText y
     /// SleepProgress). Antes se simulaba de a 50 ms por cuadro, y la pantalla le quitaba tiempo: con vsync, ~28 ms por
     /// cuadro (~5,9 s en vez de ~3,8). Al llegar a las 5:30, despierta.

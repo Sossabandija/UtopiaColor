@@ -292,7 +292,10 @@ public class SeasonsTests
     [InlineData("renovacion_plantas.json", "base", "juego_sin_vejez.json")]
     [InlineData("renovacion_plantas.json", "vejez12", "juego_mapa_72.json")]
     [InlineData("mapa_juego.json", "base", "juego_mapa_72.json")]
-    [InlineData("mapa_juego.json", "grande+terreno", "juego.json")]
+    [InlineData("mapa_juego.json", "grande+terreno", "juego_denso.json")]
+    [InlineData("densidad_juego.json", "base", "juego_denso.json")]
+    [InlineData("zorros_densidad_juego.json", "base", "juego_denso.json")]
+    [InlineData("zorros_densidad_juego.json", "menos50+hambre80+pausa05", "juego.json")]
     public void EachEcosystem_IsTheVariantOfItsExperiment(string experiment, string variantName, string ecosystem)
     {
         var exp = Experiment.Load(ConfigPath(Path.Combine("experimentos", experiment)));

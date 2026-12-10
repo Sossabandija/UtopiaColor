@@ -66,11 +66,13 @@ public sealed class SimConfig
     public static SimConfig Load(string path) => FromJson(LoadJson(path), path);
 
     /// <summary>El JSON de un archivo con sus "extends" ya resueltos (sin comentarios).</summary>
-    public static JsonObject LoadJson(string path) => LoadJson(path, depth: 0);
+    public static JsonObject LoadJson(string path) => LoadJson(path, new HashSet<string>(StringComparer.OrdinalIgnoreCase));
 
-    static JsonObject LoadJson(string path, int depth)
+    /// <param name="chain">Los archivos que ya se están leyendo en esta cadena de "extends", para detectar un ciclo.</param>
+    static JsonObject LoadJson(string path, HashSet<string> chain)
     {
-        if (depth > 30) throw new ConfigException($"'{path}': demasiados \"extends\" encadenados (¿un archivo se extiende a sí mismo?).");
+        if (!chain.Add(Path.GetFullPath(path)))
+            throw new ConfigException($"'{path}': se extiende a sí mismo (\"extends\" en ciclo).");
         string text;
         try
         {
@@ -87,7 +89,7 @@ public sealed class SimConfig
             throw new ConfigException($"'{path}': \"extends\" debe ser la ruta de otro archivo .json.");
         obj.Remove("extends");
         string full = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path)) ?? ".", basePath);
-        return (JsonObject)JsonMerge.Apply(LoadJson(full, depth + 1), obj)!;
+        return (JsonObject)JsonMerge.Apply(LoadJson(full, chain), obj)!;
     }
 
     /// <summary>Lee un objeto JSON permitiendo comentarios y comas finales.</summary>

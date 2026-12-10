@@ -121,11 +121,13 @@ public static class ConfigLayer
             : null;
     }
 
-    /// <summary><paramref name="path"/> y los archivos que extiende, uno tras otro (rutas completas).</summary>
+    /// <summary><paramref name="path"/> y los archivos que extiende, uno tras otro (rutas completas; si hay un ciclo, hasta
+    /// antes de repetir uno).</summary>
     public static List<string> Chain(string path)
     {
         var list = new List<string>();
-        for (string? p = Path.GetFullPath(path); p != null && list.Count <= 31 && !list.Contains(p); p = ExtendsOf(p)) list.Add(p);
+        for (string? p = Path.GetFullPath(path); p != null && !list.Contains(p, StringComparer.OrdinalIgnoreCase); p = ExtendsOf(p))
+            list.Add(p);
         return list;
     }
 

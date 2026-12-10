@@ -1,0 +1,24 @@
+// juego.json con la densidad de antes (2026-12-10): el doble de plantas y animales, 65% de la tierra estéril y 2 plantas
+// por casilla fértil, y los zorros gastando y criando como antes. Es juego.json de antes (la base de
+// experimentos/densidad_juego.json y zorros_densidad_juego.json, y lo que extiende juego_mapa_72.json), para que siga
+// siendo lo que se midió. En el juego: --config juego_denso.json.
+{
+  "extends": "juego.json",
+  "world": { "fertility": { "sterile": 0.65, "fertilePlants": 2 } },
+  "species": [
+    { "name": "planta", "initialCount": 693 },
+    {
+      "name": "herbivoro",
+      "initialCount": 234,
+      "burrows": { "count": 270, "dig": { "maxCount": 2700 } },
+      "hibernation": { "maxHibernating": 45 }
+    },
+    {
+      "name": "carnivoro",
+      "initialCount": 54,
+      "needRates": [ 16.5, 5.0, 4.32, 0, 0, -60 ],
+      "breedCooldownDays": 0,
+      "hibernation": { "hibernateCapacity": 5 }
+    }
+  ]
+}

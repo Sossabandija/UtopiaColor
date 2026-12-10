@@ -1,8 +1,9 @@
 // Para el juego (godot/Juego.tscn y Juego3D.tscn, 2026-11-28): ecosistema10.json (desde 2026-11-30: el mundo grande, con
 // carnívoros que hibernan en cuevas en invierno si tienen poca hambre, bosques, arbustos, lugares para dormir y animales
 // que en verano se van de donde hay muchos de los suyos; antes ecosistema9.json y ecosistema5.json) con conejos
-// (herbívoros) que le temen al jugador y que llevan dos colores. Desde 2026-12-09, en un mapa de 108 × 108 casillas (ver
-// Mapa, al final; las cifras de las otras secciones son del de 72 × 72).
+// (herbívoros) que le temen al jugador y que llevan dos colores. Desde 2026-12-09, en un mapa de 108 × 108 casillas, y
+// desde 2026-12-10 con la mitad de densidad (ver Mapa y Densidad, al final; las cifras de las otras secciones son del de
+// 72 × 72, y las de Mapa, de antes de bajar la densidad).
 //
 // Miedo (fearsPlayer): notan al jugador como a un carnívoro, a movement.visionTiles y en su turno de re-buscar (cada
 // tickBucketCount ticks), y reaccionan igual: se meten en su madriguera (donde no se los puede atrapar), cavan una, se
@@ -114,10 +115,27 @@
 // casilla, plantas +19% y conejos +26-34%): en un mapa más grande las caídas de cada zona se compensan. Al llegar, los
 // zorros encuentran ~1250 conejos y suben a ~260 en dos días. Cuesta ~2,3 veces más: en el juego, la primera noche de la
 // jornada tarda ~5,5 s en vez de ~2,6.
+//
+// Densidad (desde 2026-12-10; sin ella, juego_denso.json): la mitad de plantas y animales, para que los conejos queden
+// más dispersos y cueste la mitad. 77,5% de la tierra estéril en vez de 65% (world.fertility: fértil 10%, cultivable
+// 12,5%) y 1 planta por casilla fértil en vez de 2 (fertilePlants): en verano caben 0,225 plantas por casilla de tierra en
+// vez de 0,45. La población inicial (347 plantas, 117 conejos y 27 zorros, que salen 3 por cueva), las madrigueras (135,
+// hasta 1350 cavadas), los zorros que hibernan por cueva (3) y los conejos que hibernan (23), a la mitad; las 9 cuevas
+// siguen. Al empezar, en 2 de cada 3 lugares hay 2 conejos o menos a 5 casillas (antes en 42%). Con menos presas a los
+// zorros les costaba encontrar comida y se extinguían en cualquier época (56/64 contra 63/64), así que gastan menos y
+// crían menos: la comida les baja el 80% de antes (needRates[0] 13,2 en vez de 16,5) y, después de tener una cría, los
+// dos padres no crían de nuevo en medio día (breedCooldownDays 0,5). Viven más (nacen y mueren ~0,6 por zorro y día en
+// vez de ~2,4) sin multiplicarse hasta acabarse los conejos, y en el primer invierno quedan el doble que sin eso. Las dos
+// cosas van juntas: con la pausa sola se extinguen (9/64). En experimentos/zorros_densidad_juego.json coexiste 64/64
+// contra 63/64 con la densidad de antes; hay ~0,7-0,8 veces los conejos y ~0,25-0,67 veces los zorros, y el gen de etapa
+// de los zorros evoluciona a 0,43 en vez de 0,58 (prefieren conejos más flacos). Al llegar, los zorros encuentran ~590
+// conejos y suben más despacio, a ~80 en 5 días (antes ~260 en dos). Cuesta la mitad: en el juego, cada noche de la
+// jornada tarda ~2,5 s, en vez de ~5,5 la primera y ~4-5 las siguientes (experimentos/densidad_juego.json).
 {
   "extends": "ecosistema10.json",
   "world": {
     "size": 108, "waterLevelTiles": 2.56,
+    "fertility": { "sterile": 0.775, "fertilePlants": 1 },
     "furrows": { "natural": { "blobsPerFertileTile": 0.05, "minTiles": 1, "maxTiles": 3 } }
   },
   "seasons": { "hillMinHeight": 0.685, "list": [ { "name": "invierno", "leadDays": 6 } ] },
@@ -127,7 +145,7 @@
   "species": [
     {
       "name": "planta",
-      "initialCount": 693,
+      "initialCount": 347,
       "plant": {
         "harvest": { "afterAdultDays": 1, "ripenDays": 3, "minRipeness": 0.2, "earlySeedChance": 0.1, "extraSeedChance": 0.2 },
         "oldAge": { "fromDays": 12, "riskPerDay": 0.1 }
@@ -135,11 +153,11 @@
     },
     {
       "name": "herbivoro",
-      "initialCount": 234,
-      "burrows": { "count": 270, "dig": { "maxCount": 2700 } },
+      "initialCount": 117,
+      "burrows": { "count": 135, "dig": { "maxCount": 1350 } },
       "fearsPlayer": true,
       "foodChoice": "bestValue",
-      "hibernation": { "places": [ "burrow", "bush" ], "denCapacity": 1, "maxHibernating": 45, "wakeSeason": "invierno", "wakeDay": 10 },
+      "hibernation": { "places": [ "burrow", "bush" ], "denCapacity": 1, "maxHibernating": 23, "wakeSeason": "invierno", "wakeDay": 10 },
       "diploid": {
         "expressionGene": "manchas",
         "initialHidden": { "color": { "maxStep": 0.8, "exponent": 0.5 } },
@@ -158,11 +176,13 @@
     },
     {
       "name": "carnivoro",
-      "initialCount": 54,
+      "initialCount": 27,
+      "needRates": [ 13.2, 5.0, 4.32, 0, 0, -60 ],
+      "breedCooldownDays": 0.5,
       "arrivalDay": 6,
       "arriveFromCaves": true,
       "sleep": { "places": [ "cave", "forest" ], "hours": [8, 17], "windDownHours": 1.5, "depth": 0.45, "forceAt": 0.4, "otherDrainFactor": 0 },
-      "hibernation": { "caves": 9, "hibernateCapacity": 5, "cold": { "factor": 2, "rampDays": 6 } }
+      "hibernation": { "caves": 9, "hibernateCapacity": 3, "cold": { "factor": 2, "rampDays": 6 } }
     }
   ],
   "shop": {

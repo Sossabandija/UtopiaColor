@@ -266,9 +266,11 @@ public class HibernationTests
     [Fact]
     public void Juego_HasRabbitsHibernating_AndJuegoSinHibernacionConejosIsTheGameOfBefore()
     {
-        // 20 en el mapa de 72 × 72 (juego_mapa_72.json), y 45 en el de 108 × 108 (2,25 veces el área).
-        var big = SimConfig.Load(ConfigPath("juego.json")).Species.Single(s => s.Name == "herbivoro").Hibernation!;
+        // 20 en el mapa de 72 × 72 (juego_mapa_72.json), 45 en el de 108 × 108 (2,25 veces el área: juego_denso.json) y
+        // 23 con la mitad de densidad (juego.json).
+        var big = SimConfig.Load(ConfigPath("juego_denso.json")).Species.Single(s => s.Name == "herbivoro").Hibernation!;
         Assert.Equal(45, big.MaxHibernating);
+        Assert.Equal(23, SimConfig.Load(ConfigPath("juego.json")).Species.Single(s => s.Name == "herbivoro").Hibernation!.MaxHibernating);
         var game = SimConfig.Load(ConfigPath("juego_mapa_72.json"));
         var rabbits = game.Species.Single(s => s.Name == "herbivoro");
         var h = rabbits.Hibernation!;

@@ -2394,6 +2394,36 @@ public sealed partial class Simulation
         playerY = Map.Wrap(y);
     }
 
+    /// <summary>
+    /// El jugador revisa de cerca el arbusto <paramref name="b"/>, como un cazador con dilatedPatrol: a los que estaban quietos
+    /// en él (escondidos, o dormidos) se les reinician los relojes de dilatedHide (se los ve, y ven, como siempre), y los que
+    /// le temen (fearsPlayer) lo ven en el acto, sin esperar su turno de mirar, y huyen. Para los cazadores no cuenta como
+    /// revisado. Devuelve cuántos había. Se llama entre pasos, con el jugador puesto (<see cref="SetPlayer"/>).
+    /// </summary>
+    public int PlayerChecksBush(Bush b)
+    {
+        int found = 0;
+        // Quietos en el arbusto están a bushEnterTiles de él; una casilla más, por si algo los movió un poco (como InspectBush).
+        grid.CollectOverlapping(b.X, b.Y, (Config.World.Forest!.BushEnterTiles + 1) * Map.TileSize, cellBuffer);
+        foreach (var sp in Species)
+        {
+            if (sp.IsPlant) continue;
+            foreach (int cell in cellBuffer)
+                foreach (var o in grid.Cell(sp.Index, cell))
+                {
+                    if (o.Dead || o.Bush != b || o.BushSince < 0) continue;
+                    o.BushSince = Steps;
+                    found++;
+                    if (!o.ThreatIsPlayer && SeesPlayer(o, VisionOf(o)))
+                    {
+                        o.ThreatIsPlayer = true;
+                        UpdateSafety(o);
+                    }
+                }
+        }
+        return found;
+    }
+
     /// <summary>Ya no hay jugador: quienes huían de él dejan de hacerlo cuando vuelvan a mirar.</summary>
     public void ClearPlayer() => playerPresent = false;
 
@@ -2823,24 +2853,35 @@ public sealed partial class Simulation
             else c.Predator = c.SearchTick == Steps && c.PrePredator is not { Dead: true }
                 ? c.PrePredator // lo buscó un ayudante (UseHelperThreads): el mismo resultado
                 : FindNearest(c, predatorSpecies[c.Species], requireEdible: false, sight, bySight: true);
-            c.ThreatIsPlayer = false;
-            if (playerPresent && c.Def.Config.FearsPlayer && !c.Domesticated)
-            {
-                // El jugador es la amenaza si está a la vista y más cerca que su depredador.
-                double toPlayer = Map.LoopDistance(c.X, c.Y, playerX, playerY);
-                if (forestTile != null && ForestAt(playerX, playerY)) sight = Math.Min(sight, forestVisionPx[c.Species]);
-                c.ThreatIsPlayer = toPlayer < sight &&
-                    (c.Predator == null || toPlayer < Map.LoopDistance(c.X, c.Y, c.Predator.X, c.Predator.Y));
-            }
-            if (!HasThreat(c))
-            {
-                needs[Need.Safety] = 1;
-            }
-            else
-            {
-                double d = ThreatDistance(c) / Map.TileSize;
-                needs[Need.Safety] = MathUtil.Clamp((d - nc.FleeNearTiles) / nc.FleeRangeTiles, 0, 1);
-            }
+            c.ThreatIsPlayer = SeesPlayer(c, sight);
+            UpdateSafety(c);
+        }
+    }
+
+    /// <summary>
+    /// Con fearsPlayer (y sin domesticar), ¿el jugador es su amenaza? Lo es si está a la vista (a <paramref name="sight"/> px,
+    /// o menos si el jugador está en el bosque) y más cerca que su depredador.
+    /// </summary>
+    bool SeesPlayer(Creature c, double sight)
+    {
+        if (!playerPresent || !c.Def.Config.FearsPlayer || c.Domesticated) return false;
+        double toPlayer = Map.LoopDistance(c.X, c.Y, playerX, playerY);
+        if (forestTile != null && ForestAt(playerX, playerY)) sight = Math.Min(sight, forestVisionPx[c.Species]);
+        return toPlayer < sight && (c.Predator == null || toPlayer < Map.LoopDistance(c.X, c.Y, c.Predator.X, c.Predator.Y));
+    }
+
+    /// <summary>La seguridad según lo que lo amenaza: 1 sin amenaza; si no, baja al acercarse (needs.fleeNearTiles, fleeRangeTiles).</summary>
+    void UpdateSafety(Creature c)
+    {
+        var nc = Config.Needs;
+        if (!HasThreat(c))
+        {
+            c.Needs[Need.Safety] = 1;
+        }
+        else
+        {
+            double d = ThreatDistance(c) / Map.TileSize;
+            c.Needs[Need.Safety] = MathUtil.Clamp((d - nc.FleeNearTiles) / nc.FleeRangeTiles, 0, 1);
         }
     }
 

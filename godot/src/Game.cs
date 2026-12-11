@@ -11,7 +11,7 @@ namespace UtopiaViewer;
 ///
 /// Controles: WASD o flechas: caminar · E: atrapar el conejo más cercano · Q: soltar el último · X: cosechar · T: sacar
 /// (planta, comedero o bebedero) · V: plantar · G: granero · C: poner o sacar cerca (mantener y caminar: sigue) ·
-/// F: comedero · B: bebedero · R: elegir una pareja en un corral · P: pausa (se puede caminar y elegir) · rueda: zoom ·
+/// F: comedero · B: bebedero · R: elegir una pareja en un corral o revisar un arbusto · P: pausa (se puede caminar y elegir) · rueda: zoom ·
 /// M: mapa · Esc: menú (con las opciones de desarrollador).
 /// Normalmente se llega desde el menú de inicio (<see cref="StartMenu"/>). Opciones de línea de comandos (abriendo la escena
 /// directo): ver <see cref="GameOptions"/>.

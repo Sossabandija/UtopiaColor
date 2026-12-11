@@ -48,7 +48,7 @@ namespace UtopiaViewer;
 /// herramienta · E: atrapar el conejo más cercano · Q: soltar el último · T: sacar la planta, el comedero o el bebedero
 /// más cercano · V: plantar la última planta que sacó o, si no lleva, una semilla · G: el granero (junto a él; 1-6 compran
 /// o venden) · C: poner o sacar cerca · F: poner el comedero o echarle alimento · B: poner el bebedero · R: elegir una
-/// pareja en un corral · P: pausa (se puede caminar y elegir). El inventario (I) y los controles los muestra
+/// pareja en un corral o, junto a un arbusto, revisarlo · P: pausa (se puede caminar y elegir). El inventario (I) y los controles los muestra
 /// <see cref="GameHud"/>; mientras el inventario está abierto, la simulación espera.
 ///
 /// Desde el inicio anota lo que muestran los gráficos del visor (<see cref="History"/> y <see cref="Metrics"/>), para el menú
@@ -104,6 +104,8 @@ public sealed class GameSession
     const double FurrowAheadTiles = 0.6;
     /// <summary>A qué distancia (px) alcanza un comedero o un bebedero para llenarlo o sacarlo.</summary>
     const double FeederReachPx = 90;
+    /// <summary>A qué distancia (casillas) del centro de un arbusto lo puede revisar (R).</summary>
+    const double BushReachTiles = 0.8;
 
     /// <summary>Jornada: a qué hora despierta, desde qué hora se le avisa que vaya a dormir y a qué hora se desmaya.</summary>
     public const double WakeHour = 5.5, LateHour = 22.5, FaintHour = 23;
@@ -351,7 +353,7 @@ public sealed class GameSession
             case Key.C: StartFence(); break;
             case Key.F: FeederKey(); break;
             case Key.B: PlaceTroughAhead(); break;
-            case Key.R: PairUp(); break;
+            case Key.R: RKey(); break;
             case Key.Z: SleepKey(); break;
             case Key.P: Paused = !Paused; break;
             default: return false;
@@ -374,7 +376,7 @@ public sealed class GameSession
         ("C", "Poner o sacar la cerca del borde de casilla de enfrente. Manteniéndola y caminando, sigue"),
         ("F", "Poner el comedero que llevas o, junto a uno, echarle alimento"),
         ("B", "Poner el bebedero que llevas"),
-        ("R", "En un corral: R junto a un conejo lo elige y R junto a otro los empareja"),
+        ("R", "En un corral: R junto a un conejo lo elige y R junto a otro los empareja. Junto a un arbusto: revisarlo (los conejos escondidos ahí salen huyendo)"),
         ("Z", "Con la jornada (en el menú): junto al granero, dormir (Z otra vez para confirmar). Pasan la noche y 3 días más (o los que elijas en el menú de inicio) y despiertas a las 5:30"),
         ("P", "Pausa (se puede seguir caminando)"),
         ("M", "Mapa"),
@@ -1441,6 +1443,37 @@ public sealed class GameSession
     /// Elige la pareja que cría en el corral: R junto a un conejo del corral lo elige y R junto a otro los empareja (las parejas
     /// que tenían se deshacen). R otra vez junto al elegido lo deja de elegir o, si tenía pareja, la deshace.
     /// </summary>
+    /// <summary>R: junto a un conejo de un corral, las parejas (<see cref="PairUp"/>); si no, junto a un arbusto, lo revisa.</summary>
+    void RKey()
+    {
+        FindTarget();
+        if (!(Target != null && Sim.InPen(Target.X, Target.Y)) && NearBush() is { } bush) CheckBush(bush);
+        else PairUp();
+    }
+
+    /// <summary>El arbusto más cercano a menos de <see cref="BushReachTiles"/> de su centro (null si no hay).</summary>
+    Bush? NearBush()
+    {
+        double reach = BushReachTiles * Sim.Map.TileSize;
+        return Sim.Bushes.Where(b => Sim.Map.LoopDistance(X, Y, b.X, b.Y) <= reach).MinBy(b => Sim.Map.LoopDistance(X, Y, b.X, b.Y));
+    }
+
+    /// <summary>
+    /// R junto a un arbusto: lo revisa de cerca (Simulation.PlayerChecksBush). Los conejos escondidos o dormidos ahí vuelven a
+    /// verse y, como lo ven, salen huyendo.
+    /// </summary>
+    void CheckBush(Bush bush)
+    {
+        Sim.SetPlayer(X, Y);
+        int found = Sim.PlayerChecksBush(bush);
+        Say(found switch
+        {
+            0 => "Revisaste el arbusto: no había nadie.",
+            1 => "Revisaste el arbusto: había un conejo.",
+            _ => $"Revisaste el arbusto: había {found} conejos.",
+        });
+    }
+
     void PairUp()
     {
         FindTarget();
@@ -1606,10 +1639,12 @@ public sealed class GameSession
             if (Target != null)
                 return !Sim.CanCapture(Target) ? "Está dentro de su madriguera"
                     : !Sim.InPen(Target.X, Target.Y) ? (Target.Asleep ? "E: atrapar (está durmiendo)"
-                        : Sim.BushClocksRun(Target) ? "E: atrapar (está escondido)" : "E: atrapar")
+                        : Sim.BushClocksRun(Target) ? "E: atrapar (está escondido)" : "E: atrapar") +
+                      (NearBush() != null ? "  ·  R: revisar el arbusto" : "")
                     : Chosen == null ? "E: atrapar  ·  R: elegir para una pareja"
                     : Target == Chosen ? (Chosen.Partner != null ? "R: separar la pareja" : "R: dejar de elegirlo")
                     : "R: emparejarlo con el elegido";
+            if (NearBush() != null) return "R: revisar el arbusto";
             if (Chosen != null) return "Elegiste uno: acércate a su pareja y presiona R";
             if (NearFeeder() is { } feeder)
                 return $"Comedero: {feeder.Feed} de {Sim.MaxFeed}" + (feedPortions > 0 ? "  ·  F: echarle alimento" : "") + "  ·  T: sacarlo";

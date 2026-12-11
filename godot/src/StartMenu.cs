@@ -360,7 +360,7 @@ public partial class StartMenu : Control
                   ? $" Tú y los animales se mueven como en la libre, pero el reloj, el hambre y las plantas van ~{slower:0} " +
                     $"veces más lento; los animales sueltos crían menos ({GameSession.JornadaBreedChance * 100:0}% de las veces) " +
                     $"y los zorros cazan menos (resulta {GameSession.JornadaHuntChance * 100:0}% de las cazas). Con tiempo " +
-                    "libre, los conejos se esconden en los arbustos hasta no verse, y los zorros los revisan."
+                    "libre, los conejos se esconden en los arbustos hasta no verse, y los zorros (y tú, con R) los revisan."
                   : "")
             : $"El tiempo corre sin parar, a 1×: un día dura {GameSession.Decimal(ticksPerDay / GameSession.TicksPerSecond / 60)} " +
               "minutos. Juegas lo que quieras, sin dormir ni desmayarte.";

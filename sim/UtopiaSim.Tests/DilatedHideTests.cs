@@ -365,6 +365,62 @@ public class DilatedHideTests
         Assert.True(rabbit.ThreatIsPlayer);
     }
 
+    /// <summary>
+    /// El jugador revisa de cerca el arbusto de un conejo tranquilo e invisible: se le reinician los relojes, lo ve en el acto
+    /// (sin esperar su turno de mirar) y en el paso siguiente sale huyendo de él. Al escondido en otro arbusto, aunque esté al
+    /// lado, no le pasa nada, y para los zorros el arbusto no queda revisado.
+    /// </summary>
+    [Fact]
+    public void PlayerCheck_ResetsTheClocks_AndTheHiddenFleeAtOnce()
+    {
+        var (sim, rabbit, _) = HiddenRabbit();
+        var bush = rabbit.Bush!;
+        double t = sim.Map.TileSize;
+        // Otro escondido, de otro arbusto, junto a este (un paso para que la grilla lo tenga ahí).
+        var other = sim.Creatures.First(c => c != rabbit && !c.Dead && c.HidingInBush && c.BushSince >= 0 && c.Bush != bush);
+        other.X = sim.Map.Wrap(bush.X + 0.3 * t);
+        other.Y = bush.Y;
+        sim.Step();
+        Assert.True(other.BushSince >= 0 && other.Bush != bush);
+        long otherSince = other.BushSince, checkedStep = bush.CheckedStep;
+        rabbit.BushSince = sim.Steps - 600; // tranquilo e invisible
+        Assert.Equal(0, sim.BushVisibility(rabbit));
+        int inBush = sim.Creatures.Count(c => !c.Dead && c.Bush == bush && c.BushSince >= 0);
+
+        sim.SetPlayer(bush.X, bush.Y + 0.8 * t);
+        Assert.False(rabbit.ThreatIsPlayer);
+        Assert.Equal(inBush, sim.PlayerChecksBush(bush));
+        Assert.Equal(sim.Steps, rabbit.BushSince);
+        Assert.Equal(1, sim.BushVisibility(rabbit));
+        Assert.True(rabbit.ThreatIsPlayer, "no vio al jugador en el acto");
+        Assert.True(rabbit.Needs[Need.Safety] < 1);
+        Assert.Equal(otherSince, other.BushSince);
+        Assert.Equal(checkedStep, bush.CheckedStep);
+
+        sim.Step();
+        Assert.False(rabbit.HidingInBush, "se quedó en el arbusto");
+        Assert.Equal(TargetKind.Player, rabbit.TargetKind); // huye del jugador
+        AssertClaimsAddUp(sim);
+    }
+
+    /// <summary>Sin jugador puesto, o con un conejo domesticado, revisar solo reinicia los relojes: nadie huye.</summary>
+    [Fact]
+    public void PlayerCheck_WithoutPlayerOrTamed_OnlyResetsTheClocks()
+    {
+        foreach (bool tamed in new[] { false, true })
+        {
+            var (sim, rabbit, _) = HiddenRabbit();
+            rabbit.BushSince = sim.Steps - 600;
+            sim.SetPlayer(rabbit.Bush!.X, rabbit.Bush.Y + 0.8 * sim.Map.TileSize);
+            if (tamed) rabbit.Domesticated = true;
+            else sim.ClearPlayer(); // estuvo ahí, pero ya no hay jugador
+            Assert.True(sim.PlayerChecksBush(rabbit.Bush!) >= 1);
+            Assert.Equal(sim.Steps, rabbit.BushSince);
+            Assert.False(rabbit.ThreatIsPlayer);
+            Assert.Equal(1, rabbit.Needs[Need.Safety]);
+        }
+    }
+
     [Fact]
     public void Calm_FadesHalfway_SeesOnlyCloser()
     {

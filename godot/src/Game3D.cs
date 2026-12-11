@@ -13,7 +13,7 @@ namespace UtopiaViewer;
 /// cercano · Q: soltar el último · X: cosechar la planta más cercana · T: sacar la planta, el comedero o el bebedero más
 /// cercano · V: plantar la última que sacaste · G: granero (comprar y vender) · C: poner o sacar la cerca de enfrente
 /// (manteniendo C y caminando, sigue) · F: poner el comedero o echarle alimento · B: poner el bebedero · R: elegir una
-/// pareja en un corral ·
+/// pareja en un corral o revisar un arbusto ·
 /// P: pausa · arrastrar con el mouse: girar la cámara · rueda: acercar o alejar · M: mapa · Esc: menú (con las opciones de
 /// desarrollador).
 ///

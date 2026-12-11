@@ -215,6 +215,11 @@ public sealed partial class Simulation
         arrivalTick = species.Select(sp => (long)Math.Round(sp.Config.ArrivalDay * config.World.TicksPerDay)).ToArray();
         daylight = ComputeDaylight(0);
         UpdateScheduledRest();
+        if (config.TimeDilation is { } td)
+        {
+            timeDilation = ScheduledDilation(td);
+            dilatedBreedChance = td.BreedChance;
+        }
 
         SpawnInitialPopulation();
     }
@@ -227,7 +232,64 @@ public sealed partial class Simulation
     /// <summary>Gen cuya similitud decide qué tan fácil es comerse a alguien (el color, en el original).</summary>
     public GeneDef? MatchGene { get; }
     public SimStats Stats { get; }
+    /// <summary>El reloj: la hora, los días, las estaciones, las edades y todos los plazos (ver <see cref="TimeDilation"/>).</summary>
     public long Tick { get; private set; }
+    /// <summary>
+    /// Pasos dados (<see cref="Step"/>). Sin <see cref="TimeDilation"/> son los mismos que <see cref="Tick"/>; con ella hay
+    /// varios pasos por tick del reloj. Los turnos de re-buscar (movement.tickBucketCount) y lo que adelantan los ayudantes
+    /// van por paso.
+    /// </summary>
+    public long Steps { get; private set; }
+    /// <summary>¿El último <see cref="Step"/> avanzó el reloj (<see cref="Tick"/>)? Sin <see cref="TimeDilation"/>, siempre.</summary>
+    public bool ClockAdvanced { get; private set; }
+    /// <summary>
+    /// Con <see cref="TimeDilation"/>: cuánto del próximo tick del reloj ya hicieron los pasos (0-1). Sin ella, 0. Para que
+    /// lo que se dibuja con la hora (las olas) avance fluido entre un tick y otro.
+    /// </summary>
+    public double ClockProgress => Math.Min(1, clockDebt / timeDilation);
+
+    /// <summary>
+    /// Día dilatado (1 = apagado, lo normal). Cada paso mueve a los animales y a las semillas en el aire como siempre, y los
+    /// animales deciden, comen, beben, cazan, huyen y crían igual; pero el reloj (<see cref="Tick"/>: la hora y la luz, los
+    /// días, las estaciones, las edades y todos los plazos) avanza un tick cada <c>TimeDilation</c> pasos (en promedio), las
+    /// necesidades de los animales bajan esa fracción por paso (lo mismo por tick del reloj), las excursiones empiezan con esa
+    /// fracción de la probabilidad, y las plantas plantadas y las semillas en el suelo crecen, y cavan los que duermen, solo
+    /// cuando avanza el reloj. Así, en la jornada del juego, el día que vive el jugador puede durar 17,5 minutos con los
+    /// animales a la velocidad de 1×. Con timeDilation en la configuración, la fija ella en cada tick del reloj.
+    /// </summary>
+    public double TimeDilation
+    {
+        get => timeDilation;
+        set
+        {
+            if (!(value >= 1) || double.IsInfinity(value))
+                throw new ArgumentOutOfRangeException(nameof(value), value, "TimeDilation debe ser 1 o más.");
+            timeDilation = value;
+        }
+    }
+    double timeDilation = 1;
+    double dilatedBreedChance = 1;
+    double clockDebt;        // pasos acumulados hacia el próximo tick del reloj (TimeDilation)
+    double stepFraction = 1; // qué fracción de un tick del reloj es este paso: 1 / TimeDilation
+    bool clockStep = true;   // este paso avanza el reloj
+
+    /// <summary>
+    /// Con <see cref="TimeDilation"/>, en sus pasos: qué fracción de los apareamientos da cría, fuera de los corrales (1 = todos,
+    /// lo normal). Con el reloj lento, encontrar pareja casi no les cuesta tiempo y crían de más; en un apareamiento sin cría
+    /// no pasa nada más que lo que pasa al criar con las ganas (needs.mateCooldown), así que el que lo intentó tarda lo mismo
+    /// en volver a intentarlo. Sin TimeDilation no cambia nada. Con timeDilation en la configuración, es su breedChance.
+    /// </summary>
+    public double DilatedBreedChance
+    {
+        get => dilatedBreedChance;
+        set
+        {
+            if (!(value > 0 && value <= 1))
+                throw new ArgumentOutOfRangeException(nameof(value), value, "DilatedBreedChance debe estar entre 0 (sin incluirlo) y 1.");
+            dilatedBreedChance = value;
+        }
+    }
+
     public double Day => (double)Tick / Config.World.TicksPerDay;
     /// <summary>0 = medianoche, 1 = mediodía.</summary>
     public double Daylight => daylight;
@@ -314,14 +376,21 @@ public sealed partial class Simulation
     /// <summary>Avanza un tick.</summary>
     public void Step()
     {
-        Tick++;
-        daylight = ComputeDaylight(Tick);
-        UpdateScheduledRest();
-        if (seasonRng != null) UpdateSeason();
-        if (hibernationOpen != null) UpdateHibernation();
-        if (coldFactor != null) UpdateCold();
-        foreach (var sp in Species)
-            if (arrivalTick[sp.Index] == Tick) SpawnPopulation(sp); // llega una especie que empezaba más tarde
+        Steps++;
+        clockStep = ClockAdvanced = AdvancesClock();
+        if (clockStep)
+        {
+            Tick++;
+            daylight = ComputeDaylight(Tick);
+            UpdateScheduledRest();
+            if (seasonRng != null) UpdateSeason();
+            if (hibernationOpen != null) UpdateHibernation();
+            if (coldFactor != null) UpdateCold();
+            foreach (var sp in Species)
+                if (arrivalTick[sp.Index] == Tick) SpawnPopulation(sp); // llega una especie que empezaba más tarde
+            if (Config.TimeDilation is { } td) timeDilation = ScheduledDilation(td);
+        }
+        stepFraction = 1 / timeDilation;
         grid.Update(creatures);
         if (CheckGrid) grid.CheckSameAsRebuilt(creatures);
         gridFresh = true;
@@ -351,9 +420,10 @@ public sealed partial class Simulation
         try
         {
             // world.plantUpdateEvery: una planta fija a la que no le toca no haría nada (PlantedPhysics), así que la grilla
-            // dice, sin mirarla, que se la puede saltar. Con juego.json, en cada tick le toca a ~230 de ~2.300.
+            // dice, sin mirarla, que se la puede saltar. Con juego.json, en cada tick le toca a ~230 de ~2.300. En un paso que
+            // no avanza el reloj (TimeDilation) no le toca a ninguna: el turno 0 no es de nadie.
             var turns = grid.PlantTurns > 1 && !VisitAllPlants ? grid.TurnOfEach : default;
-            byte due = (byte)(1 + (grid.PlantTurns - Tick % grid.PlantTurns) % grid.PlantTurns);
+            byte due = clockStep ? (byte)(1 + (grid.PlantTurns - Tick % grid.PlantTurns) % grid.PlantTurns) : (byte)0;
             for (int i = 0; i < creatures.Count; i++)
             {
                 // Antes de saltarse a nadie: al empezar un trozo, lo que adelantaron los ayudantes tiene que estar listo para
@@ -364,12 +434,12 @@ public sealed partial class Simulation
                 if (ahead && i < physicsCount)
                 {
                     if (c.Dead) continue;
-                    if (c.IsPlant && c.Landed) PlantedPhysics(c);
+                    if (c.IsPlant && c.Landed) { if (clockStep) PlantedPhysics(c); }
                     else DoPhysics(c, ref motions[i]);
                 }
                 else if (!c.Dead)
                 {
-                    if (c.IsPlant && c.Landed) PlantedPhysics(c);
+                    if (c.IsPlant && c.Landed) { if (clockStep) PlantedPhysics(c); }
                     else DoPhysics(c, ref serialMotion);
                 }
             }
@@ -386,6 +456,29 @@ public sealed partial class Simulation
         if (cavesPending) MoveIntoCaves();
         if (burrowsChange) UpdateBurrows();
         gridFresh = false; // todos se movieron
+    }
+
+    /// <summary>¿Avanza el reloj en este paso? Sin <see cref="TimeDilation"/>, siempre; con ella, uno de cada TimeDilation.</summary>
+    bool AdvancesClock()
+    {
+        if (timeDilation == 1)
+        {
+            clockDebt = 0;
+            return true;
+        }
+        clockDebt += 1;
+        if (clockDebt < timeDilation) return false;
+        clockDebt -= timeDilation;
+        return true;
+    }
+
+    /// <summary>La dilatación que pide timeDilation para la hora del reloj: su factor en las horas del día vivido; si no, 1.</summary>
+    double ScheduledDilation(TimeDilationConfig td)
+    {
+        long day = Tick / Config.World.TicksPerDay;
+        if (day < td.FromDay || (day - td.FromDay) % td.EveryDays != 0) return 1;
+        double hour = Hour;
+        return hour >= td.FromHour && hour < td.ToHour ? td.Factor : 1;
     }
 
     /// <summary>
@@ -802,6 +895,7 @@ public sealed partial class Simulation
         }
         var list = burrows[c.Species]!;
         if (c.DigTicks > 0 && Map.LoopDistance(c.X, c.Y, c.DigX, c.DigY) > 0.5 * Map.TileSize) c.DigTicks = 0;
+        if (!clockStep) return; // cava mientras duerme, y el sueño va con la hora: con TimeDilation, cuando avanza el reloj
         if (c.DigTicks == 0)
         {
             // Si puede empezar se revisa cada tickBucketCount ticks: es la parte cara.
@@ -2287,11 +2381,11 @@ public sealed partial class Simulation
 
     // ------------------------------------------------------------------ decisiones (animales)
 
-    bool IsBucketTick(Creature c) => Tick % Config.Movement.TickBucketCount == c.TickBucket;
+    bool IsBucketTick(Creature c) => Steps % Config.Movement.TickBucketCount == c.TickBucket;
 
     void DoActions(Creature c)
     {
-        if (c.SearchScheduled == Tick) AwaitSearch(c); // UseHelperThreads: lo que le están buscando los ayudantes
+        if (c.SearchScheduled == Steps) AwaitSearch(c); // UseHelperThreads: lo que le están buscando los ayudantes
         UpdateNeeds(c);
         if (c.Dead) return;
         if (hibernationOpen != null && hibernationOpen[c.Species] && GoToCave(c)) return;
@@ -2362,7 +2456,7 @@ public sealed partial class Simulation
         if (!can || !IsBucketTick(c)) return false;
         double crowdRadius = ex.CrowdRadiusTiles * Map.TileSize;
         if (ex.CrowdMin is int crowdMin && CountNearby(c, crowdRadius) <= crowdMin) return false; // no está amontonado
-        if (rng.NextDouble() >= ex.PerDay * Config.Movement.TickBucketCount / Config.World.TicksPerDay) return false;
+        if (rng.NextDouble() >= ex.PerDay * Config.Movement.TickBucketCount / Config.World.TicksPerDay * stepFraction) return false;
         double d = ex.DistanceTiles * Map.TileSize;
         if (ex.TowardEmpty)
         {
@@ -2432,7 +2526,7 @@ public sealed partial class Simulation
         double cold = coldFactor != null ? ColdFactor(c) : 1; // hibernation.cold: afuera, en su estación, la comida baja más
         for (int i = 0; i < Need.Count; i++)
         {
-            double rate = rates[i] * nc.RateScale;
+            double rate = rates[i] * nc.RateScale * stepFraction; // TimeDilation: por tick del reloj, lo mismo
             if (slowed && i <= Need.Water)
             {
                 if (restfulDrain == 0) continue;
@@ -2457,7 +2551,7 @@ public sealed partial class Simulation
         if (IsBucketTick(c))
         {
             double sight = VisionOf(c);
-            c.Predator = c.SearchTick == Tick && c.PrePredator is not { Dead: true }
+            c.Predator = c.SearchTick == Steps && c.PrePredator is not { Dead: true }
                 ? c.PrePredator // lo buscó un ayudante (UseHelperThreads): el mismo resultado
                 : FindNearest(c, predatorSpecies[c.Species], requireEdible: false, sight, bySight: true);
             c.ThreatIsPlayer = false;
@@ -2509,7 +2603,7 @@ public sealed partial class Simulation
                     break;
                 }
                 SetTarget(c, c.Def.Config.FoodChoice == FoodChoice.BestValue
-                    ? (c.SearchTick == Tick && plantMealSearch[c.Species] ? PrecomputedMeal(c) : FindBestMeal(c, VisionOf(c)))
+                    ? (c.SearchTick == Steps && plantMealSearch[c.Species] ? PrecomputedMeal(c) : FindBestMeal(c, VisionOf(c)))
                     : FindNearest(c, foodSpecies[c.Species], requireEdible: true, VisionOf(c), bySight: true));
                 if (c.TargetCreature is { } seen && c.Def.Config.FoodMemory != null)
                 {
@@ -3007,11 +3101,11 @@ public sealed partial class Simulation
         searchBatch.Clear();
         CollectSearchBatch();
         if (CheckSearchBatch && !searchBatch.SequenceEqual(creatures.Where(c => !c.Dead && IsBucketTick(c) && SearchesAhead(c.Species))))
-            throw new InvalidOperationException($"El lote de búsquedas del tick {Tick} no es el de recorrer a todos.");
+            throw new InvalidOperationException($"El lote de búsquedas del paso {Steps} no es el de recorrer a todos.");
         if (searchBatch.Count < MinParallelSearches || !helpers.TryAcquire()) return false; // otra simulación los está usando
         if (searchScratches.Length < helpers.Count)
             searchScratches = Enumerable.Range(0, helpers.Count).Select(_ => new SearchScratch()).ToArray();
-        foreach (var c in searchBatch) c.SearchScheduled = Tick;
+        foreach (var c in searchBatch) c.SearchScheduled = Steps;
         searchNext = -1;
         searchesRunning = true;
         ParallelSearchTicks++;
@@ -3038,7 +3132,7 @@ public sealed partial class Simulation
         }
         var buckets = grid.BucketOfEach; // de este tick: la lista no ha cambiado
         System.Diagnostics.Debug.Assert(buckets.Length == creatures.Count);
-        int turn = (int)(Tick % Config.Movement.TickBucketCount);
+        int turn = (int)(Steps % Config.Movement.TickBucketCount);
         for (int i = 0; i < buckets.Length; i++)
         {
             int b = buckets[i];
@@ -3073,7 +3167,7 @@ public sealed partial class Simulation
             c.PreMealFloor = double.NaN; // no la adelantó: si la busca, la busca el hilo de la simulación (PrecomputedMeal)
             Interlocked.Increment(ref skippedMealSearches);
         }
-        Volatile.Write(ref c.SearchTick, Tick); // listo: lo de arriba ya se ve desde el hilo de la simulación
+        Volatile.Write(ref c.SearchTick, Steps); // listo: lo de arriba ya se ve desde el hilo de la simulación
     }
 
     /// <summary>
@@ -3108,7 +3202,7 @@ public sealed partial class Simulation
     void AwaitSearch(Creature c)
     {
         var spin = new SpinWait();
-        while (Volatile.Read(ref c.SearchTick) != Tick)
+        while (Volatile.Read(ref c.SearchTick) != Steps)
         {
             if (HelperThreads.Shared!.Failed) FinishSearches(); // lanza el error del ayudante
             spin.SpinOnce(sleep1Threshold: -1);
@@ -3140,10 +3234,10 @@ public sealed partial class Simulation
     /// la que llega caminando con el hambre que tiene (accel × speed × (1 − hungerSpeedPenalty × comida) × friction /
     /// (1 − friction) px por tick).
     /// </summary>
-    double WalkCostPerPx(Creature c)
+    internal double WalkCostPerPx(Creature c)
     {
         var m = Config.Movement;
-        double drain = c.Def.Config.NeedRates![Need.Food] * Config.Needs.RateScale;
+        double drain = c.Def.Config.NeedRates![Need.Food] * Config.Needs.RateScale * stepFraction;
         double speed = m.Accel * c.Def.Config.Speed * (1 - m.HungerSpeedPenalty * Math.Min(c.Needs[Need.Food], 1)) *
                        m.Friction / (1 - m.Friction);
         return speed > 0 ? drain / speed : double.PositiveInfinity;
@@ -3324,7 +3418,7 @@ public sealed partial class Simulation
     /// <summary>Cómo queda un ser después de moverse en este tick y, con UseHelperThreads, lo demás que adelanta un ayudante.</summary>
     struct Motion
     {
-        public long Tick;            // en qué tick lo adelantó un ayudante (si no es este, DoPhysics lo calcula)
+        public long Tick;            // en qué paso lo adelantó un ayudante (si no es este, DoPhysics lo calcula)
         public double X, Y, Z, Vx, Vy, Vz;
         public int TileX, TileY;     // semilla: la casilla donde queda
         public bool Lands;           // toca el suelo (una semilla aterriza o rebota)
@@ -3432,7 +3526,7 @@ public sealed partial class Simulation
                     ? 0
                     : grid.CollectOverlapping(mv.X, mv.Y, Config.Movement.CollisionDistancePx, mv.Cells);
             }
-            mv.Tick = Tick;
+            mv.Tick = Steps;
         }
     }
 
@@ -3471,10 +3565,10 @@ public sealed partial class Simulation
     /// </summary>
     void DoPhysics(Creature c, ref Motion mv)
     {
-        bool ahead = mv.Tick == Tick; // lo adelantó un ayudante: un animal, o una semilla que iba en el aire
+        bool ahead = mv.Tick == Steps; // lo adelantó un ayudante: un animal, o una semilla que iba en el aire
         if (!ahead)
         {
-            if (c.IsPlant) GrowPlant(c, 1); // una semilla crece si está en el suelo
+            if (c.IsPlant && clockStep) GrowPlant(c, 1); // una semilla crece si está en el suelo (con el reloj)
             ComputeMotion(c, ref mv);
         }
         c.X = mv.X;
@@ -3845,6 +3939,14 @@ public sealed partial class Simulation
                 if (partner != c.Partner || Math.Min(c.Needs[Need.Food], partner.Needs[Need.Food]) < PenCfg.BreedMinFood) return;
                 if (PenPopulation(pen) >= enclosures[pen - 1].Capacity) return; // el corral está lleno
             }
+        }
+
+        // Día dilatado (DilatedBreedChance): solo esa fracción de los apareamientos da cría; en los demás, al que lo intentó se
+        // le pasan las ganas como si hubiera criado.
+        if (timeDilation > 1 && dilatedBreedChance < 1 && !(HasPens && InPen(c)) && rng.NextDouble() >= dilatedBreedChance)
+        {
+            c.Needs[Need.Mate] = Math.Min(1, c.Needs[Need.Mate] + Config.Needs.MateCooldown);
+            return;
         }
 
         // Tener una cría cansa: cada padre pierde 1/3 de su comida, y la cría recibe 1/3 de la suma.

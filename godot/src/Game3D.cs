@@ -33,7 +33,7 @@ public partial class Game3D : Node3D
         ("Rueda", "Acercar o alejar la cámara"),
     ];
     const float RunFactor = 2.5f;
-    const float JumpSpeed = 3.2f;            // unidades por segundo: salta ~0,5 (~0,65 s; en la jornada, ~6 s)
+    const float JumpSpeed = 3.2f;            // unidades por segundo: salta ~0,5 (~0,65 s)
     const float Gravity = 9.8f;
     const float TurnSpeed = 10;              // qué tan rápido gira el jugador hacia donde camina (radianes por segundo)
     const float EyeHeight = 0.8f;            // la cámara mira a esta altura sobre los pies del jugador
@@ -146,7 +146,7 @@ public partial class Game3D : Node3D
     {
         if (jump > 0 || jumpSpeed > 0)
         {
-            float t = delta * (float)session.TimeScale; // en la jornada, en cámara lenta (igual de alto, ~10 veces más largo)
+            float t = delta * (float)session.TimeScale; // al ritmo de los animales (1, también en la jornada)
             jump += jumpSpeed * t;
             jumpSpeed -= Gravity * t;
             if (jump <= 0) jump = jumpSpeed = 0;
@@ -165,7 +165,7 @@ public partial class Game3D : Node3D
             bool run = Input.IsPhysicalKeyPressed(Key.Shift);
             session.Walk(cos * input.Y - sin * input.X, sin * input.Y + cos * input.X,
                 session.WalkSpeed * (run ? RunFactor : 1) * delta);
-            // El paso, al ritmo de lo que avanza (en la jornada, más lento).
+            // El paso, al ritmo de lo que avanza.
             walkCycle += delta * (run ? 16 : 10) * (float)session.TimeScale;
         }
         else walkCycle = 0;

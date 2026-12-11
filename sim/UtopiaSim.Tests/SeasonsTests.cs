@@ -300,6 +300,7 @@ public class SeasonsTests
     [InlineData("plantas_rapidas_juego.json", "cada10", "juego_zorros_dia4.json")]
     [InlineData("despertar_zorros.json", "base", "juego_zorros_dia4.json")]
     [InlineData("despertar_zorros.json", "dia2", "juego.json")]
+    [InlineData("dia_dilatado.json", "base", "juego.json")]
     public void EachEcosystem_IsTheVariantOfItsExperiment(string experiment, string variantName, string ecosystem)
     {
         var exp = Experiment.Load(ConfigPath(Path.Combine("experimentos", experiment)));

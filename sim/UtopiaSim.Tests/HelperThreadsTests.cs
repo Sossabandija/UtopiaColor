@@ -44,6 +44,26 @@ public class HelperThreadsTests
     }
 
     /// <summary>
+    /// Con el día dilatado (TimeDilation) los ayudantes trabajan por paso, no por tick del reloj: dan lo mismo aunque en
+    /// varios pasos seguidos el reloj no avance.
+    /// </summary>
+    [Fact]
+    public void Dilated_SameWorld_AsInOneThread()
+    {
+        if (HelperThreads.Shared == null) return;
+        var cfg = SimConfig.Load(ConfigPath("juego_sin_llegada.json"));
+        var serial = new Simulation(cfg, 2);
+        var helped = new Simulation(cfg, 2) { UseHelperThreads = true, CheckSearchBatch = true, CheckGrid = true };
+        Lockstep(serial, helped, (long)(1.5 * cfg.World.TicksPerDay)); // hasta que hay animales para repartir
+        long searches = helped.ParallelSearchTicks, physics = helped.ParallelPhysicsTicks, steps = helped.Steps;
+        serial.TimeDilation = helped.TimeDilation = 9.6;
+        Lockstep(serial, helped, (long)(1.8 * cfg.World.TicksPerDay));
+        Assert.True(helped.Steps - steps > 12000, $"solo {helped.Steps - steps} pasos dilatados");
+        Assert.True(helped.ParallelSearchTicks - searches > 1000, $"los ayudantes buscaron en {helped.ParallelSearchTicks - searches} pasos");
+        Assert.True(helped.ParallelPhysicsTicks - physics > 1000, $"los ayudantes adelantaron la física en {helped.ParallelPhysicsTicks - physics} pasos");
+    }
+
+    /// <summary>
     /// Las comidas que no adelantaron los ayudantes las busca el hilo de la simulación, aunque al animal le hayan adelantado
     /// una en su turno anterior. Por turnos se adelantan todas o ninguna.
     /// </summary>

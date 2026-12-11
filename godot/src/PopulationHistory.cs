@@ -22,12 +22,12 @@ sealed class PopulationHistory
         Record(sim);
     }
 
-    /// <summary>Llamar después de cada tick.</summary>
+    /// <summary>Llamar después de cada paso (anota por tick del reloj: con el día dilatado, hay varios pasos por tick).</summary>
     public void Observe(Simulation sim)
     {
         for (int s = 0; s < ExtinctDay.Length; s++)
             if (ExtinctDay[s] == null && sim.Population(s) == 0 && sim.HasArrived(s)) ExtinctDay[s] = sim.Day;
-        if (sim.Tick % SampleEvery == 0) Record(sim);
+        if (sim.ClockAdvanced && sim.Tick % SampleEvery == 0) Record(sim);
     }
 
     void Record(Simulation sim)

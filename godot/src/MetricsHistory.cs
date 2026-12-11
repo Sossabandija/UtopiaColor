@@ -25,10 +25,10 @@ sealed class MetricsHistory
         curves.Clear();
     }
 
-    /// <summary>Llamar después de cada tick.</summary>
+    /// <summary>Llamar después de cada paso (mide por tick del reloj: con el día dilatado, hay varios pasos por tick).</summary>
     public void Observe(Simulation sim)
     {
-        if (metrics != null && sim.Tick % SampleEvery == 0) Record(sim, metrics.Sample());
+        if (metrics != null && sim.ClockAdvanced && sim.Tick % SampleEvery == 0) Record(sim, metrics.Sample());
     }
 
     public IReadOnlyList<double> Get(string key) => curves.TryGetValue(key, out var list) ? list : Empty;

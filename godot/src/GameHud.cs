@@ -293,7 +293,8 @@ public partial class GameHud : CanvasLayer
                                        ButtonPressed = Session.Jornada };
         jornadaBox.Toggled += Session.SetJornada;
         column.AddChild(jornadaBox);
-        column.AddChild(Hint($"El día va de las 5:30 a las 23:00, {Session.PaceText}. Duermes en el granero (Z); " +
+        column.AddChild(Hint($"El día va de las 5:30 a las 23:00, {Session.PaceText}; tú y los animales se mueven a 1×, y " +
+                             "el reloj, el hambre y las plantas más lento. Duermes en el granero (Z); " +
                              "a las 23:00 te desmayas y pierdes lo que llevas (menos las herramientas y las monedas). Al dormir " +
                              $"{GameSession.SleepDaysText(Session.SleepDays)}, de fondo. Apagada, el tiempo corre a 1×, como siempre."));
 

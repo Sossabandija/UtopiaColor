@@ -55,8 +55,12 @@ namespace UtopiaViewer;
 /// de desarrollador: medir cuesta ~2 ms cada 450 ticks (15 s de juego).
 ///
 /// Jornada (opción del menú o --jornada; apagada, la simulación corre a 1× sin parar, como siempre): el jugador vive un día
-/// y duerme tres. El día va de las 5:30 a las 23:00 a una hora por minuto (17,5 minutos; la simulación corre ~10 veces más
-/// lento que a 1×, y el jugador camina y salta más lento en la misma proporción: <see cref="TimeScale"/>). A las 22:30 se le avisa
+/// y duerme tres. El día va de las 5:30 a las 23:00 a una hora por minuto (17,5 minutos). Es un día dilatado
+/// (Simulation.TimeDilation, desde 2026-12-11): los animales y el jugador se mueven como a 1× (30 pasos por segundo), pero el
+/// reloj, y con él el hambre, las plantas y todos los plazos, avanza ~10 veces más lento (un tick cada ~9,6 pasos). Como así
+/// encuentran pareja casi sin gastar tiempo del reloj, solo <see cref="JornadaBreedChance"/> de los apareamientos fuera de los
+/// corrales da cría (ver sim/configs/experimentos/dia_dilatado.json). Antes, todo, el jugador también, iba ~10 veces más
+/// lento (<see cref="TimeScale"/>). A las 22:30 se le avisa
 /// y a las 23:00 se desmaya y pierde lo que llevaba (<see cref="LoseWhatYouCarry"/>). Junto al granero puede dormir cuando quiera (Z, y Z otra vez para confirmar). Durmiendo (o
 /// desmayado), la simulación corre de fondo lo más rápido que puede hasta las 5:30 del cuarto día: cada ronda son 4 días,
 /// 1 vivido y 3 dormidos. Despierta frente a la puerta del granero. El ritmo y los días dormidos se cambian en el modo
@@ -108,6 +112,12 @@ public sealed class GameSession
     /// </summary>
     public const double DefaultMinutesPerHour = 1;
     public const int DefaultSleepDays = 3;
+    /// <summary>
+    /// Jornada, en el día vivido (dilatado): qué fracción de los apareamientos de los animales sueltos da cría
+    /// (Simulation.DilatedBreedChance). Con todos, coexisten 57 de 64 semillas contra 63 de 64 con el día normal; con 35%,
+    /// 63 de 64, y los conejos nacen lo mismo que con el día normal (experimentos/dia_dilatado.json). En los corrales, todos.
+    /// </summary>
+    public const double JornadaBreedChance = 0.35;
     /// <summary>Cuánto espera la segunda Z que confirma que se va a dormir.</summary>
     const double SleepConfirmSeconds = 3;
 
@@ -122,7 +132,7 @@ public sealed class GameSession
     bool? furrowMode;       // mientras mantiene X con la azada: true hace surcos, false los deshace
     (int X, int Y)? lastFurrowTile;
     int furrowsMade;        // los que hizo (para las estadísticas)
-    double pendingTicks;
+    double pendingSteps;
     string message = "";
     double messageLeft;
     long sleepFromTick, sleepUntilTick = -1; // durmiendo: desde y hasta qué tick (-1: despierto)
@@ -139,7 +149,12 @@ public sealed class GameSession
                         $"semilla {options.Seed}, avanza {options.AdvanceDays} días");
         // Las búsquedas y la física adelantadas en otros hilos dan lo mismo y aceleran el arranque y las noches (ver
         // Simulation.UseHelperThreads).
-        Sim = new Simulation(options.EditedConfig ?? SimConfig.Load(path), options.Seed) { UseHelperThreads = true };
+        // La fracción de crías solo cuenta con el día dilatado, que se prende en el día vivido de la jornada (RunSteps).
+        Sim = new Simulation(options.EditedConfig ?? SimConfig.Load(path), options.Seed)
+        {
+            UseHelperThreads = true,
+            DilatedBreedChance = JornadaBreedChance,
+        };
         MinutesPerHour = options.MinutesPerHour;
         SleepDays = options.SleepDays;
         ColorGene = Palette.ColorGene(Sim);
@@ -205,8 +220,11 @@ public sealed class GameSession
     /// <summary>El primero de la pareja que está eligiendo (R), o null.</summary>
     public Creature? Chosen { get; private set; }
     public bool Paused { get; private set; }
-    /// <summary>Cuánto avanzó el tick siguiente (0-1), para mover a los seres con fluidez entre ticks.</summary>
-    public double TickFraction => Math.Clamp(pendingTicks, 0, 1);
+    /// <summary>
+    /// Cuánto avanzó el paso siguiente de la simulación (0-1), para mover a los seres con fluidez entre pasos. Sin el día
+    /// dilatado, cada paso es un tick.
+    /// </summary>
+    public double TickFraction => Math.Clamp(pendingSteps, 0, 1);
     /// <summary>Cambió lo que lleva (atrapó o soltó a alguno).</summary>
     public event Action? BagChanged;
     /// <summary>Las poblaciones en el tiempo, desde el día 1 (para los gráficos).</summary>
@@ -248,7 +266,7 @@ public sealed class GameSession
         }
         Sim.SetPlayer(X, Y);
         if (ShopOpen && !NearBarn) ShopOpen = false; // se alejó del granero
-        if (!Paused && !ShopOpen && !InventoryOpen) RunTicks(delta);
+        if (!Paused && !ShopOpen && !InventoryOpen) RunSteps(delta);
         if (Jornada && CheckJornadaClock()) return; // se desmayó: empieza a dormir
         if (sleepConfirmLeft > 0) sleepConfirmLeft -= delta;
         if (fenceMode != null)
@@ -359,33 +377,48 @@ public sealed class GameSession
         return result;
     }
 
-    /// <summary>Ticks por segundo real: 1× (30), o en la jornada los de una hora del día por minuto (~3,1; ver <see cref="MinutesPerHour"/>).</summary>
+    /// <summary>
+    /// Ticks del reloj por segundo real: 1× (30), o en la jornada los de una hora del día por minuto (~3,1; ver
+    /// <see cref="MinutesPerHour"/>).
+    /// </summary>
     double TicksPerRealSecond => Jornada ? Sim.Config.World.TicksPerDay / 24.0 / (60 * MinutesPerHour) : TicksPerSecond;
 
     /// <summary>
-    /// Qué tan rápido pasa el tiempo comparado con 1×: 1, o en la jornada ~0,1. Lo del jugador va a este ritmo, como los
-    /// animales: caminar (<see cref="WalkSpeed"/>) y, en el 3D, el paso y el salto.
+    /// Pasos de la simulación por segundo real: los animales se mueven a este ritmo. A 1× (30), también en la jornada: su
+    /// día es dilatado (<see cref="JornadaDilation"/>). Solo si una hora del día durara menos de ~6 segundos, más.
     /// </summary>
-    public double TimeScale => TicksPerRealSecond / TicksPerSecond;
+    double StepsPerRealSecond => Math.Max(TicksPerRealSecond, TicksPerSecond);
 
     /// <summary>
-    /// Velocidad del jugador ahora (px por segundo real): <see cref="WalkPxPerSecond"/> a 1×; en la jornada, más lento en la
-    /// misma proporción que la simulación (~27 px/s, ~0,2 casillas por segundo), así que comparado con los animales camina
-    /// igual que a 1×.
+    /// El día dilatado de la jornada (Simulation.TimeDilation): pasos por tick del reloj en el día vivido (~9,6, por 30 pasos
+    /// por segundo y ~3,1 ticks; 1 sin la jornada).
+    /// </summary>
+    public double JornadaDilation => StepsPerRealSecond / TicksPerRealSecond;
+
+    /// <summary>
+    /// Qué tan rápido se mueven los animales comparado con 1×: 1 (también en la jornada, por el día dilatado). Lo del jugador
+    /// va a este ritmo: caminar (<see cref="WalkSpeed"/>) y, en el 3D, el paso y el salto.
+    /// </summary>
+    public double TimeScale => StepsPerRealSecond / TicksPerSecond;
+
+    /// <summary>
+    /// Velocidad del jugador ahora (px por segundo real): <see cref="WalkPxPerSecond"/>, como los animales a 1×. (Antes del
+    /// día dilatado, en la jornada caminaba ~10 veces más lento, como todo.)
     /// </summary>
     public float WalkSpeed => (float)(WalkPxPerSecond * TimeScale);
 
-    void RunTicks(double delta)
+    void RunSteps(double delta)
     {
-        pendingTicks += TicksPerRealSecond * delta;
+        Sim.TimeDilation = JornadaDilation; // despierto en la jornada, el día dilatado; si no, 1
+        pendingSteps += StepsPerRealSecond * delta;
         var clock = Stopwatch.StartNew();
-        while (pendingTicks >= 1)
+        while (pendingSteps >= 1)
         {
             Step();
-            pendingTicks -= 1;
+            pendingSteps -= 1;
             if (clock.Elapsed.TotalSeconds > FrameBudgetSeconds)
             {
-                pendingTicks = 0;
+                pendingSteps = 0;
                 break;
             }
         }
@@ -466,6 +499,8 @@ public sealed class GameSession
             return;
         }
         Say($"Jornada: de 5:30 a 23:00, {PaceText}. Duerme en el granero (Z): {SleepDaysText(SleepDays)}.", StartMessageSeconds);
+        GD.Print($"jornada: día dilatado ×{JornadaDilation:0.##} (un tick cada {JornadaDilation:0.##} pasos), " +
+                 $"crías {JornadaBreedChance * 100:0}% de los apareamientos fuera de los corrales");
     }
 
     /// <summary>El tick de las próximas 5:30, más <paramref name="extraDays"/> días.</summary>
@@ -587,6 +622,7 @@ public sealed class GameSession
         messageLeft = 0;
         pennedAtBedtime = Sim.PenPopulation();
         Sim.ClearPlayer(); // está adentro del granero: nadie lo ve
+        Sim.TimeDilation = 1; // la noche y los días dormidos, como siempre (al despertar, RunSteps vuelve a dilatar)
         GD.Print($"jornada: {(fainted ? "se desmaya" : "se duerme")} el día {(int)Sim.Day + 1} a las {ClockHour(Sim.Hour)}; " +
                  $"despierta en el tick {untilTick} ({untilTick - Sim.Tick} ticks)" +
                  (fainted && lostOnFainting.Length > 0 ? $"; pierde {lostOnFainting}" : ""));
@@ -643,7 +679,7 @@ public sealed class GameSession
         if (Sim.Tick < sleepUntilTick) return;
 
         sleepUntilTick = -1;
-        pendingTicks = 0;
+        pendingSteps = 0;
         lateWarned = false;
         (X, Y) = BarnDoor;
         Sim.SetPlayer(X, Y);
@@ -1562,6 +1598,7 @@ public sealed class GameSession
     public void PrintStats()
     {
         int scared = Sim.Creatures.Count(c => c.ThreatIsPlayer), hidden = Sim.Creatures.Count(c => c.ThreatIsPlayer && Sim.InBurrow(c));
+        GD.Print($"Reloj: tick {Sim.Tick}, paso {Sim.Steps}, día dilatado ×{Sim.TimeDilation:0.##} (crías {Sim.DilatedBreedChance:0.##})");
         GD.Print($"Conejos que ven al jugador: {scared} (en su madriguera: {hidden})");
         GD.Print($"En un arbusto (no se dibujan): {Sim.Creatures.Count(c => c.Bush != null && Sim.InBush(c))}");
         var plants = Sim.Creatures.Where(c => c.IsPlant && c.Landed).ToList();

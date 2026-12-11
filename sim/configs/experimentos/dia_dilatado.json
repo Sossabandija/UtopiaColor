@@ -1,0 +1,67 @@
+// Día dilatado en la jornada del juego (2026-12-11). Base: juego.json.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/dia_dilatado.json --variants base,completo,medio,crias65,crias50,crias35
+//
+// Variantes (timeDilation; ver Simulation.TimeDilation): en los días que vive el jugador en la jornada (el día 3 en
+// pantalla, y desde ahí uno de cada 4, de las 5:30 a las 23:00) el reloj avanza un tick cada `factor` pasos. Los animales
+// se mueven y deciden en cada paso (comen, beben, cazan, huyen y crían igual), y sus necesidades, las plantas, las edades,
+// las estaciones y todos los plazos van con el reloj. Los otros días, y las noches, como siempre.
+//   completo  factor 9,6: en el juego, los animales a la velocidad de 1× (30 pasos por segundo) en un día de 17,5 minutos.
+//   medio     factor 4,8: a la mitad de la velocidad de 1×.
+//   crias65   completo, y en sus horas solo 65% de los apareamientos dan cría, fuera de los corrales (breedChance; en los
+//             demás, al que lo intentó se le pasan las ganas como si hubiera criado: tarda lo mismo en volver a intentarlo).
+//   crias50   lo mismo, con 50%.
+//   crias35   lo mismo, con 35%.
+// Pregunta: en el día vivido, los animales recorren 9,6 veces más por cada unidad de hambre (los conejos encuentran comida,
+// pareja y madriguera más fácil; los zorros cazan con menos esfuerzo). ¿Siguen coexistiendo, y cuánto cambian las
+// poblaciones?
+//
+// Resultado (2026-12-11, semillas 1-64; p: McNemar exacto, semilla con semilla; poblaciones: mediana de la razón contra la
+// base, semilla con semilla):
+//
+//              coexisten   p      máx. conejos        máx. zorros         mín. de conejos después
+//                                 1ª / 2ª primavera   1ª / 2ª primavera   del boom, 1ª / 2ª
+//   base         63/64
+//   completo     57/64     0,07   1,60 / 1,49         1,77 / 1,79         0,68 / 0,67
+//   medio        57/64     0,07   1,48 / 1,41         1,65 / 1,78         0,71 / 0,71
+//   crias65      58/64     0,12   1,32 / 1,27         1,77 / 1,75         0,68 / 0,71
+//   crias50      63/64     1,00   1,13 / 1,07         1,68 / 1,59         0,69 / 0,72
+//   crias35      63/64     1,00   0,98 / 0,95         1,55 / 1,59         0,72 / 0,69
+//
+// - En las dos se pierden 7 semillas y se gana 1, y todas por los zorros, en el segundo otoño e invierno (días 65-90). En
+//   la base se extinguen los zorros en una, el día 86.
+// - El día vivido es un día bueno para los dos. Por animal y día, en sus horas (desde el día 6; base / completo / medio):
+//   los conejos nacen 1,10 / 1,70 / 1,57 y mueren de hambre 0,59 / 0,22 / 0,29; los zorros nacen 0,82 / 1,21 / 1,13 y
+//   mueren de hambre 0,63 / 0,12 / 0,18. Encuentran pareja y comida sin gastar tiempo del reloj. El resto del tiempo lo
+//   pagan: los conejos mueren de hambre 0,95 / 0,88 contra 0,69 y los zorros 0,80 / 0,76 contra 0,62.
+// - Se nota sobre todo en primavera: después del día vivido de cada primavera (días 38 y 86) hay 1,4-1,6 veces los conejos
+//   y 1,6-1,9 veces los zorros; 5 días después los conejos bajan a 0,6-0,7 veces y los zorros siguen en 1,3-1,6. Los auges
+//   y las caídas son más grandes, y en el segundo invierno los zorros a veces no se recuperan.
+// - A medias (×4,8) distorsiona casi lo mismo que completo (×9,6): con la mitad de la velocidad, buscar ya casi no les
+//   cuesta tiempo del reloj.
+// - Crías más difíciles en el día vivido (breedChance) devuelven la coexistencia: con 50% y 35% coexisten 63/64, como la
+//   base (cada una pierde 1 semilla y gana 1; los zorros se extinguen el día 86 en la 44 con 50% y el 69 en la 33 con
+//   35%). Con 65% no alcanza (58/64). Con 35%, los conejos nacen en sus horas 1,12 por animal y día (base 1,10) y el resto
+//   del tiempo mueren de hambre 0,71 (base 0,69), y el máximo de conejos de cada primavera es el de la base.
+// - Baja menos de lo que dice el porcentaje (con 35%, los nacimientos de conejos bajan un tercio, no dos tercios): un
+//   intento sin cría no le cuesta comida a ninguno de los dos, y la pareja (que no lo intentó) sigue con ganas.
+// - Lo que sigue distorsionado es la caza: en las horas del día vivido los zorros cazan 0,36 conejos por animal y día
+//   contra 0,19 en la base, mueren de hambre 0,15 contra 0,63 y nacen 1,12 contra 0,82 (con 35%, que también vale para
+//   ellos). Los zorros siguen llegando a 1,5-1,6 veces la base en primavera, y después los conejos bajan a ~0,7 veces.
+//   Con 64 semillas eso no se nota en la coexistencia.
+// Adoptado en el juego (2026-12-11): la jornada usa el día dilatado completo con 35% (GameSession.JornadaBreedChance). En la
+// simulación la opción queda apagada (da exactamente lo mismo que antes).
+{
+  "base": "../juego.json",
+  "days": 100,
+  "runs": 64,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "completo": { "timeDilation": {} },
+    "medio": { "timeDilation": { "factor": 4.8 } },
+    "crias65": { "timeDilation": { "breedChance": 0.65 } },
+    "crias50": { "timeDilation": { "breedChance": 0.5 } },
+    "crias35": { "timeDilation": { "breedChance": 0.35 } }
+  }
+}

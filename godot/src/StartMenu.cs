@@ -351,12 +351,15 @@ public partial class StartMenu : Control
         int ticksPerDay = (Advanced ? preset : defaultPreset)?.World.TicksPerDay ?? DefaultTicksPerDay;
         double minutes = Advanced ? minutesBox.Value : GameSession.DefaultMinutesPerHour;
         int sleepDays = Advanced ? (int)sleepDaysBox.Value : GameSession.DefaultSleepDays;
-        // Cuántas veces más lento que la libre (30 ticks por segundo): una hora del día en `minutes` minutos.
+        // Cuántas veces más lento que en la libre (30 ticks por segundo) va el reloj: una hora del día en `minutes` minutos.
         double slower = GameSession.TicksPerSecond / (ticksPerDay / 24.0 / (60 * minutes));
         modeHint.Text = jornada
             ? $"Vives un día, de 5:30 a 23:00, a {GameSession.JornadaPace(minutes)}, y duermes en el granero (Z): " +
               $"{GameSession.SleepDaysText(sleepDays)}, de fondo. Si a las 23:00 no te has acostado, te desmayas y pierdes lo " +
-              $"que llevas. Todo va ~{slower:0} veces más lento que en la libre, tú también."
+              "que llevas." + (slower > 1
+                  ? $" Tú y los animales se mueven como en la libre, pero el reloj, el hambre y las plantas van ~{slower:0} " +
+                    $"veces más lento; los animales sueltos crían menos ({GameSession.JornadaBreedChance * 100:0}% de las veces)."
+                  : "")
             : $"El tiempo corre sin parar, a 1×: un día dura {GameSession.Decimal(ticksPerDay / GameSession.TicksPerSecond / 60)} " +
               "minutos. Juegas lo que quieras, sin dormir ni desmayarte.";
         viewHint.Text = view3D

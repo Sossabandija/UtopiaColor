@@ -40,6 +40,11 @@ public sealed class SimConfig
     public PenConfig? Pen { get; set; }
     /// <summary>Los precios del granero del juego (no cambian la simulación). Null = los valores por defecto.</summary>
     public ShopConfig? Shop { get; set; }
+    /// <summary>
+    /// Día dilatado programado (ver <see cref="Simulation.TimeDilation"/>), para medir con experimentos lo que hace la jornada
+    /// del juego. Null = nunca (el juego, en la jornada, lo fija él mismo).
+    /// </summary>
+    public TimeDilationConfig? TimeDilation { get; set; }
 
     static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -433,6 +438,12 @@ public sealed class SimConfig
             Check(new[] { shop.StartMoney, shop.StrawberriesPrice, shop.WheatPrice, shop.VegetablePrice, shop.FencePrice,
                           shop.FeederPrice, shop.TroughPrice, shop.FeedPrice, shop.HoePrice, shop.FurrowPrice }.All(v => v >= 0) && shop.FeedPortions >= 1,
                 "shop: los precios y el dinero inicial no pueden ser negativos, y feedPortions ≥ 1.");
+        if (TimeDilation is { } td)
+            Check(td.Factor >= 1 && double.IsFinite(td.Factor) && td.FromDay >= 0 && td.EveryDays >= 1 &&
+                  td.FromHour >= 0 && td.FromHour < td.ToHour && td.ToHour <= 24,
+                "timeDilation: factor ≥ 1, fromDay ≥ 0, everyDays ≥ 1 y 0 ≤ fromHour < toHour ≤ 24.");
+        if (TimeDilation is { } tdb)
+            Check(tdb.BreedChance is > 0 and <= 1, "timeDilation.breedChance debe estar entre 0 (sin incluirlo) y 1.");
 
         if (Seasons is { } ss)
         {
@@ -590,6 +601,27 @@ public sealed class PenConfig
 /// El granero del juego: ahí se vende lo cosechado y se compran cercas (por tramo: el largo del perímetro), comederos,
 /// bebederos y alimento. Precios en monedas; no cambian la simulación.
 /// </summary>
+/// <summary>
+/// Día dilatado programado (ver <see cref="Simulation.TimeDilation"/>): desde el día <see cref="FromDay"/> (0 = el primero),
+/// cada <see cref="EveryDays"/> días, de las <see cref="FromHour"/> a las <see cref="ToHour"/>, el reloj avanza un tick cada
+/// <see cref="Factor"/> pasos. Los valores por defecto son los de la jornada del juego: el jugador vive el día 3 en pantalla
+/// (el 2 contando desde 0) de las 5:30 a las 23:00 y luego uno de cada 4 (1 vivido y 3 durmiendo), a una hora del día por
+/// minuto, y con los animales a la velocidad de 1× son 9,6 pasos por tick (30 por segundo, contra 3,125 ticks).
+/// </summary>
+public sealed class TimeDilationConfig
+{
+    public double Factor { get; set; } = 9.6;
+    public int FromDay { get; set; } = 2;
+    public int EveryDays { get; set; } = 4;
+    public double FromHour { get; set; } = 5.5;
+    public double ToHour { get; set; } = 23;
+    /// <summary>
+    /// En sus horas, qué fracción de los apareamientos da cría (fuera de los corrales; ver
+    /// <see cref="Simulation.DilatedBreedChance"/>). 1 = todos, como siempre.
+    /// </summary>
+    public double BreedChance { get; set; } = 1;
+}
+
 public sealed class ShopConfig
 {
     /// <summary>Monedas al empezar (poco: primero hay que cosechar y vender).</summary>

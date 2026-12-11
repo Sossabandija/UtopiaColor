@@ -226,8 +226,9 @@ public partial class World3D : Node3D
 
     /// <summary>
     /// Pone a cada ser donde está, en la copia del toro más cercana a (<paramref name="focusX"/>, <paramref name="focusY"/>)
-    /// (px). <paramref name="tickFraction"/> (0-1) es cuánto avanzó el tick siguiente: los seres se mueven con su velocidad
-    /// entre un tick y otro, para que se vean fluidos a 60 cuadros por segundo con 30 ticks por segundo.
+    /// (px). <paramref name="tickFraction"/> (0-1) es cuánto avanzó el paso siguiente (sin el día dilatado, el tick): los
+    /// seres se mueven con su velocidad entre un paso y otro, para que se vean fluidos a 60 cuadros por segundo con 30 pasos
+    /// por segundo.
     /// </summary>
     public void Sync(double focusX, double focusY, double tickFraction)
     {
@@ -340,8 +341,10 @@ public partial class World3D : Node3D
 
         // El agua sigue al foco (sus olas dependen de la posición en el mundo, así que no se nota que se mueve).
         water.Position = new Vector3((float)(focusX * UnitsPerPx), WaterY, (float)(focusY * UnitsPerPx));
+        // Las olas van con el reloj: con el día dilatado, cada paso es una fracción de tick (Simulation.ClockProgress).
         double period = sim.Config.World.WavePeriodTicks;
-        waterMaterial.SetShaderParameter("phase", (float)((sim.Tick + tickFraction) % period / period * Mathf.Tau));
+        double clock = sim.Tick + Math.Min(1, sim.ClockProgress + tickFraction / sim.TimeDilation);
+        waterMaterial.SetShaderParameter("phase", (float)(clock % period / period * Mathf.Tau));
     }
 
     /// <summary>

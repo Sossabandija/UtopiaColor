@@ -151,19 +151,23 @@ static class Runner
             {
                 int p = sim.Population(s);
                 if (!sim.HasArrived(s)) continue; // todavía no llega (arrivalDay): ni mínimo ni extinción
-                if (sim.Tick == (long)Math.Round(sim.Config.Species[s].ArrivalDay * ticksPerDay)) min[s] = p; // recién llegó
+                if (sim.ClockAdvanced && sim.Tick == (long)Math.Round(sim.Config.Species[s].ArrivalDay * ticksPerDay)) min[s] = p; // recién llegó
                 if (p < min[s]) min[s] = p;
                 if (p > max[s]) max[s] = p;
                 if (extinct[s] == null && IsExtinct(sim, s, o)) extinct[s] = sim.Day;
             }
 
-            if (sim.Tick % o.SampleEvery == 0) WritePopulations(pop, sim);
-            if (sim.Tick % o.MetricsEvery == 0) metricsCsv.WriteLine(MetricsCsv.Row(sim, metrics.Sample()));
-            if (genes != null && sim.Tick % ticksPerDay == 0) WriteGenes(genes, sim);
-            if (progress != null && sim.Tick % progressEvery == 0)
+            // Con timeDilation hay pasos que no avanzan el reloj: las muestras van por tick del reloj.
+            if (sim.ClockAdvanced)
             {
-                string pops = string.Join(" | ", names.Select((n, s) => $"{n} {sim.Population(s)}"));
-                progress($"día {sim.Day,6:0.0} | {pops} | {sim.Tick / sw.Elapsed.TotalSeconds / 1000:0.0}k ticks/s");
+                if (sim.Tick % o.SampleEvery == 0) WritePopulations(pop, sim);
+                if (sim.Tick % o.MetricsEvery == 0) metricsCsv.WriteLine(MetricsCsv.Row(sim, metrics.Sample()));
+                if (genes != null && sim.Tick % ticksPerDay == 0) WriteGenes(genes, sim);
+                if (progress != null && sim.Tick % progressEvery == 0)
+                {
+                    string pops = string.Join(" | ", names.Select((n, s) => $"{n} {sim.Population(s)}"));
+                    progress($"día {sim.Day,6:0.0} | {pops} | {sim.Tick / sw.Elapsed.TotalSeconds / 1000:0.0}k ticks/s");
+                }
             }
 
             if (ShouldStop(o.Stop, sim, extinct, hasAnimals))

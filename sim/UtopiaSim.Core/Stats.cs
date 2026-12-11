@@ -16,6 +16,8 @@ public sealed class SimStats
         BurrowsDugFleeing = new long[speciesCount];
         BurrowsCollapsed = new long[speciesCount];
         BurrowsAged = new long[speciesCount];
+        BushChecks = new long[speciesCount];
+        BushFlushed = new long[speciesCount];
     }
 
     /// <summary>Nacimientos por especie (semillas y crías; no cuenta la población inicial).</summary>
@@ -53,6 +55,12 @@ public sealed class SimStats
 
     /// <summary>De esas, las que se derrumbaron por el tiempo (collapse.halfLifeDays).</summary>
     public long[] BurrowsAged { get; }
+
+    /// <summary>Arbustos que revisó cada especie de cazador (dilatedPatrol).</summary>
+    public long[] BushChecks { get; }
+
+    /// <summary>Por especie de presa (dilatedHide): los que estaban quietos en un arbusto cuando un cazador lo revisó.</summary>
+    public long[] BushFlushed { get; }
 }
 
 /// <summary>

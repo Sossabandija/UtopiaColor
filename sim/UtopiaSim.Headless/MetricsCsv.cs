@@ -56,6 +56,8 @@ static class MetricsCsv
     ///   {especie con collapse}_burrows_aged_per_day (derrumbadas por el tiempo), _ruins (ruinas que impiden cavar cerca)
     ///   con tierra revuelta: tilled_tiles (casillas con lugar extra para plantas), tilled_extra_plants (plantas extra que caben)
     ///   {especie con cobertura}_in_cover (fracción escondida en una planta grande)
+    ///   {especie con dilatedHide}_hiding (fracción escondida, despierta, en un arbusto) y _flushed_per_day (sorprendidos en un
+    ///   arbusto revisado); {especie con dilatedPatrol}_bush_checks_per_day (arbustos que revisó)
     ///   con estaciones: season (índice en seasons.list, desde 0)
     ///   con world.fertility: plants_fertile, plants_cultivable, plants_sterile (plantas establecidas en cada suelo) y
     ///   fill_fertile, fill_cultivable, fill_sterile (qué parte del lugar para plantas de ese suelo está ocupada)
@@ -99,6 +101,8 @@ static class MetricsCsv
         foreach (var sp in Collapsing(sim)) cols.AddRange([$"{sp.Name}_burrows_aged_per_day", $"{sp.Name}_ruins"]);
         if (Tills(sim)) cols.AddRange(["tilled_tiles", "tilled_extra_plants"]);
         foreach (var sp in sim.Species.Where(sp => sim.HasCover(sp.Index))) cols.Add($"{sp.Name}_in_cover");
+        foreach (var sp in sim.Species.Where(sp => sp.Config.DilatedHide != null)) cols.AddRange([$"{sp.Name}_hiding", $"{sp.Name}_flushed_per_day"]);
+        foreach (var sp in sim.Species.Where(sp => sp.Config.DilatedPatrol != null)) cols.Add($"{sp.Name}_bush_checks_per_day");
         if (sim.Config.Seasons != null) cols.Add("season");
         if (sim.Config.World.Fertility != null)
             cols.AddRange(["plants_fertile", "plants_cultivable", "plants_sterile", "fill_fertile", "fill_cultivable", "fill_sterile"]);
@@ -190,6 +194,12 @@ static class MetricsCsv
         }
         foreach (var sp in sim.Species.Where(sp => sim.HasCover(sp.Index)))
             cells.Add(double.IsNaN(m.InCover[sp.Index]) ? "" : F(m.InCover[sp.Index]));
+        foreach (var sp in sim.Species.Where(sp => sp.Config.DilatedHide != null))
+        {
+            cells.Add(double.IsNaN(m.Hiding[sp.Index]) ? "" : F(m.Hiding[sp.Index]));
+            cells.Add(F(m.BushFlushed[sp.Index] / days));
+        }
+        foreach (var sp in sim.Species.Where(sp => sp.Config.DilatedPatrol != null)) cells.Add(F(m.BushChecks[sp.Index] / days));
         if (sim.Config.Seasons != null) cells.Add(m.Season.ToString(Inv));
         if (m.PlantsBySoil is { } bySoil && m.SoilFill is { } fill)
         {

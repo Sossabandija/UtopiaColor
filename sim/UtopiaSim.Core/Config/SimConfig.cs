@@ -227,6 +227,19 @@ public sealed class SimConfig
                 Check(iw.MinRest is >= 0 and <= 1 && iw.Seasons.All(seasonNames.Contains),
                     $"{who}: idleWander necesita minRest entre 0 y 1, y seasons solo puede tener estaciones de seasons.");
             }
+            if (s.DilatedHide is { } dh)
+            {
+                Check(World.Forest != null, $"{who}: dilatedHide necesita world.forest (los arbustos).");
+                Check(dh.MinFood is >= 0 and <= 1 && dh.MinWater is >= 0 and <= 1 && dh.SearchTiles > 0 &&
+                      dh.InvisibleSteps is null or >= 0 && dh.CalmSteps is null or >= 0 && dh.Stages >= 0,
+                    $"{who}: dilatedHide necesita minFood y minWater entre 0 y 1, searchTiles > 0, y invisibleSteps, calmSteps y stages ≥ 0.");
+            }
+            if (s.DilatedPatrol is { } patrol)
+            {
+                Check(World.Forest != null, $"{who}: dilatedPatrol necesita world.forest (los arbustos).");
+                Check(patrol.MinWater is >= 0 and <= 1 && patrol.SearchTiles > 0 && patrol.RecheckSteps >= 0 && patrol.InspectTiles > 0,
+                    $"{who}: dilatedPatrol necesita minWater entre 0 y 1, searchTiles e inspectTiles > 0, y recheckSteps ≥ 0.");
+            }
             Check(s.PredationHalfWidth is null or > 0, $"{who}: predationHalfWidth debe ser positivo.");
             Check(s.PredationHalfWidth == null || s.Kind == SpeciesKind.Animal, $"{who}: predationHalfWidth es solo para animales.");
             if (s.OldPrey is { } op)
@@ -286,8 +299,8 @@ public sealed class SimConfig
                 Check(s.DigestDays == 0 && s.MateRangeTiles == null && s.DietGene == null && s.Territory == null && s.Burrows == null && s.Cover == null &&
                       s.Epigenetics == null && s.Sleep == null && s.ForestVisionTiles == null && s.FoodMemory == null && s.WanderGene == null &&
                       s.BreedCooldownDays == 0 && s.IdleWander == null && s.DigestMinFood == 0 && s.Explore == null &&
-                      s.FoodChoice == FoodChoice.Nearest,
-                    $"{who}: digestDays, mateRangeTiles, dietGene, territory, burrows, cover, epigenetics, sleep, forestVisionTiles, foodMemory, wanderGene, breedCooldownDays, idleWander, digestMinFood, explore y foodChoice son solo para animales.");
+                      s.FoodChoice == FoodChoice.Nearest && s.DilatedHide == null && s.DilatedPatrol == null,
+                    $"{who}: digestDays, mateRangeTiles, dietGene, territory, burrows, cover, epigenetics, sleep, forestVisionTiles, foodMemory, wanderGene, breedCooldownDays, idleWander, digestMinFood, explore, foodChoice, dilatedHide y dilatedPatrol son solo para animales.");
             }
             else
             {
@@ -852,6 +865,16 @@ public sealed class SpeciesConfig
     /// <summary>Animales: de vez en cuando van de excursión a un punto lejano (ver <see cref="ExploreConfig"/>). Null = no.</summary>
     public ExploreConfig? Explore { get; set; }
     /// <summary>
+    /// Animales (presas), solo con el día dilatado (Simulation.TimeDilation): en su tiempo libre se esconden en un arbusto,
+    /// y de a poco dejan de verse y de vigilar (ver <see cref="DilatedHideConfig"/>). Null = no.
+    /// </summary>
+    public DilatedHideConfig? DilatedHide { get; set; }
+    /// <summary>
+    /// Animales (cazadores), solo con el día dilatado (Simulation.TimeDilation): satisfechos pasean en vez de ir a tomar agua,
+    /// y con hambre y sin presa a la vista revisan arbustos (ver <see cref="DilatedPatrolConfig"/>). Null = no.
+    /// </summary>
+    public DilatedPatrolConfig? DilatedPatrol { get; set; }
+    /// <summary>
     /// Animales: solo crían con al menos esta comida (0-1). Con menos, no buscan pareja y no aceptan a quien los busca.
     /// 0 = siempre, como el original (tener una cría le quita a cada padre 1/3 de su comida).
     /// </summary>
@@ -1344,6 +1367,69 @@ public sealed class ExploreConfig
     /// False = una dirección al azar.
     /// </summary>
     public bool TowardEmpty { get; set; }
+}
+
+/// <summary>
+/// Esconderse en arbustos (world.forest), solo con el día dilatado (Simulation.TimeDilation mayor que 1). Tiene tiempo libre
+/// cuando lo más urgente es la comida o el agua (no la pareja, el peligro, sus crías ni el sueño), las dos están en minFood y
+/// minWater o más, y no está en un corral: entonces, en su turno de re-buscar, reclama el arbusto con cupo más cercano a menos
+/// de searchTiles (el cupo es el de dormir, world.forest.bushCapacity), va hacia él y al llegar (a bushEnterTiles) se queda
+/// quieto. Desde que llega corren dos relojes, en pasos (Simulation.Steps: tiempo de los animales, no del reloj del día): la
+/// distancia desde la que lo ven baja de la normal a 0 en invisibleSteps pasos, y la distancia a la que él ve a sus
+/// depredadores y al jugador baja de su visión normal a 0 en calmSteps pasos (ya no los ve ni les teme). Si ve a uno lo
+/// bastante cerca para huir, huye. Si un cazador revisa su arbusto (dilatedPatrol), los dos relojes vuelven a empezar. Sale
+/// del arbusto al dejar de tener tiempo libre o al terminar el día dilatado; si le toca dormir y duerme en arbustos, se
+/// duerme ahí mismo, con sus relojes.
+/// </summary>
+public sealed class DilatedHideConfig
+{
+    /// <summary>Tiempo libre solo con la comida en esto o más (0-1).</summary>
+    public double MinFood { get; set; } = 0.7;
+    /// <summary>Tiempo libre solo con el agua en esto o más (0-1).</summary>
+    public double MinWater { get; set; } = 0.7;
+    /// <summary>Hasta qué distancia (casillas) busca un arbusto con cupo. Si no hay, sigue como siempre.</summary>
+    public double SearchTiles { get; set; } = 8;
+    /// <summary>
+    /// Pasos en el arbusto hasta que nadie lo ve (a 30 pasos por segundo, 300 son 10 s). 0 = apenas llega; null = nunca (se
+    /// lo ve como siempre).
+    /// </summary>
+    public int? InvisibleSteps { get; set; } = 300;
+    /// <summary>Pasos en el arbusto hasta que deja de ver a sus depredadores y al jugador. 0 = apenas llega; null = nunca.</summary>
+    public int? CalmSteps { get; set; } = 600;
+    /// <summary>
+    /// Cómo bajan las dos distancias: 0 = parejas en el tiempo (lineal); k = a saltos, en k periodos iguales (con 1, de golpe
+    /// al final del plazo).
+    /// </summary>
+    public int Stages { get; set; }
+    /// <summary>
+    /// Los que duermen en un arbusto (species.sleep) también, con sus relojes desde que se durmieron ahí (o desde que llegaron
+    /// a esconderse, si se durmieron escondidos).
+    /// </summary>
+    public bool Asleep { get; set; } = true;
+}
+
+/// <summary>
+/// Cazadores, solo con el día dilatado (Simulation.TimeDilation mayor que 1). Con wander, satisfechos (digiriendo, o
+/// esperando tras una caza fallida) y con el agua en minWater o más, pasean (deambulan) en vez de ir a tomar agua. Con
+/// checkBushes, si lo más urgente es la comida y no ven presa, en su turno de re-buscar eligen el arbusto más cercano a
+/// menos de searchTiles que ningún cazador haya revisado en los últimos recheckSteps pasos, y van hacia él; al llegar a
+/// inspectTiles lo revisan: a los que se escondían ahí (dilatedHide) se les reinician los relojes (se los ve y ven como
+/// siempre), y el cazador vuelve a buscar presa en el acto.
+/// </summary>
+public sealed class DilatedPatrolConfig
+{
+    /// <summary>Satisfecho, pasea en vez de ir a tomar agua.</summary>
+    public bool Wander { get; set; } = true;
+    /// <summary>Pasea solo con el agua en esto o más (0-1); con menos, va a tomar agua.</summary>
+    public double MinWater { get; set; } = 0.7;
+    /// <summary>Con hambre y sin presa a la vista, revisa arbustos.</summary>
+    public bool CheckBushes { get; set; } = true;
+    /// <summary>Hasta qué distancia (casillas) elige el arbusto que va a revisar.</summary>
+    public double SearchTiles { get; set; } = 8;
+    /// <summary>Un arbusto revisado no se vuelve a elegir por estos pasos (900 son 30 s a 30 pasos por segundo).</summary>
+    public int RecheckSteps { get; set; } = 900;
+    /// <summary>A qué distancia (casillas) del arbusto lo revisa.</summary>
+    public double InspectTiles { get; set; } = 0.5;
 }
 
 public sealed class IdleWanderConfig

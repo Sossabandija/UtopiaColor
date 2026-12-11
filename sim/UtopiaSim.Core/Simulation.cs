@@ -633,13 +633,62 @@ public sealed partial class Simulation
     bool CoverStillThere(Creature c) =>
         c.CoverPlant is { Dead: false } p && p.PlantSize >= c.Def.Config.Cover!.MinPlantSize;
 
-    /// <summary>¿Lo ve un cazador a <paramref name="distance"/> px? Escondido en una planta, solo a cover.visibleTiles o menos.</summary>
-    bool HiddenFrom(Creature prey, double distance) =>
-        prey.CoverPlant != null && distance > prey.Def.Config.Cover!.VisibleTiles * Map.TileSize && InCover(prey);
+    /// <summary>
+    /// ¿Se le esconde <paramref name="prey"/> a <paramref name="hunter"/>, que está a <paramref name="distance"/> px?
+    /// Escondido en una planta, solo se lo ve a cover.visibleTiles o menos; quieto en un arbusto en el día dilatado
+    /// (dilatedHide), solo a la fracción <see cref="BushVisibility"/> de la distancia a la que se lo vería normalmente.
+    /// </summary>
+    bool HiddenFrom(Creature hunter, Creature prey, double distance) =>
+        prey.CoverPlant != null && distance > prey.Def.Config.Cover!.VisibleTiles * Map.TileSize && InCover(prey) ||
+        prey.BushSince >= 0 && HiddenInBush(hunter, prey, distance);
 
-    /// <summary>¿Puede <paramref name="hunter"/> ver a <paramref name="prey"/> (aunque esté escondido en una planta)?</summary>
+    bool HiddenInBush(Creature hunter, Creature prey, double distance)
+    {
+        double visible = BushVisibility(prey);
+        if (visible >= 1) return false;
+        if (visible <= 0) return true;
+        // A lo que lo vería normalmente: hasta la visión del cazador y, si la presa está en el bosque, su visión en el bosque.
+        double sight = VisionOf(hunter);
+        if (forestTile != null && ForestAt(prey.X, prey.Y)) sight = Math.Min(sight, forestVisionPx[hunter.Species]);
+        return distance > visible * sight;
+    }
+
+    /// <summary>¿Puede <paramref name="hunter"/> ver a <paramref name="prey"/> (aunque esté escondido en una planta o un arbusto)?</summary>
     public bool CanSpot(Creature hunter, Creature prey) =>
-        !HiddenFrom(prey, Map.LoopDistance(hunter.X, hunter.Y, prey.X, prey.Y));
+        !HiddenFrom(hunter, prey, Map.LoopDistance(hunter.X, hunter.Y, prey.X, prey.Y));
+
+    /// <summary>
+    /// Con dilatedHide, en el día dilatado y quieto en un arbusto: qué fracción le queda de la distancia normal a la que lo
+    /// ven (1 = como siempre, 0 = nadie lo ve). Si no, 1.
+    /// </summary>
+    public double BushVisibility(Creature c) =>
+        HidesInBush(c) is { } h ? Fading(Steps - c.BushSince, h.InvisibleSteps, h.Stages) : 1;
+
+    /// <summary>
+    /// Con dilatedHide, en el día dilatado y quieto en un arbusto: qué fracción le queda de su visión normal para ver a sus
+    /// depredadores y al jugador (1 = la de siempre, 0 = no los ve ni les teme). Si no, 1.
+    /// </summary>
+    public double BushAlertness(Creature c) =>
+        HidesInBush(c) is { } h ? Fading(Steps - c.BushSince, h.CalmSteps, h.Stages) : 1;
+
+    /// <summary>
+    /// Su dilatedHide, si ahora le corren los relojes: es día dilatado y está quieto en un arbusto, escondido (o dormido, con
+    /// dilatedHide.asleep). Si no, null.
+    /// </summary>
+    DilatedHideConfig? HidesInBush(Creature c) =>
+        c.BushSince >= 0 && timeDilation > 1 && c.Def.Config.DilatedHide is { } h && (c.HidingInBush || h.Asleep && c.Asleep) ? h : null;
+
+    /// <summary>
+    /// Baja de 1 a 0 en <paramref name="steps"/> pasos (null = nunca baja; 0 = de inmediato): parejo o, con
+    /// <paramref name="stages"/>, a saltos, en ese número de periodos iguales.
+    /// </summary>
+    internal static double Fading(long elapsed, int? steps, int stages)
+    {
+        if (steps is not int n) return 1;
+        if (elapsed >= n) return 0;
+        if (stages > 0) return 1 - (double)(elapsed * stages / n) / stages; // los periodos ya cumplidos
+        return 1 - (double)elapsed / n;
+    }
 
     /// <summary>¿Tiene esta especie dónde esconderse (zona de refugio, madrigueras o plantas)?</summary>
     public bool HasRefuge(int species) => refuges[species].Config != null || burrows[species] != null || HasCover(species);
@@ -1732,6 +1781,7 @@ public sealed partial class Simulation
         alive[c.Species]--;
         if (c.Partner != null) Unpair(c);
         if (c.SleepPlace != SleepPlace.None) StopSleeping(c, keepBurrow: false);
+        if (c.HidingInBush) StopHiding(c);
         if (c.Burrow != null) LeaveBurrow(c);
         if (c.CoverPlant != null) LeaveCover(c); // si muere una planta con escondidos, ellos la sueltan al notarlo
         if (c.Cave != null) LeaveCave(c);
@@ -1854,6 +1904,7 @@ public sealed partial class Simulation
             c.Cave = best;
             best.Claims++;
             if (c.SleepPlace != SleepPlace.None) StopSleeping(c, keepBurrow: false);
+            if (c.HidingInBush) StopHiding(c);
             if (c.Burrow != null) LeaveBurrow(c);
             if (c.CoverPlant != null) LeaveCover(c);
             c.FleeDigging = false;
@@ -2041,6 +2092,7 @@ public sealed partial class Simulation
         if (c.SleepPlace == SleepPlace.None) ChooseSleepPlace(c, s);
         if (c.SleepPlace == SleepPlace.Open || AtSleepPlace(c))
         {
+            if (c.SleepPlace == SleepPlace.Bush && c.BushSince < 0) c.BushSince = Steps; // quieto en su arbusto desde ahora
             FallAsleep(c);
             return;
         }
@@ -2180,6 +2232,147 @@ public sealed partial class Simulation
         if (c.SleepPlace == SleepPlace.Burrow && c.Burrow != null && !keepBurrow) LeaveBurrow(c);
         c.SleepPlace = SleepPlace.None;
         c.Asleep = false;
+        c.BushSince = -1;
+    }
+
+    // ------------------------------------------------------------------ esconderse y revisar arbustos (día dilatado)
+
+    /// <summary>
+    /// dilatedHide: ¿tiene tiempo libre? Lo más urgente es la comida o el agua, las dos están en minFood y minWater o más, y
+    /// anda suelto.
+    /// </summary>
+    bool HasFreeTime(Creature c, DilatedHideConfig h, int next) =>
+        next is Need.Food or Need.Water && c.Needs[Need.Food] >= h.MinFood && c.Needs[Need.Water] >= h.MinWater &&
+        !c.Domesticated && !(HasPens && InPen(c));
+
+    /// <summary>
+    /// dilatedHide: reclama el arbusto con cupo más cercano a menos de searchTiles (el cupo es el de dormir) y empieza a
+    /// esconderse. False si no hay ninguno.
+    /// </summary>
+    bool ClaimHidingBush(Creature c, DilatedHideConfig h)
+    {
+        double best = h.SearchTiles * Map.TileSize;
+        Bush? result = null;
+        foreach (var b in bushes)
+        {
+            if (!b.HasRoom) continue;
+            if (HasPens && EnclosureId(b.X, b.Y) != EnclosureId(c)) continue; // al otro lado de la cerca
+            double d = Map.LoopDistance(c.X, c.Y, b.X, b.Y);
+            if (d < best) (best, result) = (d, b);
+        }
+        if (result == null) return false;
+        result.Claims++;
+        c.Bush = result;
+        c.HidingInBush = true;
+        return true;
+    }
+
+    /// <summary>dilatedHide: va a su arbusto y, al llegar, se queda quieto ahí; desde ese paso corren sus relojes.</summary>
+    void HideInBush(Creature c, int next)
+    {
+        var b = c.Bush!;
+        c.TargetKind = TargetKind.Bush;
+        c.TargetCreature = null;
+        c.TargetPoint = new Vec2(b.X, b.Y);
+        if (Map.LoopDistance(c.X, c.Y, b.X, b.Y) <= Config.World.Forest!.BushEnterTiles * Map.TileSize)
+        {
+            if (c.BushSince < 0)
+            {
+                c.BushSince = Steps;
+                (c.Vx, c.Vy) = (0, 0); // se detiene ahí, sin seguir de largo por el impulso
+            }
+            c.Intent = Intent.None;
+            return;
+        }
+        Pathfind(c, next);
+    }
+
+    /// <summary>Deja de esconderse: suelta su arbusto.</summary>
+    static void StopHiding(Creature c)
+    {
+        c.Bush!.Claims--;
+        c.Bush = null;
+        c.HidingInBush = false;
+        c.BushSince = -1;
+        if (c.TargetKind == TargetKind.Bush) c.TargetKind = TargetKind.None;
+    }
+
+    /// <summary>Escondido, le toca dormir: se duerme en el mismo arbusto (lo sigue reclamando y sus relojes siguen).</summary>
+    static void HideToSleep(Creature c)
+    {
+        c.HidingInBush = false;
+        c.SleepPlace = SleepPlace.Bush;
+        c.TargetPoint = new Vec2(c.Bush!.X, c.Bush.Y);
+    }
+
+    /// <summary>Despierta en su arbusto con tiempo libre: se queda escondido ahí (lo sigue reclamando y sus relojes siguen).</summary>
+    static void WakeHidden(Creature c)
+    {
+        c.SleepPlace = SleepPlace.None;
+        c.Asleep = false;
+        c.HidingInBush = true;
+    }
+
+    /// <summary>
+    /// dilatedPatrol: con hambre y sin presa a la vista, va a revisar un arbusto (lo elige en su turno de re-buscar); al
+    /// llegar lo revisa y vuelve a buscar presa. Sin arbusto que revisar, deambula.
+    /// </summary>
+    void Patrol(Creature c, DilatedPatrolConfig p)
+    {
+        var b = c.PatrolBush;
+        if (b != null && b.CheckedStep >= Steps - p.RecheckSteps) b = c.PatrolBush = null; // otro lo revisó hace poco
+        if (b == null && IsBucketTick(c)) b = c.PatrolBush = NearestUncheckedBush(c, p);
+        if (b == null)
+        {
+            SetTarget(c, null);
+            return;
+        }
+        if (Map.LoopDistance(c.X, c.Y, b.X, b.Y) <= p.InspectTiles * Map.TileSize)
+        {
+            InspectBush(c, b);
+            c.PatrolBush = null;
+            Search(c, Need.Food); // los que se escondían ahí ya se ven
+            return;
+        }
+        c.TargetKind = TargetKind.Bush;
+        c.TargetCreature = null;
+        c.TargetPoint = new Vec2(b.X, b.Y);
+    }
+
+    /// <summary>dilatedPatrol: el arbusto más cercano a menos de searchTiles que nadie revisó en los últimos recheckSteps pasos.</summary>
+    Bush? NearestUncheckedBush(Creature c, DilatedPatrolConfig p)
+    {
+        double best = p.SearchTiles * Map.TileSize;
+        long recent = Steps - p.RecheckSteps;
+        Bush? result = null;
+        foreach (var b in bushes)
+        {
+            if (b.CheckedStep >= recent) continue;
+            if (HasPens && EnclosureId(b.X, b.Y) != EnclosureId(c)) continue; // al otro lado de la cerca
+            double d = Map.LoopDistance(c.X, c.Y, b.X, b.Y);
+            if (d < best) (best, result) = (d, b);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// dilatedPatrol: <paramref name="hunter"/> revisa el arbusto: a sus presas que estaban quietas en él se les reinician los
+    /// relojes (dilatedHide): se las ve, y ven, como siempre.
+    /// </summary>
+    void InspectBush(Creature hunter, Bush b)
+    {
+        b.CheckedStep = Steps;
+        Stats.BushChecks[hunter.Species]++;
+        // Quietas en el arbusto están a bushEnterTiles de él; una casilla más, por si algo las movió un poco.
+        grid.CollectOverlapping(b.X, b.Y, (Config.World.Forest!.BushEnterTiles + 1) * Map.TileSize, cellBuffer);
+        foreach (int s in foodSpecies[hunter.Species])
+            foreach (int cell in cellBuffer)
+                foreach (var o in grid.Cell(s, cell))
+                {
+                    if (o.Dead || o.Bush != b || o.BushSince < 0) continue;
+                    o.BushSince = Steps;
+                    if (o.Def.Config.DilatedHide != null) Stats.BushFlushed[o.Species]++;
+                }
     }
 
     // ------------------------------------------------------------------ el jugador (juego)
@@ -2234,6 +2427,7 @@ public sealed partial class Simulation
     {
         if (!CanCapture(c)) throw new InvalidOperationException($"No se puede atrapar a {c.Name}.");
         if (c.SleepPlace != SleepPlace.None) StopSleeping(c, keepBurrow: false);
+        if (c.HidingInBush) StopHiding(c);
         if (c.Burrow != null) LeaveBurrow(c);
         if (c.CoverPlant != null) LeaveCover(c);
         c.FleeDigging = false;
@@ -2437,7 +2631,25 @@ public sealed partial class Simulation
         bool idle = !explores && next == Need.Rest && c.Def.Config.IdleWander is { } iw && c.Needs[Need.Rest] >= iw.MinRest && InSeason(iw.Seasons) &&
                     !(HasPens && InPen(c));
         bool sleeps = sleepPlaces[c.Species] != 0 && next == Need.Rest && !idle && !explores && !(HasPens && InPen(c));
-        if (c.SleepPlace != SleepPlace.None && !sleeps) StopSleeping(c, keepBurrow: next == Need.Safety);
+        // Día dilatado: con tiempo libre, se esconde en un arbusto (dilatedHide) o, satisfecho, pasea (dilatedPatrol).
+        bool hideTime = timeDilation > 1 && !explores && !idle && !sleeps && c.Def.Config.DilatedHide is { } dh && HasFreeTime(c, dh, next);
+        bool strolls = timeDilation > 1 && !explores && !idle && !sleeps && !hideTime && c.Def.Config.DilatedPatrol is { Wander: true } dp &&
+                       next == Need.Water && (skip & 1 << Need.Food) != 0 && c.Needs[Need.Water] >= dp.MinWater;
+        if (c.HidingInBush && !hideTime)
+        {
+            if (sleeps && (sleepPlaces[c.Species] & 1 << (int)SleepPlace.Bush) != 0) HideToSleep(c); // se duerme ahí mismo
+            else
+            {
+                StopHiding(c);
+                c.TopNeed = -1; // decide de nuevo qué hacer
+            }
+        }
+        if (c.SleepPlace != SleepPlace.None && !sleeps)
+        {
+            if (hideTime && c.SleepPlace == SleepPlace.Bush) WakeHidden(c); // despierta con tiempo libre: se queda escondido ahí
+            else StopSleeping(c, keepBurrow: next == Need.Safety);
+        }
+        bool hides = hideTime && (c.HidingInBush || IsBucketTick(c) && ClaimHidingBush(c, c.Def.Config.DilatedHide!));
         if (next != Need.Safety)
         {
             // El peligro ya no es lo más urgente: sale de donde estaba escondido (salvo que se quede a dormir en su madriguera).
@@ -2460,13 +2672,20 @@ public sealed partial class Simulation
         {
             Pathfind(c, next); // hacia el punto de su excursión
         }
-        else if (idle)
+        else if (idle || strolls)
         {
             IdleWander(c);
+        }
+        else if (hides)
+        {
+            HideInBush(c, next);
         }
         else
         {
             if (IsBucketTick(c) || next != c.TopNeed || research) Search(c, next);
+            if (next == Need.Food && c.TargetKind is TargetKind.None or TargetKind.Bush && timeDilation > 1 &&
+                c.Def.Config.DilatedPatrol is { CheckBushes: true } patrol)
+                Patrol(c, patrol);
             Pathfind(c, next);
         }
         c.TopNeed = next;
@@ -2587,7 +2806,15 @@ public sealed partial class Simulation
         if (IsBucketTick(c))
         {
             double sight = VisionOf(c);
-            c.Predator = c.SearchTick == Steps && c.PrePredator is not { Dead: true }
+            double alert = c.BushSince >= 0 ? BushAlertness(c) : 1;
+            if (alert < 1)
+            {
+                // Quieto en un arbusto en el día dilatado (dilatedHide): vigila menos lejos. Lo busca este hilo (el ayudante
+                // buscó con la visión de siempre).
+                sight *= alert;
+                c.Predator = FindNearest(c, predatorSpecies[c.Species], requireEdible: false, sight, bySight: true);
+            }
+            else c.Predator = c.SearchTick == Steps && c.PrePredator is not { Dead: true }
                 ? c.PrePredator // lo buscó un ayudante (UseHelperThreads): el mismo resultado
                 : FindNearest(c, predatorSpecies[c.Species], requireEdible: false, sight, bySight: true);
             c.ThreatIsPlayer = false;
@@ -2897,7 +3124,7 @@ public sealed partial class Simulation
                     double d = Map.LoopDistance(self.X, self.Y, other.X, other.Y);
                     if (d >= best) continue;
                     if (d > sightCut && ForestAt(other.X, other.Y)) continue; // en el bosque: de lejos no se lo ve
-                    if (requireEdible && HiddenFrom(other, d)) continue; // escondido en una planta: no lo ve
+                    if (requireEdible && HiddenFrom(self, other, d)) continue; // escondido en una planta o un arbusto: no lo ve
                     if (requireEdible && BestMeal(self, other, out _) == MealKind.None) continue;
                     best = d;
                     result = other;
@@ -2994,7 +3221,7 @@ public sealed partial class Simulation
                     if (other.Fruits > 0 && fruitCalories > most) most = fruitCalories;
                     if (most / Math.Max(d, reach) < bestValue) continue;
                     if (d > sightCut && ForestAt(other.X, other.Y)) continue; // en el bosque: de lejos no se lo ve
-                    if (HiddenFrom(other, d)) continue; // escondido en una planta: no lo ve
+                    if (HiddenFrom(self, other, d)) continue; // escondido en una planta o un arbusto: no lo ve
                     if (BestMeal(self, other, out double calories) == MealKind.None) continue;
                     double value = calories / Math.Max(d, reach);
                     if (value < bestValue || (value == bestValue && d >= bestDistance)) continue;
@@ -3029,7 +3256,7 @@ public sealed partial class Simulation
             if (other == self || other.Dead || Array.IndexOf(foodSpecies[self.Species], other.Species) < 0) continue;
             if (HasPens && !SameSide(self, other)) continue;
             double d = Map.LoopDistance(self.X, self.Y, other.X, other.Y);
-            if (d >= range || (d > sightCut && ForestAt(other.X, other.Y)) || HiddenFrom(other, d)) continue;
+            if (d >= range || (d > sightCut && ForestAt(other.X, other.Y)) || HiddenFrom(self, other, d)) continue;
             if (BestMeal(self, other, out double calories) == MealKind.None) continue;
             double value = calories / Math.Max(d, reach);
             if (other == found) (foundValue, foundDistance) = (value, d);
@@ -3332,7 +3559,7 @@ public sealed partial class Simulation
         }
 
         Intent it = Intent.None;
-        if (need <= Need.Mate || need == Need.Care || c.TargetKind is TargetKind.Refuge or TargetKind.Cave or TargetKind.Sleep or TargetKind.Explore)
+        if (need <= Need.Mate || need == Need.Care || c.TargetKind is TargetKind.Refuge or TargetKind.Cave or TargetKind.Sleep or TargetKind.Explore or TargetKind.Bush)
         {
             GetTargetPosition(c, m.LookAheadTicks, out double tx, out double ty);
             double sx = c.X + m.LookAheadTicks * c.Vx, sy = c.Y + m.LookAheadTicks * c.Vy;

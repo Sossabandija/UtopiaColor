@@ -287,7 +287,11 @@ public sealed partial class Simulation
             var b = bushes[i];
             if (!closed(b.X, b.Y)) continue;
             foreach (var c in creatures)
-                if (c.Bush == b) StopSleeping(c, keepBurrow: false);
+            {
+                if (c.Bush == b && c.HidingInBush) StopHiding(c);
+                else if (c.Bush == b) StopSleeping(c, keepBurrow: false);
+                if (c.PatrolBush == b) c.PatrolBush = null;
+            }
             bushes.RemoveAt(i);
         }
         foreach (var c in creatures)

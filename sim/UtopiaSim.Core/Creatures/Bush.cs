@@ -22,4 +22,6 @@ public sealed class Bush
     /// <summary>Cuántos lo reclamaron para dormir: los que duermen en él y los que van en camino.</summary>
     public int Claims { get; internal set; }
     public bool HasRoom => Claims < Capacity;
+    /// <summary>Con dilatedPatrol: el paso (Simulation.Steps) en que lo revisó un cazador por última vez. long.MinValue = nunca.</summary>
+    public long CheckedStep { get; internal set; } = long.MinValue;
 }

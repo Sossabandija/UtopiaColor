@@ -176,8 +176,20 @@ public sealed class Creature
     public SleepPlace SleepPlace { get; internal set; }
     /// <summary>Con species.sleep: duerme (llegó o no aguantó más); se queda quieto hasta que otra necesidad pese más.</summary>
     public bool Asleep { get; internal set; }
-    /// <summary>Con species.sleep: el arbusto que reclamó para dormir (duerme en él o va hacia él). Null = ninguno.</summary>
+    /// <summary>
+    /// Con species.sleep: el arbusto que reclamó para dormir (duerme en él o va hacia él); con dilatedHide, también el que
+    /// reclamó para esconderse (<see cref="HidingInBush"/>). Null = ninguno.
+    /// </summary>
     public Bush? Bush { get; internal set; }
+    /// <summary>Con dilatedHide: se esconde en su arbusto (<see cref="Bush"/>; está en él o va hacia él), despierto.</summary>
+    public bool HidingInBush { get; internal set; }
+    /// <summary>
+    /// Desde qué paso (Simulation.Steps) está quieto en su arbusto, escondido o durmiendo, o desde que un cazador lo revisó
+    /// (dilatedPatrol). -1 = no está quieto en uno. Con dilatedHide, sus relojes corren desde aquí.
+    /// </summary>
+    public long BushSince { get; internal set; } = -1;
+    /// <summary>Con dilatedPatrol: el arbusto que va a revisar. Null = ninguno.</summary>
+    public Bush? PatrolBush { get; internal set; }
     /// <summary>Con species.sleep: la cueva que reclamó para dormir esta noche (no es hibernar). Null = ninguna.</summary>
     public Cave? SleepCave { get; internal set; }
     /// <summary>Cavando una madriguera (dormido o al huir): ticks que lleva (0 = no está cavando).</summary>

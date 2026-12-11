@@ -261,6 +261,12 @@ public partial class InspectorView : Control
             string where = c.Def.Config.Explore is { TowardEmpty: true } ? "se va a donde hay menos de los suyos" : "va de excursión";
             return $"{where} (le faltan {sim.Map.LoopDistance(c.X, c.Y, c.TargetPoint.X, c.TargetPoint.Y) / sim.Map.TileSize:0.0} casillas)";
         }
+        double tiles = sim.Map.LoopDistance(c.X, c.Y, c.TargetPoint.X, c.TargetPoint.Y) / sim.Map.TileSize;
+        // Día dilatado (dilatedHide): quieto en un arbusto, cada vez menos visible y menos atento.
+        string clocks = sim.BushVisibility(c) < 1 || sim.BushAlertness(c) < 1
+            ? $" (lo ven a {100 * sim.BushVisibility(c):0}%, vigila a {100 * sim.BushAlertness(c):0}%)" : "";
+        if (c.HidingInBush) return c.BushSince >= 0 ? $"escondido en un arbusto{clocks}" : $"va a esconderse en un arbusto (le faltan {tiles:0.0} casillas)";
+        if (c.PatrolBush != null && c.TargetKind == TargetKind.Bush) return $"va a revisar un arbusto (le faltan {tiles:0.0} casillas)";
         if (c.SleepPlace != SleepPlace.None)
         {
             string place = c.SleepPlace switch
@@ -271,7 +277,7 @@ public partial class InspectorView : Control
                 SleepPlace.Cave => "en su cueva",
                 _ => "a la intemperie",
             };
-            return c.Asleep ? $"duerme {place}" : $"va a dormir {place}";
+            return c.Asleep ? $"duerme {place}{clocks}" : $"va a dormir {place}";
         }
         string target = c.TargetKind switch
         {
@@ -283,7 +289,9 @@ public partial class InspectorView : Control
         return c.TopNeed switch
         {
             Need.Food => hasTarget ? $"va a comerse a {target}" : "busca comida (deambula)",
-            Need.Water => "va a beber",
+            Need.Water => c.TargetKind != TargetKind.Water && sim.TimeDilation > 1 && c.Def.Config.DilatedPatrol is { Wander: true }
+                ? "pasea (satisfecho)" // dilatedPatrol.wander: no tiene que ir a beber
+                : "va a beber",
             Need.Mate => hasTarget ? $"busca pareja: {target}" : "busca pareja (deambula)",
             Need.Rest => "duerme",
             Need.Safety => c.FleeDigging ? "cava una madriguera para esconderse"

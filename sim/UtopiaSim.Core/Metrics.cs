@@ -55,6 +55,15 @@ public sealed class MetricsSample
     public required double[] BurrowUse { get; init; }
     /// <summary>Fracción de la especie escondida en una planta grande ahora (NaN si no tiene cobertura o no queda nadie).</summary>
     public required double[] InCover { get; init; }
+    /// <summary>
+    /// dilatedHide: fracción de la especie escondida ahora, despierta y quieta en un arbusto (NaN sin dilatedHide o si no
+    /// queda nadie).
+    /// </summary>
+    public required double[] Hiding { get; init; }
+    /// <summary>dilatedPatrol: arbustos revisados en el intervalo, por especie del cazador.</summary>
+    public required long[] BushChecks { get; init; }
+    /// <summary>dilatedHide: los que estaban quietos en un arbusto cuando un cazador lo revisó, en el intervalo, por especie.</summary>
+    public required long[] BushFlushed { get; init; }
     /// <summary>Plantas diploides: semillas autopolinizadas en el intervalo, por especie.</summary>
     public required long[] Selfed { get; init; }
     /// <summary>Plantas diploides sin autopolinización: semillas que no se formaron por falta de polen en el intervalo.</summary>
@@ -120,6 +129,8 @@ public sealed class SimMetrics : IDisposable
     readonly List<Creature> buffer = [];
     long[,] lastDispersal;
     long[] lastHuntsFailed;
+    long[] lastBushChecks;
+    long[] lastBushFlushed;
     long[] lastSelfed;
     long[] lastUnpollinated;
     long[] lastCrossed;
@@ -140,6 +151,8 @@ public sealed class SimMetrics : IDisposable
         lastSampleTick = sim.Tick;
         lastDispersal = (long[,])sim.Stats.Dispersal.Clone();
         lastHuntsFailed = (long[])sim.Stats.HuntsFailed.Clone();
+        lastBushChecks = (long[])sim.Stats.BushChecks.Clone();
+        lastBushFlushed = (long[])sim.Stats.BushFlushed.Clone();
         lastSelfed = (long[])sim.Stats.Selfed.Clone();
         lastUnpollinated = (long[])sim.Stats.Unpollinated.Clone();
         lastCrossed = (long[])sim.Stats.Crossed.Clone();
@@ -208,6 +221,17 @@ public sealed class SimMetrics : IDisposable
         var huntsNow = (long[])sim.Stats.HuntsFailed.Clone();
         var huntsFailed = huntsNow.Select((n, s) => n - lastHuntsFailed[s]).ToArray();
         lastHuntsFailed = huntsNow;
+        var bushChecks = sim.Stats.BushChecks.Select((n, s) => n - lastBushChecks[s]).ToArray();
+        lastBushChecks = (long[])sim.Stats.BushChecks.Clone();
+        var bushFlushed = sim.Stats.BushFlushed.Select((n, s) => n - lastBushFlushed[s]).ToArray();
+        lastBushFlushed = (long[])sim.Stats.BushFlushed.Clone();
+        var hiding = new double[species];
+        for (int s = 0; s < species; s++)
+            hiding[s] = sim.Species[s].Config.DilatedHide != null && population[s] > 0 ? 0 : double.NaN;
+        foreach (var c in sim.Creatures)
+            if (c.HidingInBush && c.BushSince >= 0 && !c.Dead) hiding[c.Species]++;
+        for (int s = 0; s < species; s++)
+            if (!double.IsNaN(hiding[s])) hiding[s] /= population[s];
         var selfed = sim.Stats.Selfed.Select((n, s) => n - lastSelfed[s]).ToArray();
         lastSelfed = (long[])sim.Stats.Selfed.Clone();
         var unpollinated = sim.Stats.Unpollinated.Select((n, s) => n - lastUnpollinated[s]).ToArray();
@@ -330,6 +354,9 @@ public sealed class SimMetrics : IDisposable
             InBurrow = inBurrow,
             BurrowUse = burrowUse,
             InCover = inCover,
+            Hiding = hiding,
+            BushChecks = bushChecks,
+            BushFlushed = bushFlushed,
             Selfed = selfed,
             Unpollinated = unpollinated,
             BurrowCount = burrowCount,

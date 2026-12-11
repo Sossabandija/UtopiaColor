@@ -27,7 +27,10 @@ public sealed class SimStats
     /// <summary>Dispersión de semillas por [especie de planta, contador].</summary>
     public long[,] Dispersal { get; }
 
-    /// <summary>Cazas fallidas por rivales cerca (territorialidad), por especie del cazador.</summary>
+    /// <summary>
+    /// Cazas fallidas, por especie del cazador: por rivales cerca (territorialidad) o, en el día dilatado, por
+    /// Simulation.DilatedHuntChance.
+    /// </summary>
     public long[] HuntsFailed { get; }
 
     /// <summary>Plantas diploides: semillas autopolinizadas (no había vecina que diera polen).</summary>

@@ -358,7 +358,8 @@ public partial class StartMenu : Control
               $"{GameSession.SleepDaysText(sleepDays)}, de fondo. Si a las 23:00 no te has acostado, te desmayas y pierdes lo " +
               "que llevas." + (slower > 1
                   ? $" Tú y los animales se mueven como en la libre, pero el reloj, el hambre y las plantas van ~{slower:0} " +
-                    $"veces más lento; los animales sueltos crían menos ({GameSession.JornadaBreedChance * 100:0}% de las veces)."
+                    $"veces más lento; los animales sueltos crían menos ({GameSession.JornadaBreedChance * 100:0}% de las veces) " +
+                    $"y los zorros cazan menos (resulta {GameSession.JornadaHuntChance * 100:0}% de las cazas)."
                   : "")
             : $"El tiempo corre sin parar, a 1×: un día dura {GameSession.Decimal(ticksPerDay / GameSession.TicksPerSecond / 60)} " +
               "minutos. Juegas lo que quieras, sin dormir ni desmayarte.";

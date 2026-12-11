@@ -443,7 +443,11 @@ public sealed class SimConfig
                   td.FromHour >= 0 && td.FromHour < td.ToHour && td.ToHour <= 24,
                 "timeDilation: factor ≥ 1, fromDay ≥ 0, everyDays ≥ 1 y 0 ≤ fromHour < toHour ≤ 24.");
         if (TimeDilation is { } tdb)
+        {
             Check(tdb.BreedChance is > 0 and <= 1, "timeDilation.breedChance debe estar entre 0 (sin incluirlo) y 1.");
+            Check(tdb.HuntChance is > 0 and <= 1, "timeDilation.huntChance debe estar entre 0 (sin incluirlo) y 1.");
+            Check(tdb.HuntFailDays >= 0 && double.IsFinite(tdb.HuntFailDays), "timeDilation.huntFailDays no puede ser negativo.");
+        }
 
         if (Seasons is { } ss)
         {
@@ -598,10 +602,6 @@ public sealed class PenConfig
 }
 
 /// <summary>
-/// El granero del juego: ahí se vende lo cosechado y se compran cercas (por tramo: el largo del perímetro), comederos,
-/// bebederos y alimento. Precios en monedas; no cambian la simulación.
-/// </summary>
-/// <summary>
 /// Día dilatado programado (ver <see cref="Simulation.TimeDilation"/>): desde el día <see cref="FromDay"/> (0 = el primero),
 /// cada <see cref="EveryDays"/> días, de las <see cref="FromHour"/> a las <see cref="ToHour"/>, el reloj avanza un tick cada
 /// <see cref="Factor"/> pasos. Los valores por defecto son los de la jornada del juego: el jugador vive el día 3 en pantalla
@@ -620,8 +620,22 @@ public sealed class TimeDilationConfig
     /// <see cref="Simulation.DilatedBreedChance"/>). 1 = todos, como siempre.
     /// </summary>
     public double BreedChance { get; set; } = 1;
+    /// <summary>
+    /// En sus horas, qué fracción de las cazas resulta (ver <see cref="Simulation.DilatedHuntChance"/>). 1 = todas, como
+    /// siempre.
+    /// </summary>
+    public double HuntChance { get; set; } = 1;
+    /// <summary>
+    /// Días que no busca comida el cazador al que se le escapó la presa por <see cref="HuntChance"/> (ver
+    /// <see cref="Simulation.DilatedHuntFailDays"/>; como territory.failCooldownDays).
+    /// </summary>
+    public double HuntFailDays { get; set; } = 0.05;
 }
 
+/// <summary>
+/// El granero del juego: ahí se vende lo cosechado y se compran cercas (por tramo: el largo del perímetro), comederos,
+/// bebederos y alimento. Precios en monedas; no cambian la simulación.
+/// </summary>
 public sealed class ShopConfig
 {
     /// <summary>Monedas al empezar (poco: primero hay que cosechar y vender).</summary>

@@ -219,6 +219,8 @@ public sealed partial class Simulation
         {
             timeDilation = ScheduledDilation(td);
             dilatedBreedChance = td.BreedChance;
+            dilatedHuntChance = td.HuntChance;
+            dilatedHuntFailDays = td.HuntFailDays;
         }
 
         SpawnInitialPopulation();
@@ -289,6 +291,40 @@ public sealed partial class Simulation
             dilatedBreedChance = value;
         }
     }
+
+    /// <summary>
+    /// Con <see cref="TimeDilation"/>, en sus pasos: qué fracción de las cazas resulta (1 = todas, lo normal). Con el reloj
+    /// lento, perseguir y alcanzar a la presa casi no les cuesta tiempo y cazan de más; en las demás, la presa escapa y el
+    /// cazador no busca comida por <see cref="DilatedHuntFailDays"/> (como cuando falla por territorio). Sin TimeDilation no
+    /// cambia nada. Con timeDilation en la configuración, es su huntChance.
+    /// </summary>
+    public double DilatedHuntChance
+    {
+        get => dilatedHuntChance;
+        set
+        {
+            if (!(value > 0 && value <= 1))
+                throw new ArgumentOutOfRangeException(nameof(value), value, "DilatedHuntChance debe estar entre 0 (sin incluirlo) y 1.");
+            dilatedHuntChance = value;
+        }
+    }
+    double dilatedHuntChance = 1;
+
+    /// <summary>
+    /// Días del reloj que no busca comida el cazador al que se le escapó la presa por <see cref="DilatedHuntChance"/> (0,05
+    /// por defecto, ~1,2 horas). Con timeDilation en la configuración, es su huntFailDays.
+    /// </summary>
+    public double DilatedHuntFailDays
+    {
+        get => dilatedHuntFailDays;
+        set
+        {
+            if (!(value >= 0) || double.IsInfinity(value))
+                throw new ArgumentOutOfRangeException(nameof(value), value, "DilatedHuntFailDays no puede ser negativo.");
+            dilatedHuntFailDays = value;
+        }
+    }
+    double dilatedHuntFailDays = 0.05;
 
     public double Day => (double)Tick / Config.World.TicksPerDay;
     /// <summary>0 = medianoche, 1 = mediodía.</summary>
@@ -3850,6 +3886,7 @@ public sealed partial class Simulation
         var meal = BestMeal(c, prey, out double calories);
         if (meal == MealKind.None) return;
         if (meal == MealKind.Whole && c.Def.Config.Territory is { Interference: > 0 } territory && HuntFails(c, territory)) return;
+        if (meal == MealKind.Whole && !prey.IsPlant && DilatedHuntFails(c)) return;
 
         if (meal == MealKind.Whole)
         {
@@ -3876,6 +3913,19 @@ public sealed partial class Simulation
         if (excess <= 0 || rng.NextDouble() < 1 / (1 + t.Interference * excess)) return false;
         Stats.HuntsFailed[hunter.Species]++;
         hunter.HuntCooldownUntil = Tick + (long)Math.Round(t.FailCooldownDays * Config.World.TicksPerDay);
+        SetTarget(hunter, null);
+        return true;
+    }
+
+    /// <summary>
+    /// Día dilatado (<see cref="DilatedHuntChance"/>): en sus pasos solo esa fracción de las cazas resulta. Si falla, la presa
+    /// escapa y el cazador no busca comida por <see cref="DilatedHuntFailDays"/>.
+    /// </summary>
+    bool DilatedHuntFails(Creature hunter)
+    {
+        if (timeDilation == 1 || dilatedHuntChance >= 1 || rng.NextDouble() < dilatedHuntChance) return false;
+        Stats.HuntsFailed[hunter.Species]++;
+        hunter.HuntCooldownUntil = Tick + (long)Math.Round(dilatedHuntFailDays * Config.World.TicksPerDay);
         SetTarget(hunter, null);
         return true;
     }

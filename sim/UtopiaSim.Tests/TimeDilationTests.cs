@@ -245,6 +245,68 @@ public class TimeDilationTests
         Assert.Throws<ArgumentOutOfRangeException>(() => withChance.DilatedBreedChance = 1.5);
     }
 
+    /// <summary>
+    /// Conejos cazados y cazas fallidas en dos días del reloj de original.json (semillas 4 a 6), con el día dilatado ×9,6.
+    /// Cada vez que falla una, el cazador queda sin buscar comida por huntFailDays.
+    /// </summary>
+    static (long Eaten, long Failed) Hunts(double huntChance)
+    {
+        long eaten = 0, failed = 0;
+        for (ulong seed = 4; seed <= 6; seed++)
+        {
+            var sim = new Simulation(SimConfig.Load(ConfigPath("original.json")), seed)
+            {
+                TimeDilation = 9.6,
+                DilatedHuntChance = huntChance,
+                DilatedHuntFailDays = 0.05,
+            };
+            int rabbit = sim.FindSpecies("herbivoro")!.Index, fox = sim.FindSpecies("carnivoro")!.Index;
+            long cooldown = (long)Math.Round(0.05 * sim.Config.World.TicksPerDay);
+            while (sim.Tick < 2 * sim.Config.World.TicksPerDay)
+            {
+                long before = sim.Stats.HuntsFailed[fox];
+                sim.Step();
+                if (sim.Stats.HuntsFailed[fox] > before)
+                    Assert.Contains(sim.Creatures, c => c.Species == fox && c.HuntCooldownUntil == sim.Tick + cooldown && c.TargetCreature == null);
+            }
+            eaten += sim.Stats.Deaths[rabbit, (int)DeathCause.Eaten];
+            failed += sim.Stats.HuntsFailed[fox];
+            Assert.Equal(0, sim.Stats.HuntsFailed[rabbit]); // comerse una planta no es cazar
+            Assert.True(sim.Stats.Deaths[sim.FindSpecies("planta")!.Index, (int)DeathCause.Eaten] > 0);
+        }
+        return (eaten, failed);
+    }
+
+    [Fact]
+    public void Dilated_HuntChance_OnlyThatFractionOfHuntsSucceeds()
+    {
+        var all = Hunts(1);
+        Assert.True(all.Eaten > 30, $"pocas cazas: {all.Eaten}");
+        Assert.Equal(0, all.Failed);
+        var some = Hunts(0.4);
+        double success = (double)some.Eaten / (some.Eaten + some.Failed);
+        Assert.True(some.Failed > 20, $"pocas cazas fallidas: {some.Failed}");
+        Assert.InRange(success, 0.25, 0.55);
+        Assert.True(some.Eaten < all.Eaten * 0.85, $"cazan casi lo mismo: {some.Eaten} contra {all.Eaten}");
+    }
+
+    [Fact]
+    public void Off_HuntChanceChangesNothing()
+    {
+        var cfg = SimConfig.Load(ConfigPath("original.json"));
+        var normal = new Simulation(cfg, seed: 4);
+        var withChance = new Simulation(cfg, seed: 4) { DilatedHuntChance = 0.4, DilatedHuntFailDays = 0.5 };
+        for (int i = 0; i < 4500; i++)
+        {
+            normal.Step();
+            withChance.Step();
+        }
+        Assert.Equal(Fingerprint(normal), Fingerprint(withChance));
+        Assert.Throws<ArgumentOutOfRangeException>(() => withChance.DilatedHuntChance = 0);
+        Assert.Throws<ArgumentOutOfRangeException>(() => withChance.DilatedHuntChance = 1.5);
+        Assert.Throws<ArgumentOutOfRangeException>(() => withChance.DilatedHuntFailDays = -1);
+    }
+
     [Fact]
     public void Schedule_DilatesOnlyTheHoursOfTheLivedDays()
     {
@@ -271,6 +333,12 @@ public class TimeDilationTests
         Assert.Equal(0.5, sim.DilatedBreedChance);
         Assert.Throws<ConfigException>(() => With("original.json", """{ "timeDilation": { "breedChance": 0 } }"""));
         Assert.Throws<ConfigException>(() => With("original.json", """{ "timeDilation": { "breedChance": 1.5 } }"""));
+        Assert.Equal((1.0, 0.05), (td.HuntChance, td.HuntFailDays));
+        sim = new Simulation(With("original.json", """{ "timeDilation": { "huntChance": 0.3, "huntFailDays": 0.2 } }"""), seed: 1);
+        Assert.Equal((0.3, 0.2), (sim.DilatedHuntChance, sim.DilatedHuntFailDays));
+        Assert.Throws<ConfigException>(() => With("original.json", """{ "timeDilation": { "huntChance": 0 } }"""));
+        Assert.Throws<ConfigException>(() => With("original.json", """{ "timeDilation": { "huntChance": 1.5 } }"""));
+        Assert.Throws<ConfigException>(() => With("original.json", """{ "timeDilation": { "huntFailDays": -0.1 } }"""));
         Assert.Throws<ConfigException>(() => With("original.json", """{ "timeDilation": { "factor": 0.5 } }"""));
         Assert.Throws<ConfigException>(() => With("original.json", """{ "timeDilation": { "everyDays": 0 } }"""));
         Assert.Throws<ConfigException>(() => With("original.json", """{ "timeDilation": { "fromHour": 20, "toHour": 8 } }"""));

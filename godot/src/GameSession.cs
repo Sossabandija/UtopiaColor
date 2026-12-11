@@ -58,8 +58,9 @@ namespace UtopiaViewer;
 /// y duerme tres. El día va de las 5:30 a las 23:00 a una hora por minuto (17,5 minutos). Es un día dilatado
 /// (Simulation.TimeDilation, desde 2026-12-11): los animales y el jugador se mueven como a 1× (30 pasos por segundo), pero el
 /// reloj, y con él el hambre, las plantas y todos los plazos, avanza ~10 veces más lento (un tick cada ~9,6 pasos). Como así
-/// encuentran pareja casi sin gastar tiempo del reloj, solo <see cref="JornadaBreedChance"/> de los apareamientos fuera de los
-/// corrales da cría (ver sim/configs/experimentos/dia_dilatado.json). Antes, todo, el jugador también, iba ~10 veces más
+/// encuentran pareja y presa casi sin gastar tiempo del reloj, solo <see cref="JornadaBreedChance"/> de los apareamientos
+/// fuera de los corrales da cría y solo <see cref="JornadaHuntChance"/> de las cazas resulta (ver
+/// sim/configs/experimentos/dia_dilatado.json y caza_dilatada.json). Antes, todo, el jugador también, iba ~10 veces más
 /// lento (<see cref="TimeScale"/>). A las 22:30 se le avisa
 /// y a las 23:00 se desmaya y pierde lo que llevaba (<see cref="LoseWhatYouCarry"/>). Junto al granero puede dormir cuando quiera (Z, y Z otra vez para confirmar). Durmiendo (o
 /// desmayado), la simulación corre de fondo lo más rápido que puede hasta las 5:30 del cuarto día: cada ronda son 4 días,
@@ -118,6 +119,13 @@ public sealed class GameSession
     /// 63 de 64, y los conejos nacen lo mismo que con el día normal (experimentos/dia_dilatado.json). En los corrales, todos.
     /// </summary>
     public const double JornadaBreedChance = 0.35;
+    /// <summary>
+    /// Jornada, en el día vivido (dilatado): qué fracción de las cazas resulta (Simulation.DilatedHuntChance; en las demás,
+    /// la presa escapa y el cazador no busca comida por un rato). Con todas, en esas horas los zorros cazaban el doble por
+    /// animal que con el día normal, casi no morían de hambre y en primavera llegaban a 1,5-1,6 veces; con 25%, cazan y mueren
+    /// de hambre como con el día normal, y llegan a 1,2-1,3 veces (experimentos/caza_dilatada.json).
+    /// </summary>
+    public const double JornadaHuntChance = 0.25;
     /// <summary>Cuánto espera la segunda Z que confirma que se va a dormir.</summary>
     const double SleepConfirmSeconds = 3;
 
@@ -149,11 +157,13 @@ public sealed class GameSession
                         $"semilla {options.Seed}, avanza {options.AdvanceDays} días");
         // Las búsquedas y la física adelantadas en otros hilos dan lo mismo y aceleran el arranque y las noches (ver
         // Simulation.UseHelperThreads).
-        // La fracción de crías solo cuenta con el día dilatado, que se prende en el día vivido de la jornada (RunSteps).
+        // Las fracciones de crías y de cazas solo cuentan con el día dilatado, que se prende en el día vivido de la jornada
+        // (RunSteps).
         Sim = new Simulation(options.EditedConfig ?? SimConfig.Load(path), options.Seed)
         {
             UseHelperThreads = true,
             DilatedBreedChance = JornadaBreedChance,
+            DilatedHuntChance = JornadaHuntChance,
         };
         MinutesPerHour = options.MinutesPerHour;
         SleepDays = options.SleepDays;
@@ -500,7 +510,8 @@ public sealed class GameSession
         }
         Say($"Jornada: de 5:30 a 23:00, {PaceText}. Duerme en el granero (Z): {SleepDaysText(SleepDays)}.", StartMessageSeconds);
         GD.Print($"jornada: día dilatado ×{JornadaDilation:0.##} (un tick cada {JornadaDilation:0.##} pasos), " +
-                 $"crías {JornadaBreedChance * 100:0}% de los apareamientos fuera de los corrales");
+                 $"crías {JornadaBreedChance * 100:0}% de los apareamientos fuera de los corrales, " +
+                 $"cazas {JornadaHuntChance * 100:0}%");
     }
 
     /// <summary>El tick de las próximas 5:30, más <paramref name="extraDays"/> días.</summary>
@@ -1598,7 +1609,7 @@ public sealed class GameSession
     public void PrintStats()
     {
         int scared = Sim.Creatures.Count(c => c.ThreatIsPlayer), hidden = Sim.Creatures.Count(c => c.ThreatIsPlayer && Sim.InBurrow(c));
-        GD.Print($"Reloj: tick {Sim.Tick}, paso {Sim.Steps}, día dilatado ×{Sim.TimeDilation:0.##} (crías {Sim.DilatedBreedChance:0.##})");
+        GD.Print($"Reloj: tick {Sim.Tick}, paso {Sim.Steps}, día dilatado ×{Sim.TimeDilation:0.##} (crías {Sim.DilatedBreedChance:0.##}, cazas {Sim.DilatedHuntChance:0.##})");
         GD.Print($"Conejos que ven al jugador: {scared} (en su madriguera: {hidden})");
         GD.Print($"En un arbusto (no se dibujan): {Sim.Creatures.Count(c => c.Bush != null && Sim.InBush(c))}");
         var plants = Sim.Creatures.Where(c => c.IsPlant && c.Landed).ToList();

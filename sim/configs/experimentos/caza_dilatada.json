@@ -1,0 +1,66 @@
+// Caza más difícil en el día dilatado (2026-12-11). Base: juego.json.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/caza_dilatada.json --variants base,dilatado,caza35,caza25,caza15
+//
+// (caza50 y caza20 solo se corrieron para calibrar, con 8 semillas y 50 días.)
+//
+// El juego usa en la jornada el día dilatado con 35% de crías (dia_dilatado.json): coexisten 63/64, como la base, y los
+// conejos nacen lo mismo, pero en las horas del día vivido los zorros cazan ~2 veces más por conejo y día y casi no mueren
+// de hambre, y en primavera llegan a 1,5-1,6 veces la base. Aquí, además, solo una fracción de las cazas resulta en esas
+// horas (timeDilation.huntChance; ver Simulation.DilatedHuntChance): en las demás, el conejo escapa y el zorro no busca
+// comida por huntFailDays (0,05 días, ~1,2 horas del reloj; como territory.failCooldownDays).
+//   dilatado  el día dilatado del juego (factor 9,6, crías 35%).
+//   caza50    y 50% de las cazas.
+//   caza35    y 35%.
+//   caza25    y 25%.
+//   caza20    y 20%.
+//   caza15    y 15%.
+// Pregunta: ¿se puede devolver la caza de esas horas a la de la base sin perder coexistencia, y bajan así los auges de
+// zorros?
+//
+// Resultado (2026-12-11, semillas 1-64; dilatado son las corridas de crias35 de dia_dilatado.json, que da exactamente lo
+// mismo; p: McNemar exacto contra la base, semilla con semilla; poblaciones: mediana de la razón contra la base, semilla con
+// semilla; tasas: mediana entre semillas, por animal y día en las horas del día vivido, desde el día 6):
+//
+//              coexisten   p      máx. zorros         mín. de conejos después   conejos   zorros que mueren
+//                                 1ª / 2ª primavera   del boom, 1ª / 2ª         cazados   de hambre
+//   base         63/64                                                          0,19      0,63
+//   dilatado     63/64     1,00   1,55 / 1,59         0,72 / 0,69               0,36      0,15
+//   caza35       62/64     1,00   1,32 / 1,43         0,79 / 0,80               0,24      0,42
+//   caza25       61/64     0,62   1,20 / 1,34         0,91 / 0,91               0,20      0,60
+//   caza15       61/64     0,62   1,08 / 1,15         1,24 / 1,23               0,14      0,94
+//
+// - Con 25%, la caza en las horas del día vivido es la de la base: los zorros cazan 0,20 conejos por animal y día (base
+//   0,19) y mueren de hambre 0,60 (base 0,63). El mínimo de conejos después de cada boom sube de 0,7 a 0,9 veces la base.
+// - Con 15% se pasa: los zorros mueren de hambre 1,5 veces más que en la base, después del boom quedan 0,7-0,9 veces los
+//   zorros de la base (días 40-42 y 88-92), y los conejos no bajan tanto como en la base (1,2 veces su mínimo). Con 35%
+//   queda a medio camino.
+// - Los máximos de zorros bajan menos que la caza: con 25% todavía llegan a 1,2 / 1,3 veces la base. Lo que sigue
+//   distorsionado es que nacen más: en esas horas, 1,16-1,21 por animal y día con cualquier porcentaje de caza (base 0,82,
+//   dilatado 1,12).
+// - Coexistencia: 62/64 y 61/64 contra 63/64. Todas las semillas que se pierden son de zorros (días 53-92: con 35%, la 8 y
+//   la 56; con 25%, la 20, la 34 y la 45; con 15%, la 15, la 25 y la 43), y todas ganan la 37 (la que pierde la base). No
+//   es significativo (p >= 0,62), pero con 64 semillas tampoco se puede descartar que cueste una o dos.
+// - No cambia nada de los conejos en esas horas: nacen lo mismo que en la base (1,10-1,11 por animal y día con 35% y 25%;
+//   base 1,10), y siguen comiendo el doble de plantas (0,12 contra 0,06 por planta y día) y muriendo de hambre menos (0,24
+//   contra 0,59).
+// - Calibración previa (semillas 1-8, días 6-50): con 50%, los zorros cazan 0,25 conejos por animal y día y mueren de
+//   hambre 0,26, y llegan a 1,80 veces la base en la 1ª primavera; con 20%, 0,13 y 0,63, y 1,17 veces. Base: 0,15 y 0,61;
+//   dilatado: 0,33, 0,13 y 1,88 veces.
+// Adoptado en el juego (2026-12-11): la jornada usa 25% (GameSession.JornadaHuntChance), además de 35% de crías. En la
+// simulación la opción queda apagada (da exactamente lo mismo que antes).
+{
+  "base": "../juego.json",
+  "days": 100,
+  "runs": 64,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "dilatado": { "timeDilation": { "breedChance": 0.35 } },
+    "caza50": { "timeDilation": { "breedChance": 0.35, "huntChance": 0.5 } },
+    "caza35": { "timeDilation": { "breedChance": 0.35, "huntChance": 0.35 } },
+    "caza25": { "timeDilation": { "breedChance": 0.35, "huntChance": 0.25 } },
+    "caza20": { "timeDilation": { "breedChance": 0.35, "huntChance": 0.2 } },
+    "caza15": { "timeDilation": { "breedChance": 0.35, "huntChance": 0.15 } }
+  }
+}

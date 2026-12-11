@@ -209,14 +209,32 @@ public class MechanismTests
     [Fact]
     public void Juego_UpdatesPlantsEvery10Ticks_AndJuegoPlantasCadaTickIsTheGameOfBefore()
     {
-        var game = SimConfig.Load(ConfigPath("juego.json"));
+        Assert.Equal(10, SimConfig.Load(ConfigPath("juego.json")).World.PlantUpdateEvery);
+        // juego_plantas_cada_tick.json es juego.json de antes (con los zorros saliendo de hibernar el día 4 de la
+        // primavera, que se adelantó después: juego_zorros_dia4.json): las plantas establecidas crecen en cada tick.
+        var game = SimConfig.Load(ConfigPath("juego_zorros_dia4.json"));
         Assert.Equal(10, game.World.PlantUpdateEvery);
-        // juego_plantas_cada_tick.json es juego.json de antes: las plantas establecidas crecen en cada tick.
         game.World.PlantUpdateEvery = 1;
         Assert.Equal(SimConfig.Load(ConfigPath("juego_plantas_cada_tick.json")).ToJson(), game.ToJson());
         // Lo de antes sigue siendo lo que se midió.
         foreach (var before in new[] { "juego_denso.json", "juego_mapa_72.json", "juego_sin_vejez.json", "juego_sin_horario.json" })
             Assert.Equal(1, SimConfig.Load(ConfigPath(before)).World.PlantUpdateEvery);
+    }
+
+    [Fact]
+    public void Juego_FoxesWakeOnSpringDay2_AndJuegoZorrosDia4IsTheGameOfBefore()
+    {
+        var game = SimConfig.Load(ConfigPath("juego.json"));
+        var wake = game.Species.Single(s => s.Name == "carnivoro").Hibernation!;
+        Assert.Equal(("primavera", 2), (wake.WakeSeason, wake.WakeDay));
+        // juego_zorros_dia4.json es juego.json de antes: los zorros salen el día 4 de la primavera.
+        wake.WakeDay = 4;
+        Assert.Equal(SimConfig.Load(ConfigPath("juego_zorros_dia4.json")).ToJson(), game.ToJson());
+        // Lo de antes sigue siendo lo que se midió; los conejos siguen saliendo el día 10 del invierno.
+        foreach (var before in new[] { "juego_plantas_cada_tick.json", "juego_denso.json", "juego_mapa_72.json", "juego_sin_vejez.json", "juego_sin_horario.json" })
+            Assert.Equal(4, SimConfig.Load(ConfigPath(before)).Species.Single(s => s.Name == "carnivoro").Hibernation!.WakeDay);
+        var rabbits = game.Species.Single(s => s.Name == "herbivoro").Hibernation!;
+        Assert.Equal(("invierno", 10), (rabbits.WakeSeason, rabbits.WakeDay));
     }
 
     [Theory]

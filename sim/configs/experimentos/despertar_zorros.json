@@ -1,0 +1,52 @@
+// Zorros que salen antes de hibernar (2026-12-10). Base: juego_zorros_dia4.json (el juego.json de entonces: salen el día 4
+// de la primavera).
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/despertar_zorros.json --variants base,dia3,dia2,dia1
+//
+// Variantes:
+//   dia3  los zorros salen de su cueva el día 3 de la primavera (hibernation.wakeDay 3) en vez del 4.
+//   dia2  el día 2.
+//   dia1  el día 1, al empezar la primavera.
+// Pregunta: al empezar la primavera los conejos se disparan (en la base, de ~400 a ~1700 en los tres primeros días del
+// primer año y de ~680 a ~2950 en el segundo) mientras los zorros siguen en sus cuevas. ¿Saliendo antes, frenan ese boom
+// sin extinguirse?
+//
+// Resultado (2026-12-10, semillas 1-64; p: McNemar exacto, semilla con semilla; conejos: mediana entre las semillas vivas,
+// en la base, y en las variantes la mediana de la razón contra la base, semilla con semilla):
+//
+//           coexisten   p      máx. de conejos     conejos el día 4 de     conejos los días
+//                              1ª / 2ª primavera   cada primavera          46 / 96
+//   base      62/64            1793 / 2997         1749 / 2945              981 / 1240
+//   dia3      64/64    0,50    0,90 / 0,89         0,87 / 0,87             1,07 / 1,14
+//   dia2      63/64    1       0,85 / 0,78         0,79 / 0,76             1,04 / 1,20
+//   dia1      62/64    1       0,88 / 0,78         0,78 / 0,73             1,14 / 1,19
+//
+// - Salir el día 1 no frena más que el día 2: al salir hay ~400 conejos, cazan algunos más el primer día (el día 37 hay
+//   0,76 veces los de la base, contra 1,00 con dia2), pero desde el día 39 queda igual que dia2. Mueren más zorros de
+//   hambre al salir (días 36-42: 156 contra 132 con dia2 y 54 en la base; días 84-90: 219, 174 y 60). Fallan las mismas
+//   semillas que en la base, la 7 y la 33, pero en las dos se extinguen los zorros (días 86 y 73).
+// - Frenan solo la punta del boom. Los conejos se triplican en los dos primeros días de la primavera (de ~400 a ~1350 el
+//   día 38 de la corrida, y de ~680 a ~2100 el 86), y los ~23-27 zorros que salen cazan poco al lado de lo que nacen.
+//   Saliendo el día 2 el máximo baja 15% el primer año y 22% el segundo; saliendo el día 3, ~10%.
+// - Dura una semana: desde el día ~46 hay los mismos conejos o algo más (el día 96, 1,14-1,20 veces), el mínimo después
+//   del boom no cambia (0,91-0,98) y los zorros tampoco (máximo de cada primavera 0,94-1,00). Las plantas, igual.
+// - Los zorros que salen antes cazan más al principio (días 36-42, con dia2: 584 conejos contra 319) y crían más, pero
+//   también mueren más de hambre (132 contra 54). No quedan más cerca de extinguirse: después de salir bajan a 5 o menos
+//   en 1 semilla con dia3 o dia2 y en 3 en la base. La única extinción de dia2 (zorros, semilla 37, día 86) fue al salir
+//   con 23 conejos en todo el mapa; esa semilla ya iba distinta (en la base había ~200).
+// - Coexistencia: dentro del ruido (en la base se extinguen los conejos en la semilla 7, día 85, y los zorros en la 33,
+//   día 94).
+//
+// Adoptado dia2 en juego.json (2026-12-10): juego_zorros_dia4.json es el juego.json de antes, la base de este experimento.
+{
+  "base": "../juego_zorros_dia4.json",
+  "days": 100,
+  "runs": 64,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "dia3": { "species": [ { "name": "carnivoro", "hibernation": { "wakeDay": 3 } } ] },
+    "dia2": { "species": [ { "name": "carnivoro", "hibernation": { "wakeDay": 2 } } ] },
+    "dia1": { "species": [ { "name": "carnivoro", "hibernation": { "wakeDay": 1 } } ] }
+  }
+}

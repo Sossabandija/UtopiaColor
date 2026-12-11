@@ -1,0 +1,7 @@
+// juego.json con los zorros saliendo de hibernar el día 4 de la primavera (2026-12-10), en vez del 2. Es juego.json de antes
+// (la base de experimentos/despertar_zorros.json, y lo que extiende juego_plantas_cada_tick.json), para que siga siendo lo
+// que se midió. En el juego: --config juego_zorros_dia4.json.
+{
+  "extends": "juego.json",
+  "species": [ { "name": "carnivoro", "hibernation": { "wakeDay": 4 } } ]
+}

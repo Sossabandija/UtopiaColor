@@ -1,7 +1,8 @@
 // juego.json con las plantas establecidas creciendo en cada tick (2026-12-10), sin el modo rápido de plantas. Es juego.json
 // de antes (la base de experimentos/plantas_rapidas_juego.json, y lo que extiende juego_denso.json), para que siga siendo
-// lo que se midió. En el juego: --config juego_plantas_cada_tick.json.
+// lo que se midió: por eso extiende juego_zorros_dia4.json, con los zorros saliendo de hibernar el día 4 de la primavera.
+// En el juego: --config juego_plantas_cada_tick.json.
 {
-  "extends": "juego.json",
+  "extends": "juego_zorros_dia4.json",
   "world": { "plantUpdateEvery": 1 }
 }

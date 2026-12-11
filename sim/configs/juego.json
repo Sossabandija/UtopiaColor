@@ -138,6 +138,14 @@
 // experimentos/plantas_rapidas_juego.json coexiste 31/32 contra 32/32 (p = 1), con las mismas poblaciones (0,95-1,09
 // veces), los mismos genes y los zorros naciendo, muriendo de hambre y cazando igual. Cada noche de la jornada cuesta 11%
 // menos con los hilos ayudantes (5% en un hilo).
+//
+// Salida de los zorros (desde 2026-12-10, hibernation.wakeDay 2; sin ella, juego_zorros_dia4.json): salen de sus cuevas el
+// día 2 de la primavera en vez del 4. Al empezar la primavera los conejos se triplican en dos días, con los zorros en sus
+// cuevas; saliendo antes recortan la punta: el máximo de conejos de cada primavera baja 15% el primer año y 22% el
+// segundo. No frena el boom (nacen muchos más de los que cazan ~23-27 zorros), y a la semana ya no se nota: desde el día
+// ~46 hay los mismos conejos o algo más. Al salir mueren más zorros de hambre (132 contra 54 en los primeros 6 días),
+// sin quedar más cerca de extinguirse. En experimentos/despertar_zorros.json coexiste 63/64 contra 62/64 (p = 1); saliendo
+// el día 3 baja ~10%, y el día 1, lo mismo que el día 2 con más zorros muertos de hambre.
 {
   "extends": "ecosistema10.json",
   "world": {
@@ -189,7 +197,7 @@
       "arrivalDay": 6,
       "arriveFromCaves": true,
       "sleep": { "places": [ "cave", "forest" ], "hours": [8, 17], "windDownHours": 1.5, "depth": 0.45, "forceAt": 0.4, "otherDrainFactor": 0 },
-      "hibernation": { "caves": 9, "hibernateCapacity": 3, "cold": { "factor": 2, "rampDays": 6 } }
+      "hibernation": { "caves": 9, "hibernateCapacity": 3, "wakeDay": 2, "cold": { "factor": 2, "rampDays": 6 } }
     }
   ],
   "shop": {

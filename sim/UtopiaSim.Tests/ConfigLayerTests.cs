@@ -126,8 +126,8 @@ public class ConfigLayerTests
     [Fact]
     public void LongChains_Load_AndChainReachesTheEnd()
     {
-        // juego_sin_horario.json está a 32 "extends" de etapa.json, y una configuración guardada sobre él, a 33.
-        Assert.Equal(33, ConfigLayer.Chain(ConfigPath("juego_sin_horario.json")).Count);
+        // juego_sin_horario.json está a 33 "extends" de etapa.json, y una configuración guardada sobre él, a 34.
+        Assert.Equal(34, ConfigLayer.Chain(ConfigPath("juego_sin_horario.json")).Count);
         var edited = SimConfig.Load(ConfigPath("juego_sin_horario.json"));
         edited.World.MaxPlantsPerTile = 3;
         string dir = Path.Combine(AppContext.BaseDirectory, "configs", "guardadas_test", Guid.NewGuid().ToString("N"));
@@ -140,7 +140,7 @@ public class ConfigLayerTests
             File.WriteAllText(target, saved.Text);
             Assert.Equal(edited.ToJson(), SimConfig.Load(target).ToJson());
             var chain = ConfigLayer.Chain(target);
-            Assert.Equal(34, chain.Count);
+            Assert.Equal(35, chain.Count);
             Assert.Null(ConfigLayer.ExtendsOf(chain[^1])); // llega hasta el final
         }
         finally

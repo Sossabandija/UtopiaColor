@@ -1,0 +1,101 @@
+// Conejos que se esconden en arbustos y zorros que pasean o revisan arbustos en el día dilatado (2026-12-11). Base: juego.json.
+//
+//   dotnet run -c Release --project UtopiaSim.Headless -- --compare configs/experimentos/arbustos_dilatados.json --variants base,juego,escondite,lleno85_crias50
+//
+// (solo_esconder, pasean, saltos, escondite_caza50 y escondite_caza100 solo se corrieron para calibrar, con 8 semillas y
+// 50 días; también rapido, crias50, crias70 y lleno85, que ya no están aquí: ver la calibración más abajo.)
+//
+// juego es el día dilatado de la jornada del juego (factor 9,6, 35% de crías y 25% de cazas; caza25 de caza_dilatada.json).
+// Sobre él, solo en el día dilatado (species.dilatedHide, species.dilatedPatrol):
+//   escondite        los conejos con tiempo libre (comida y agua en 0,7 o más) se quedan quietos en el arbusto con cupo más
+//                    cercano: los ven cada vez menos (a nadie en 300 pasos, ~10 s) y vigilan cada vez menos (a nadie en
+//                    600); los zorros satisfechos pasean en vez de ir a tomar agua, y los con hambre sin presa a la vista
+//                    revisan arbustos (al revisar uno, los que estaban ahí vuelven a verse y a ver).
+//   solo_esconder    los conejos se esconden; los zorros, como siempre.
+//   pasean           los zorros pasean, pero no revisan arbustos.
+//   saltos           como escondite, pero las distancias bajan en 3 saltos en vez de parejo.
+//   lleno85_crias50  como escondite, pero se esconden con la comida y el agua en 0,85 o más (no 0,7), y 50% de crías.
+//   escondite_caza50 como escondite, con 50% de las cazas.
+//   escondite_caza100 como escondite, con todas las cazas (sin huntChance).
+// Pregunta: ¿cuánto del tiempo libre pasan escondidos, cómo cambia la caza en esas horas, y se mantiene la coexistencia?
+//
+// Resultado (2026-12-11, semillas 1-64; base y juego son las corridas de la base y de caza25 de caza_dilatada.json, que con
+// las opciones apagadas dan exactamente lo mismo; p: McNemar exacto contra la base, semilla con semilla; poblaciones:
+// mediana de la razón contra la base, semilla con semilla; tasas: mediana entre semillas, por animal y día en las horas del
+// día vivido, desde el día 6; escondidos: fracción de los conejos en sus horas despiertas del día vivido, 5:30-8:30 y 16-23):
+//
+//                     coexisten  p      máx. zorros     mín. conejos tras   conejos  zorros  zorros  escondidos
+//                                       1ª / 2ª prim.   el boom, 1º / 2º    nacen    cazan   nacen
+//   base              63/64                                                 1,10     1,45    0,82
+//   juego             61/64      0,62   1,20 / 1,34     0,91 / 0,91         1,11     1,47    1,18
+//   escondite         63/64      1,00   1,24 / 1,24     0,69 / 0,78         0,69     1,31    0,89    41%
+//   lleno85_crias50   64/64      1,00   1,40 / 1,40     0,69 / 0,63         1,05     1,43    1,01    21%
+//
+// - Con escondite, los conejos pasan escondidos casi todo su tiempo libre en esas horas: el 41% de sus horas despiertas.
+//   En una sonda de las semillas 1-4, el 27% de todas las muestras están escondidos y el 1% yendo a esconderse, contra 0,2%
+//   libres sin esconderse (en juego, los libres son el 13%). Los zorros pasan el 38% de sus horas despiertas paseando y el
+//   11% yendo a revisar un arbusto (en juego, el 15% de las muestras van a tomar agua satisfechos). Revisan ~20 arbustos
+//   por animal y día y sorprenden a 1,7 conejos por conejo y día.
+// - La caza en esas horas cambia poco: cada zorro caza 1,31 conejos por día (juego 1,47, base 1,45), y cada conejo es
+//   cazado 0,18 veces por día (juego 0,20, base 0,19). Lo que la mantiene es revisar arbustos: en la calibración, sin
+//   revisar, los conejos son cazados 0,13 (solo_esconder) y 0,12 (pasean) veces por día, contra 0,18 con escondite y 0,17
+//   en juego. Esconderse no reemplaza a huntChance: con 50% y con todas las cazas, los zorros cazan 1,69 y 2,08 conejos por
+//   día y mueren de hambre 0,30 y 0,18 (base 1,39 y 0,61; calibración).
+// - Los conejos nacen 38% menos en esas horas (0,69 contra 1,10). Escondidos, mantienen la comida y el agua entre 0,7 y
+//   0,85 en vez de llenarse, y como las ganas de pareja crecen más lento con menos comida (0,2 + 0,8 × comida), pocas veces
+//   pasan a ser lo más urgente. lleno85_crias50 lo devuelve (1,05), pero se esconden la mitad (21%). Por separado
+//   (calibración; escondite 0,64, base 1,05): 50% de crías da 0,80, 70% da 0,97, esconderse con 0,85 da 0,82 y las dos
+//   cosas 0,99.
+// - Los zorros nacen casi como en la base (0,89 contra 0,82; juego 1,18), que era lo que seguía distorsionado con caza25.
+//   Lo hace el paseo: en la calibración, solo_esconder (sin pasear) da 1,05 y pasean (sin revisar arbustos) 0,78;
+//   probablemente porque ya no se juntan en el agua.
+// - Lo que empeora: después de cada boom los conejos bajan más (0,69 / 0,78 veces la base; juego 0,91), como en el día
+//   dilatado sin huntChance (0,72 / 0,69). Justo después del boom hay más zorros (días 39-44: 1,1-1,5 veces la base; juego
+//   1,0-1,2). Con lleno85_crias50, más todavía (máximos de zorros 1,40 veces la base; mínimos de conejos 0,69 / 0,63). No
+//   llega a extinciones de conejos: el peor mínimo entre semillas es 155 / 36 (juego 66 / 67, base 180 / 19).
+// - Coexistencia: 63/64 y 64/64 contra 63/64 de la base y 61/64 de juego (contra juego, p = 0,62 y 0,25). Con escondite se
+//   pierde la semilla 17 (zorros, día 73); las dos ganan la 37 (la que pierde la base) y la 20, la 34 y la 45 (las que
+//   pierde juego).
+// - Calibración previa (semillas 1-8, días 6-50; todas coexisten 8/8): saltos (las distancias bajan en 3 saltos) y rapido
+//   (invisibles en 150 pasos y sin vigilar en 300, en vez de 300 y 600) dan casi lo mismo que escondite: los conejos nacen
+//   0,65 y 0,64 (escondite 0,64), los zorros cazan 1,27 y 1,25 (1,22), y están escondidos el 43% y el 44% de sus horas
+//   despiertas (43%). Para la población no importa si las distancias bajan parejo o a saltos, ni su velocidad.
+// Sin adoptar (2026-12-11): las opciones quedan apagadas en juego.json y en el juego (apagadas da exactamente lo mismo).
+{
+  "base": "../juego.json",
+  "days": 100,
+  "runs": 64,
+  "firstSeed": 1,
+
+  "mechanisms": {
+    "juego": { "timeDilation": { "breedChance": 0.35, "huntChance": 0.25 } },
+    "escondite": {
+      "timeDilation": { "breedChance": 0.35, "huntChance": 0.25 },
+      "species": [ { "name": "herbivoro", "dilatedHide": {} }, { "name": "carnivoro", "dilatedPatrol": {} } ]
+    },
+    "solo_esconder": {
+      "timeDilation": { "breedChance": 0.35, "huntChance": 0.25 },
+      "species": [ { "name": "herbivoro", "dilatedHide": {} } ]
+    },
+    "pasean": {
+      "timeDilation": { "breedChance": 0.35, "huntChance": 0.25 },
+      "species": [ { "name": "herbivoro", "dilatedHide": {} }, { "name": "carnivoro", "dilatedPatrol": { "checkBushes": false } } ]
+    },
+    "saltos": {
+      "timeDilation": { "breedChance": 0.35, "huntChance": 0.25 },
+      "species": [ { "name": "herbivoro", "dilatedHide": { "stages": 3 } }, { "name": "carnivoro", "dilatedPatrol": {} } ]
+    },
+    "lleno85_crias50": {
+      "timeDilation": { "breedChance": 0.5, "huntChance": 0.25 },
+      "species": [ { "name": "herbivoro", "dilatedHide": { "minFood": 0.85, "minWater": 0.85 } }, { "name": "carnivoro", "dilatedPatrol": {} } ]
+    },
+    "escondite_caza50": {
+      "timeDilation": { "breedChance": 0.35, "huntChance": 0.5 },
+      "species": [ { "name": "herbivoro", "dilatedHide": {} }, { "name": "carnivoro", "dilatedPatrol": {} } ]
+    },
+    "escondite_caza100": {
+      "timeDilation": { "breedChance": 0.35 },
+      "species": [ { "name": "herbivoro", "dilatedHide": {} }, { "name": "carnivoro", "dilatedPatrol": {} } ]
+    }
+  }
+}

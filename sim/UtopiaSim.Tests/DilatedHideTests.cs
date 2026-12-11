@@ -300,6 +300,19 @@ public class DilatedHideTests
         Assert.Equal(2.0 / 3, sim.BushVisibility(rabbit), 12);
     }
 
+    /// <summary>BushClocksRun (el juego dibuja así a los que se desvanecen): solo quieto en el arbusto y en el día dilatado.</summary>
+    [Fact]
+    public void ClocksRun_OnlyStillInTheBush_InTheDilatedDay()
+    {
+        var (sim, rabbit, _) = HiddenRabbit();
+        Assert.True(sim.BushClocksRun(rabbit));
+        sim.TimeDilation = 1;
+        Assert.False(sim.BushClocksRun(rabbit));
+        sim.TimeDilation = 9.6;
+        rabbit.BushSince = -1; // como si todavía fuera hacia el arbusto
+        Assert.False(sim.BushClocksRun(rabbit));
+    }
+
     [Fact]
     public void Sleepers_UseTheClocks_OnlyWithAsleep()
     {
@@ -313,6 +326,7 @@ public class DilatedHideTests
             rabbit.BushSince = sim.Steps - 300;
             Assert.Equal(asleep ? 0 : 1, sim.BushVisibility(rabbit));
             Assert.Equal(asleep ? 0 : 1, sim.BushAlertness(rabbit));
+            Assert.Equal(asleep, sim.BushClocksRun(rabbit));
         }
     }
 

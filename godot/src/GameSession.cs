@@ -60,7 +60,8 @@ namespace UtopiaViewer;
 /// reloj, y con él el hambre, las plantas y todos los plazos, avanza ~10 veces más lento (un tick cada ~9,6 pasos). Como así
 /// encuentran pareja y presa casi sin gastar tiempo del reloj, solo <see cref="JornadaBreedChance"/> de los apareamientos
 /// fuera de los corrales da cría y solo <see cref="JornadaHuntChance"/> de las cazas resulta (ver
-/// sim/configs/experimentos/dia_dilatado.json y caza_dilatada.json). Antes, todo, el jugador también, iba ~10 veces más
+/// sim/configs/experimentos/dia_dilatado.json y caza_dilatada.json). En su tiempo libre, los conejos se esconden en arbustos y
+/// se desvanecen hasta no verse, y los zorros pasean o revisan arbustos (<see cref="AddBushHiding"/>). Antes, todo, el jugador también, iba ~10 veces más
 /// lento (<see cref="TimeScale"/>). A las 22:30 se le avisa
 /// y a las 23:00 se desmaya y pierde lo que llevaba (<see cref="LoseWhatYouCarry"/>). Junto al granero puede dormir cuando quiera (Z, y Z otra vez para confirmar). Durmiendo (o
 /// desmayado), la simulación corre de fondo lo más rápido que puede hasta las 5:30 del cuarto día: cada ronda son 4 días,
@@ -126,6 +127,25 @@ public sealed class GameSession
     /// de hambre como con el día normal, y llegan a 1,2-1,3 veces (experimentos/caza_dilatada.json).
     /// </summary>
     public const double JornadaHuntChance = 0.25;
+
+    /// <summary>
+    /// Jornada, en el día vivido (dilatado): los conejos pasan su tiempo libre escondidos en arbustos, cada vez menos visibles
+    /// (se dibujan desvaneciéndose hasta no verse), y los zorros satisfechos pasean y con hambre revisan arbustos
+    /// (species.dilatedHide y dilatedPatrol con sus valores por defecto, si la configuración no los trae; necesitan
+    /// world.forest). Fuera del día dilatado no hacen nada. Así los conejos pasan escondidos casi todo su tiempo libre, la
+    /// caza cambia poco, los zorros nacen casi como con el día normal y coexisten 63 de 64 semillas, como con el día normal;
+    /// en esas horas los conejos nacen 38% menos, y después de cada boom bajan más (experimentos/arbustos_dilatados.json).
+    /// </summary>
+    static void AddBushHiding(SimConfig config)
+    {
+        if (config.World.Forest == null) return;
+        var rabbit = config.Species.FirstOrDefault(s => s.Name == RabbitSpeciesName) ??
+                     config.Species.FirstOrDefault(s => s.Kind == SpeciesKind.Animal);
+        if (rabbit == null) return;
+        rabbit.DilatedHide ??= new DilatedHideConfig();
+        foreach (var s in config.Species)
+            if (s.Kind == SpeciesKind.Animal && s.Eats.Contains(rabbit.Name)) s.DilatedPatrol ??= new DilatedPatrolConfig();
+    }
     /// <summary>Cuánto espera la segunda Z que confirma que se va a dormir.</summary>
     const double SleepConfirmSeconds = 3;
 
@@ -157,9 +177,11 @@ public sealed class GameSession
                         $"semilla {options.Seed}, avanza {options.AdvanceDays} días");
         // Las búsquedas y la física adelantadas en otros hilos dan lo mismo y aceleran el arranque y las noches (ver
         // Simulation.UseHelperThreads).
-        // Las fracciones de crías y de cazas solo cuentan con el día dilatado, que se prende en el día vivido de la jornada
-        // (RunSteps).
-        Sim = new Simulation(options.EditedConfig ?? SimConfig.Load(path), options.Seed)
+        // Las fracciones de crías y de cazas, y el escondite en arbustos, solo cuentan con el día dilatado, que se prende en
+        // el día vivido de la jornada (RunSteps).
+        var config = options.EditedConfig ?? SimConfig.Load(path);
+        AddBushHiding(config);
+        Sim = new Simulation(config, options.Seed)
         {
             UseHelperThreads = true,
             DilatedBreedChance = JornadaBreedChance,
@@ -511,7 +533,8 @@ public sealed class GameSession
         Say($"Jornada: de 5:30 a 23:00, {PaceText}. Duerme en el granero (Z): {SleepDaysText(SleepDays)}.", StartMessageSeconds);
         GD.Print($"jornada: día dilatado ×{JornadaDilation:0.##} (un tick cada {JornadaDilation:0.##} pasos), " +
                  $"crías {JornadaBreedChance * 100:0}% de los apareamientos fuera de los corrales, " +
-                 $"cazas {JornadaHuntChance * 100:0}%");
+                 $"cazas {JornadaHuntChance * 100:0}%, conejos escondidos en arbustos: " +
+                 (Sim.Species[RabbitSpecies].Config.DilatedHide != null ? "sí" : "no (sin world.forest)"));
     }
 
     /// <summary>El tick de las próximas 5:30, más <paramref name="extraDays"/> días.</summary>
@@ -1582,7 +1605,8 @@ public sealed class GameSession
             if (ShopOpen) return $"1-{ShopItems.Count}: comprar o vender  ·  G o Esc: cerrar";
             if (Target != null)
                 return !Sim.CanCapture(Target) ? "Está dentro de su madriguera"
-                    : !Sim.InPen(Target.X, Target.Y) ? (Target.Asleep ? "E: atrapar (está durmiendo)" : "E: atrapar")
+                    : !Sim.InPen(Target.X, Target.Y) ? (Target.Asleep ? "E: atrapar (está durmiendo)"
+                        : Sim.BushClocksRun(Target) ? "E: atrapar (está escondido)" : "E: atrapar")
                     : Chosen == null ? "E: atrapar  ·  R: elegir para una pareja"
                     : Target == Chosen ? (Chosen.Partner != null ? "R: separar la pareja" : "R: dejar de elegirlo")
                     : "R: emparejarlo con el elegido";
@@ -1611,7 +1635,9 @@ public sealed class GameSession
         int scared = Sim.Creatures.Count(c => c.ThreatIsPlayer), hidden = Sim.Creatures.Count(c => c.ThreatIsPlayer && Sim.InBurrow(c));
         GD.Print($"Reloj: tick {Sim.Tick}, paso {Sim.Steps}, día dilatado ×{Sim.TimeDilation:0.##} (crías {Sim.DilatedBreedChance:0.##}, cazas {Sim.DilatedHuntChance:0.##})");
         GD.Print($"Conejos que ven al jugador: {scared} (en su madriguera: {hidden})");
-        GD.Print($"En un arbusto (no se dibujan): {Sim.Creatures.Count(c => c.Bush != null && Sim.InBush(c))}");
+        var fading = Sim.Creatures.Where(c => !c.Dead && Sim.BushClocksRun(c)).ToList();
+        GD.Print($"Durmiendo en un arbusto (no se dibujan): {Sim.Creatures.Count(c => c.Bush != null && Sim.InBush(c) && !Sim.BushClocksRun(c))} · " +
+                 $"escondidos en uno en el día dilatado: {fading.Count} (ya no se ven: {fading.Count(c => Sim.BushVisibility(c) <= 0)})");
         var plants = Sim.Creatures.Where(c => c.IsPlant && c.Landed).ToList();
         GD.Print($"Plantas: {plants.Count}, cosechables {plants.Count(Sim.IsHarvestable)}, maduras {plants.Count(Sim.IsRipe)} · " +
                  $"llevas {plantBag.Count} · cosechaste {Harvested(HarvestKind.Strawberries)} frutillas, " +
@@ -1708,8 +1734,10 @@ public sealed class GameSession
     /// --script: pasos separados por ";", al empezar (después de lo demás), escribiendo los avisos en la consola. Cada paso es
     /// una tecla de acción (E, Q, X, T, V, G, C, F, B, R, P o 1-9), "at dx,dy" (el jugador al centro de la casilla dx, dy
     /// desde la que está frente a la puerta del granero, a su izquierda), "face grados" (hacia dónde mira: 0 = este,
-    /// 90 = sur), "walk casillas" (camina hacia adelante), "days d" (la simulación corre d días) o "cruza" (el jugador va
-    /// junto a la hija de cruza más cercana, mirándola).
+    /// 90 = sur), "walk casillas" (camina hacia adelante), "days d" (la simulación corre d días), "steps n" (corre n pasos
+    /// como en el juego: en el día vivido de la jornada, dilatado), "cruza" (el jugador va junto a la hija de cruza más
+    /// cercana, mirándola) o "escondido [casillas]" (el jugador va a esas casillas, 1,5 si no se dice, al este del conejo
+    /// escondido en un arbusto que más se ve de los que no lo verían ahí, o si no del más cercano, mirándolo).
     /// </summary>
     void RunScript(string script)
     {
@@ -1742,6 +1770,25 @@ public sealed class GameSession
                     break;
                 case "walk":
                     Walk(Math.Cos(Facing), Math.Sin(Facing), double.Parse(parts[1], CultureInfo.InvariantCulture) * t);
+                    break;
+                case "steps":
+                    Sim.TimeDilation = JornadaDilation; // como en RunSteps
+                    for (int n = int.Parse(parts[1], CultureInfo.InvariantCulture); n > 0; n--) Step();
+                    break;
+                case "escondido":
+                    double away = parts.Length > 1 ? double.Parse(parts[1], CultureInfo.InvariantCulture) : 1.5;
+                    var hiding = Sim.Creatures.Where(c => !c.Dead && c.Species == RabbitSpecies && Sim.BushClocksRun(c)).ToList();
+                    var hidden = hiding.Where(c => Sim.VisionOf(c) * Sim.BushAlertness(c) < away * t).MaxBy(c => Sim.BushVisibility(c)) ??
+                                 hiding.MinBy(c => Sim.Map.LoopDistance(X, Y, c.X, c.Y));
+                    if (hidden == null)
+                    {
+                        GD.Print("  (no hay ningún conejo escondido en un arbusto)");
+                        break;
+                    }
+                    (X, Y) = (Sim.Map.Wrap(hidden.X + away * t), Sim.Map.Wrap(hidden.Y));
+                    Facing = (float)Math.PI;
+                    GD.Print($"  (junto a un conejo escondido en la casilla {Sim.Map.TileOf(hidden.X, hidden.Y)}: se lo ve a " +
+                             $"{Sim.BushVisibility(hidden):P0} y vigila a {Sim.BushAlertness(hidden):P0}; escondidos: {hiding.Count})");
                     break;
                 case "days":
                     long until = Sim.Tick + (long)(double.Parse(parts[1], CultureInfo.InvariantCulture) * Sim.Config.World.TicksPerDay);

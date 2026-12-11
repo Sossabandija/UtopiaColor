@@ -43,7 +43,8 @@ static class Meshes3D
     /// <summary>Como <see cref="Material"/> pero sin luz ni sombra: marcas que se tienen que ver siempre igual (anillos, líneas).</summary>
     /// <summary>
     /// Como <see cref="Material"/>, con manchas (codominancia): en las partes de pelaje (UV.x = 1) pinta el color de
-    /// INSTANCE_CUSTOM (rgb) con un ruido fijo en el cuerpo; su alfa es la semilla del dibujo (0 = sin manchas).
+    /// INSTANCE_CUSTOM (rgb) con un ruido fijo en el cuerpo; su alfa es la semilla del dibujo (0 = sin manchas). Con el alfa
+    /// del color de la instancia menor que 1, se desvanece con un tramado (un conejo escondido en un arbusto).
     /// </summary>
     public static readonly ShaderMaterial Spotted = new()
     {
@@ -79,6 +80,10 @@ static class Meshes3D
                 }
 
                 void fragment() {
+                    // Desvaneciéndose (alfa de la instancia menor que 1): descarta esa fracción de los píxeles con un tramado
+                    // fijo en la pantalla, así sigue siendo opaco (sin ordenar transparencias).
+                    if (COLOR.a < 0.999 && fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))) >= COLOR.a)
+                        discard;
                     float mask = 0.0;
                     if (spot.a > 0.0 && UV.x > 0.5)
                         mask = smoothstep(0.50, 0.55, noise(body_pos * 7.0 + vec3(spot.a * 97.0)));

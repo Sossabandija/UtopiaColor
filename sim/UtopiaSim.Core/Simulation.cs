@@ -672,6 +672,12 @@ public sealed partial class Simulation
         HidesInBush(c) is { } h ? Fading(Steps - c.BushSince, h.CalmSteps, h.Stages) : 1;
 
     /// <summary>
+    /// ¿Le corren ahora los relojes de dilatedHide (día dilatado, quieto en un arbusto, escondido o dormido)? Entonces
+    /// <see cref="BushVisibility"/> dice cuánto se lo ve (así lo dibuja el juego).
+    /// </summary>
+    public bool BushClocksRun(Creature c) => HidesInBush(c) != null;
+
+    /// <summary>
     /// Su dilatedHide, si ahora le corren los relojes: es día dilatado y está quieto en un arbusto, escondido (o dormido, con
     /// dilatedHide.asleep). Si no, null.
     /// </summary>

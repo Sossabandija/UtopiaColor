@@ -275,13 +275,16 @@ public partial class World3D : Node3D
             }
             else if (animals[c.Species] is { } layer)
             {
-                if (sim.InBurrow(c) || sim.InBush(c)) continue; // bajo tierra o metido en un arbusto: no se ve
+                // Bajo tierra o metido en un arbusto: no se ve. En el día dilatado, el que se esconde en un arbusto
+                // (dilatedHide) se desvanece hasta no verse a medida que los zorros dejan de verlo (Simulation.BushVisibility).
+                float shown = sim.BushClocksRun(c) ? (float)sim.BushVisibility(c) : sim.InBurrow(c) || sim.InBush(c) ? 0 : 1;
+                if (shown <= 0) continue;
                 float len = speciesLength[c.Species], fat = (float)Math.Clamp(c.Needs[Need.Food], 0, 1); // más gordo = más lleno
                 if (!Shown(at, len, len)) continue;
                 drawn++;
                 float lying = c.Asleep ? AsleepHeight : 1; // dormido a la vista (al aire libre o en el bosque): echado
                 layer.Add(x, y, z, (float)c.Angle, new Vector3(len, lying * len * (0.9f + 0.2f * fat), len * (0.75f + 0.5f * fat)),
-                    Palette.ForCreature(c, colorGene), Spots(c, colorGene));
+                    Palette.ForCreature(c, colorGene) with { A = shown }, Spots(c, colorGene));
             }
         }
         stems.End();

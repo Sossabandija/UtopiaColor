@@ -213,12 +213,17 @@ public partial class WorldView : Node2D
             else
             {
                 // Más gordo = más lleno, como en el original. Escondido (madriguera, planta o arbusto): semitransparente; en el
-                // juego, metido en un arbusto o en su madriguera no se ve (como en el 3D).
+                // juego, metido en un arbusto o en su madriguera no se ve (como en el 3D). En el día dilatado, el que se esconde
+                // en un arbusto (dilatedHide) se desvanece a medida que los zorros dejan de verlo (Simulation.BushVisibility):
+                // en el juego hasta no verse, y en el visor hasta quedar semitransparente.
                 float s = Math.Max(minAnimal, 16f + 14f * (float)Math.Clamp(c.Needs[Need.Food], 0, 1));
+                bool fades = sim.BushClocksRun(c);
+                float shown = fades ? (float)sim.BushVisibility(c) : 1;
                 bool inBush = c.Bush != null && sim.InBush(c);
-                if (GameMode && (inBush || c.Burrow != null && sim.InBurrow(c))) continue;
-                if (inBush || (c.Burrow != null || c.CoverPlant != null) && (sim.InBurrow(c) || sim.InCover(c))) color.A = 0.45f;
-                layers[c.Species].Add(pos, (float)c.Angle, s, color);
+                if (GameMode && (fades ? shown <= 0 : inBush || c.Burrow != null && sim.InBurrow(c))) continue;
+                if (fades) color.A = GameMode ? shown : 0.45f + 0.55f * shown;
+                else if (inBush || (c.Burrow != null || c.CoverPlant != null) && (sim.InBurrow(c) || sim.InCover(c))) color.A = 0.45f;
+                layers[c.Species].Add(pos, (float)c.Angle, s, color, borderAlpha: GameMode && fades ? shown : 1);
                 // Codominancia: dos manchas del otro color en el lomo.
                 if (spots != null && c.PatchValue(colorGene!.Index) is { } patch)
                 {
@@ -605,7 +610,8 @@ public partial class WorldView : Node2D
             count = 0;
         }
 
-        public void Add(Vector2 pos, float rotation, float scale, Color color)
+        /// <param name="borderAlpha">Cuánto se ve el borde (1 = entero, aunque el relleno sea semitransparente).</param>
+        public void Add(Vector2 pos, float rotation, float scale, Color color, float borderAlpha = 1)
         {
             if (count >= capacity) return;
             fill.SetInstanceTransform2D(count, new Transform2D(rotation, new Vector2(scale, scale), 0, pos));
@@ -614,7 +620,7 @@ public partial class WorldView : Node2D
             {
                 float b = scale * BorderScale;
                 border.SetInstanceTransform2D(count, new Transform2D(rotation, new Vector2(b, b), 0, pos));
-                border.SetInstanceColor(count, borderColor);
+                border.SetInstanceColor(count, borderAlpha < 1 ? borderColor with { A = borderColor.A * borderAlpha } : borderColor);
             }
             count++;
         }

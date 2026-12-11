@@ -60,7 +60,9 @@
 //   (invisibles en 150 pasos y sin vigilar en 300, en vez de 300 y 600) dan casi lo mismo que escondite: los conejos nacen
 //   0,65 y 0,64 (escondite 0,64), los zorros cazan 1,27 y 1,25 (1,22), y están escondidos el 43% y el 44% de sus horas
 //   despiertas (43%). Para la población no importa si las distancias bajan parejo o a saltos, ni su velocidad.
-// Sin adoptar (2026-12-11): las opciones quedan apagadas en juego.json y en el juego (apagadas da exactamente lo mismo).
+// Adoptado en el juego (2026-12-11): la jornada usa escondite (GameSession.AddBushHiding, con los valores por defecto), y el
+// juego dibuja a los escondidos desvaneciéndose hasta no verse. En la simulación y en juego.json las opciones quedan
+// apagadas (da exactamente lo mismo que antes).
 {
   "base": "../juego.json",
   "days": 100,
